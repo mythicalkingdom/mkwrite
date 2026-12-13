@@ -46,6 +46,7 @@ begin
   if pfAfter in p.Has then Result += ' after=' + IntToStr(p.V.SpaceAfter);
   if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
   if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
+  if pfKeep in p.Has then Result += ' keep=' + BoolToStr(p.V.KeepNext, True);
   if pfList in p.Has then Result += ' list=' + IntToStr(Ord(p.V.ListKind)) + '/' + IntToStr(p.V.ListLevel);
 end;
 
@@ -117,6 +118,7 @@ var
   fn, a, b: string;
   tpr: TTableProps;
   im1, im2: Integer;
+  tpr2: TParaProps;
   warns: TStringList;
   pg: TPageSetup;
   pr: TParaProps;
@@ -323,6 +325,26 @@ begin
   Check(e.InTable(1) and (e.TableRows(1) = 3) and (e.TableProps(1).HeaderRows = 1) and e.TableProps(1).Borders and (e.TableProps(1).Cols[0] = 3000), 'its shape');
   e.Free;
   if ParamStr(1) = 'keep' then WriteLn('(table sample kept: ', fn, 'T.odt)') else DeleteFile(fn + 'T.odt');
+
+  { ---- keep with next, as direct formatting and in the styles (headings have it) ---- }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two'#10'three');
+  d.SetParaStyle(0, 0, 'Heading 1');
+  tpr2 := Default(TParaProps);
+  tpr2.Has := [pfKeep];
+  tpr2.V.KeepNext := True;
+  d.ApplyPara(1, 1, tpr2);
+  tpr2.V.KeepNext := False;
+  d.ApplyPara(0, 0, tpr2);
+  SaveOdt(d, fn + 'K2.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'K2.odt', warns);
+  Check(Dump(e) = Dump(d), 'keep with next survives a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check(e.ParaStyle(1).KeepNext and not e.ParaStyle(0).KeepNext and not e.ParaStyle(2).KeepNext, 'direct on, direct off over a heading, and plain text');
+  e.Free;
+  DeleteFile(fn + 'K2.odt');
 
   { ---- images ---- }
   d.Free;

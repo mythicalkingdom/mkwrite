@@ -13,8 +13,9 @@
 - Links: bookmarks and links inside the document (`#name`), a hand cursor when hovering with Ctrl, and
   link checking. (Links to web and mail addresses work: Format > Link, Ctrl+K; Ctrl+click opens them.)
 - Pictures, beyond the first version (Insert > Picture..., PNG and JPEG, inline in the text, sized, ODT, PDF and
-  Markdown import work; a picture is a one-character object that never splits and moves only with its text): "keep
-  with next" so a caption stays with its picture; a Figure style with required parts (Image, Caption); block-level
+  Markdown import work; a picture is a one-character object that never splits and moves only with its text; "Keep with
+  Next" and the built-in Figure and Caption styles keep a picture with its caption): required parts (Image, Caption) for the Figure style;
+  block-level
   pictures (a paragraph that is only a picture) with their own alignment commands and a size relative to the page;
   dragging the corners to resize; cropping; GIF/BMP/SVG; pictures in headers and footers; copy and paste of pictures
   (they are dropped from copied text); the description is kept in the file but shown only in the

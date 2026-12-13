@@ -67,6 +67,7 @@ type
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
     procedure Place(i: Integer; var Lines: TLineArray);
     procedure PlaceTable(First, Last: Integer);
+    procedure PlaceBlock(i: Integer);
   public
     Lines: TLineArray;
     Boxes: array of TBox;         { the cells of tables }
@@ -431,9 +432,26 @@ begin
   StoryLayout(FDoc.Footer, ANo, ATotal, ALines, H);
 end;
 
+procedure TLayout.PlaceBlock(i: Integer);
+var
+  tf, tl: Integer;
+  pl: TLineArray;
+begin
+  if FDoc.TableExtent(i, tf, tl) then PlaceTable(tf, tl)
+  else
+  begin
+    LayoutPara(i, pl);
+    Place(i, pl);
+  end;
+end;
+
 procedure TLayout.Run;
 var
-  i, tf, tl: Integer;
+  i, j, k, n, tf, tl, attempt, sLines, sBoxes, sPage, sY: Integer;
+  starts: array of Integer;
+  more, broken, sHas: Boolean;
+  sCount: array[0..MaxListLevel] of Integer;
+  sKind: array[0..MaxListLevel] of TListKind;
   pl, tmp: TLineArray;
   ps: TPageSetup;
 begin
@@ -479,18 +497,52 @@ begin
   i := 0;
   while i < FDoc.ParaCount do
   begin
-    if FDoc.InTable(i) then
+    { a block is a paragraph or a table; blocks that are to stay with the next one form a group that is placed whole:
+      if the group would be split between two of its blocks, it starts again on the next page }
+    SetLength(starts, 0);
+    j := i;
+    repeat
+      SetLength(starts, Length(starts) + 1);
+      starts[High(starts)] := j;
+      if FDoc.TableExtent(j, tf, tl) then k := tl + 1 else k := j + 1;
+      more := FDoc.ParaStyle(j).KeepNext and (k < FDoc.ParaCount);
+      j := k;
+    until not more;
+    sLines := Length(Lines);
+    sBoxes := Length(Boxes);
+    sPage := FPage;
+    sY := FCurY;
+    sHas := FHasContent;
+    sCount := FCount;
+    sKind := FKind;
+    for attempt := 0 to 1 do
     begin
-      FDoc.TableExtent(i, tf, tl);
-      PlaceTable(tf, tl);
-      i := tl + 1;
-    end
-    else
-    begin
-      LayoutPara(i, pl);
-      Place(i, pl);
-      Inc(i);
+      for k := 0 to High(starts) do PlaceBlock(starts[k]);
+      broken := False;
+      for k := 1 to High(starts) do
+      begin
+        n := ParaFirst[starts[k]];
+        if (n > 0) and (n < Length(Lines)) and (Lines[n].Page <> Lines[n - 1].Page) then broken := True;
+      end;
+      if (not broken) or (not sHas) or (attempt = 1) then Break;
+      { undo the placing and go to a fresh page }
+      SetLength(Lines, sLines);
+      SetLength(Boxes, sBoxes);
+      FPage := sPage;
+      FCurY := sY;
+      FHasContent := sHas;
+      FCount := sCount;
+      FKind := sKind;
+      NewPage;
+      sHas := False;
+      sLines := Length(Lines);
+      sBoxes := Length(Boxes);
+      sPage := FPage;
+      sY := FCurY;
+      sCount := FCount;
+      sKind := FKind;
     end;
+    i := j;
   end;
   PageCount := FPage + 1;
   if Flat then

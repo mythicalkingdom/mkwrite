@@ -62,7 +62,8 @@ var
   fh: Integer;
   dst: TParaStyle;
   tpr: TTableProps;
-  im: Integer;
+  im, split, movedHeading: Integer;
+  mk: TParaProps;
   bx: array of TBox;
   ok: Boolean;
 begin
@@ -330,6 +331,53 @@ begin
   { text typed before a picture on another paragraph leaves it where it is relative to its own paragraph }
   d.SetPlainText('a'#10 + UnicodeString(ImageChar));
   Check(d.ParaCount = 2, 'a plain character, not a picture');
+  { ---- keep with next ---- }
+  split := 0;
+  movedHeading := 0;
+  for k := 30 to 60 do
+  begin
+    d.SetPlainText('');
+    for i := 1 to k do d.InsertText(DocPos(d.ParaCount - 1, 0), 'filler line ' + IntToStr(i) + #10, EmptyFormat);
+    d.InsertText(DocPos(d.ParaCount - 1, 0), 'The heading'#10'The text after the heading', EmptyFormat);
+    d.SetParaStyle(k, k, 'Heading 1');
+    { without keep-with-next the heading can be left alone at the bottom of a page }
+    mk := Default(TParaProps);
+    mk.Has := [pfKeep];
+    d.ApplyPara(k, k, mk);
+    L.Run;
+    if L.Lines[L.ParaFirst[k]].Page <> L.Lines[L.ParaFirst[k + 1]].Page then Inc(split);
+    mk.V.KeepNext := True;
+    d.ApplyPara(k, k, mk);
+    mk.Has := [];
+    L.Run;
+    Check(L.Lines[L.ParaFirst[k]].Page = L.Lines[L.ParaFirst[k + 1]].Page, 'heading stays with its text, ' + IntToStr(k) + ' lines before it');
+    if L.Lines[L.ParaFirst[k]].Page <> L.Lines[L.ParaFirst[k - 1]].Page then Inc(movedHeading);
+    Check(L.Lines[L.ParaFirst[k]].Y + L.Lines[L.ParaFirst[k]].H <= L.PageH - L.MarginB, 'and above the bottom margin');
+  end;
+  Check(split > 0, 'the test does reach the case where a heading is alone at the bottom: ' + IntToStr(split));
+  Check(movedHeading > 0, 'and then the heading moves to the next page');
+  { a chain: heading, picture line, caption stay together; laying out twice is the same }
+  d.SetPlainText('');
+  for i := 1 to 40 do d.InsertText(DocPos(d.ParaCount - 1, 0), 'filler ' + IntToStr(i) + #10, EmptyFormat);
+  d.InsertText(DocPos(d.ParaCount - 1, 0), 'A title'#10'x'#10'Caption of it'#10'after', EmptyFormat);
+  d.SetParaStyle(40, 40, 'Heading 1');
+  d.InsertImage(DocPos(41, 0), im, 3000, 3000, EmptyFormat);
+  d.DeleteRange(DocPos(41, 1), DocPos(41, 2));
+  mk := Default(TParaProps);
+  mk.Has := [pfKeep];
+  mk.V.KeepNext := True;
+  d.ApplyPara(41, 41, mk);
+  L.Run;
+  Check((L.Lines[L.ParaFirst[40]].Page = L.Lines[L.ParaFirst[41]].Page) and (L.Lines[L.ParaFirst[41]].Page = L.Lines[L.ParaFirst[42]].Page), 'a title, a picture and its caption share a page');
+  { keep-with-next before a table keeps the paragraph with the table's first row }
+  d.SetPlainText('');
+  for i := 1 to 45 do d.InsertText(DocPos(d.ParaCount - 1, 0), 'filler ' + IntToStr(i) + #10, EmptyFormat);
+  d.InsertText(DocPos(d.ParaCount - 1, 0), 'Table title', EmptyFormat);
+  d.InsertTable(d.ParaCount - 1, 3, 2);
+  d.SetParaStyle(45, 45, 'Heading 2');
+  L.Run;
+  Check(L.Lines[L.ParaFirst[45]].Page = L.Lines[L.ParaFirst[46]].Page, 'a heading stays with the table after it');
+
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

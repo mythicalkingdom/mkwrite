@@ -67,11 +67,12 @@ type
     SpaceBefore, SpaceAfter: Integer;                { twips }
     LinePercent: Integer;                            { 100 = single }
     BreakBefore: Boolean;                            { start a new page }
+    KeepNext: Boolean;                               { stay on the same page as the next paragraph or table or picture line }
     ListKind: TListKind;
     ListLevel: Integer;                              { 0 .. MaxListLevel }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -474,6 +475,7 @@ begin
   if (pfAfter in a.Has) and (a.V.SpaceAfter <> b.V.SpaceAfter) then Exit;
   if (pfLine in a.Has) and (a.V.LinePercent <> b.V.LinePercent) then Exit;
   if (pfBreak in a.Has) and (a.V.BreakBefore <> b.V.BreakBefore) then Exit;
+  if (pfKeep in a.Has) and (a.V.KeepNext <> b.V.KeepNext) then Exit;
   if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
   Result := True;
 end;
@@ -571,6 +573,7 @@ begin
   if pfAfter in over.Has then Result.V.SpaceAfter := over.V.SpaceAfter;
   if pfLine in over.Has then Result.V.LinePercent := over.V.LinePercent;
   if pfBreak in over.Has then Result.V.BreakBefore := over.V.BreakBefore;
+  if pfKeep in over.Has then Result.V.KeepNext := over.V.KeepNext;
   if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
   Result.Has := Result.Has + over.Has;
 end;
@@ -596,6 +599,7 @@ begin
   if pfAfter in p.Has then s.SpaceAfter := p.V.SpaceAfter;
   if pfLine in p.Has then s.LinePercent := p.V.LinePercent;
   if pfBreak in p.Has then s.BreakBefore := p.V.BreakBefore;
+  if pfKeep in p.Has then s.KeepNext := p.V.KeepNext;
   if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
 end;
 
@@ -891,9 +895,10 @@ begin
     s.Char.SizeHalfPt := HSize[i];
     s.Char.Flags := [ffBold];
     if i = 6 then begin Include(s.Char.Has, cfItalic); Include(s.Char.Flags, ffItalic); end;
-    s.Para.Has := [pfBefore, pfAfter];
+    s.Para.Has := [pfBefore, pfAfter, pfKeep];
     s.Para.V.SpaceBefore := 240;
     s.Para.V.SpaceAfter := 120;
+    s.Para.V.KeepNext := True;       { a heading is never left alone at the bottom of a page }
     DefineStyle(s);
   end;
 
@@ -962,6 +967,32 @@ begin
   s.Role := 'list-number';
   s.Para.Has := [pfList];
   s.Para.V.ListKind := lkNumber;
+  DefineStyle(s);
+
+  { a picture on a line of its own, kept with the caption under it }
+  s := Default(TStyleDef);
+  s.Name := 'Figure';
+  s.BasedOn := 'Normal';
+  s.NextStyle := 'Caption';
+  s.Role := 'figure';
+  s.Para.Has := [pfAlign, pfBefore, pfAfter, pfKeep];
+  s.Para.V.Align := pgCenter;
+  s.Para.V.SpaceBefore := 120;
+  s.Para.V.SpaceAfter := 60;
+  s.Para.V.KeepNext := True;
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'Caption';
+  s.BasedOn := 'Normal';
+  s.NextStyle := 'Normal';
+  s.Role := 'caption';
+  s.Char.Has := [cfSize, cfItalic];
+  s.Char.SizeHalfPt := 20;
+  s.Char.Flags := [ffItalic];
+  s.Para.Has := [pfAlign, pfAfter];
+  s.Para.V.Align := pgCenter;
+  s.Para.V.SpaceAfter := 120;
   DefineStyle(s);
 end;
 

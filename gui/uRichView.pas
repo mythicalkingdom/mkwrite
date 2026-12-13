@@ -162,6 +162,7 @@ type
     function ListLevelBy(Para, Delta: Integer): Boolean;   { move a list item to another level; False if it is no item or cannot }
     function EndListItem(Para: Integer): Boolean;           { an empty item: one level out, or no longer an item }
     procedure TogglePageBreakBefore;
+    procedure ToggleKeepWithNext;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
     { show and edit another document, such as a header or footer, in this view; Flat lays it out as one strip as wide
@@ -1118,6 +1119,20 @@ begin
   m := Default(TParaProps);
   m.Has := [pfBreak];
   m.V.BreakBefore := on;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
+procedure TRichView.ToggleKeepWithNext;
+var
+  m: TParaProps;
+  on: Boolean;
+begin
+  FTyping := False;
+  on := not FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para)).KeepNext;
+  m := Default(TParaProps);
+  m.Has := [pfKeep];
+  m.V.KeepNext := on;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
   StateChanged;
 end;

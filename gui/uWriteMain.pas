@@ -12,7 +12,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption);
 
   TMainForm = class(TForm)
   private
@@ -185,13 +185,16 @@ begin
   FMenu.AddSep;
   Item('Link...', cmLink, VK_K, [ssCtrl]);
   Item('Remove Link', cmUnlink);
-  FMenu.AddSep;
+  FMenu.AddMenu('Style');
   Item('Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
   Item('Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
   Item('Heading 2', cmH2, VK_2, [ssCtrl, ssAlt]);
   Item('Heading 3', cmH3, VK_3, [ssCtrl, ssAlt]);
+  Item('Figure (picture line)', cmFigure);
+  Item('Caption', cmCaption);
   FMenu.AddSep;
   Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
+  Item('Keep with Next Paragraph', cmKeepNext);
   FMenu.AddSep;
   Item('Styles...', cmStyles);
   Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
@@ -311,6 +314,9 @@ begin
     cmH2: FView.SetParaStyleName('Heading 2');
     cmH3: FView.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
+    cmKeepNext: FView.ToggleKeepWithNext;
+    cmFigure: FView.SetParaStyleName('Figure');
+    cmCaption: FView.SetParaStyleName('Caption');
     cmUpdateStyle: FNotice := FView.UpdateStyleFromSelection;
     cmSpace100: FView.SetLineSpacing(100);
     cmSpace115: FView.SetLineSpacing(115);

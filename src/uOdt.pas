@@ -219,6 +219,8 @@ begin
   if pfBefore in p.Has then e.SetAttribute('fo:margin-top', W(PtStr(p.V.SpaceBefore)));
   if pfAfter in p.Has then e.SetAttribute('fo:margin-bottom', W(PtStr(p.V.SpaceAfter)));
   if pfLine in p.Has then e.SetAttribute('fo:line-height', W(IntToStr(p.V.LinePercent) + '%'));
+  if pfKeep in p.Has then
+    if p.V.KeepNext then e.SetAttribute('fo:keep-with-next', 'always') else e.SetAttribute('fo:keep-with-next', 'auto');
   if pfBreak in p.Has then
     if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page') else e.SetAttribute('fo:break-before', 'auto');
 end;
@@ -1144,7 +1146,7 @@ var
 
   function ReadPara(pp: TDOMElement): TParaProps;
   var
-    v: string;
+    v, v2: string;
     tw, pc: Integer;
   begin
     Result := Default(TParaProps);
@@ -1170,6 +1172,8 @@ var
     if ParseLen(Attr(pp, 'fo:margin-bottom'), tw) then begin Include(Result.Has, pfAfter); Result.V.SpaceAfter := tw; end;
     if ParsePercent(Attr(pp, 'fo:line-height'), pc) then begin Include(Result.Has, pfLine); Result.V.LinePercent := pc; end;
     v := Attr(pp, 'fo:break-before');
+    v2 := Attr(pp, 'fo:keep-with-next');
+    if (v2 = 'always') or (v2 = 'auto') then begin Include(Result.Has, pfKeep); Result.V.KeepNext := v2 = 'always'; end;
     if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
   end;
 
