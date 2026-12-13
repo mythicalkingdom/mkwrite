@@ -9,6 +9,20 @@ begin
 end;
 function U(const s: UnicodeString): string; begin Result := string(s); end;
 
+type
+  TCounter = class
+    procedure Hit(Sender: TObject);
+  end;
+
+var
+  changes: Integer;
+  counter: TCounter;
+
+procedure TCounter.Hit(Sender: TObject);
+begin
+  Inc(changes);
+end;
+
 var
   d: TRichDoc;
   a, bold: TRunFormat;
@@ -17,6 +31,7 @@ var
   s: TStyleDef;
   at: TCharAttrs;
 begin
+  counter := TCounter.Create;
   d := TRichDoc.Create;
   a := EmptyFormat;
   bold := EmptyFormat;
@@ -213,6 +228,41 @@ begin
   Check((U(d.PlainText) = '') and not d.CanUndo, 'typing was one undo step');
   d.Redo;
   Check(U(d.PlainText) = 'xxxxx', 'redo typing');
+
+  { ---- header, footer and fields ---- }
+  d.SetPlainText('body');
+  Check(not d.HasHeader and not d.HasFooter, 'no header yet');
+  Check(d.Header.ParaStyleName(0) = 'Header', 'header paragraphs use the Header style');
+  Check(d.Footer.ParaStyleName(0) = 'Footer', 'footer paragraphs use the Footer style');
+  Check(d.Header.EffectiveAt(DocPos(0, 0)).SizeHalfPt = 20, 'header text is 10 pt through the shared styles');
+  Check(d.Header.PageSetup.Width = d.PageSetup.Width, 'the page setup is shared');
+  Check(not d.HasHeader, 'an empty header is no header');
+  e := d.Footer.InsertText(DocPos(0, 0), 'Page ', a);
+  e := d.Footer.InsertField(e, fkPage, a);
+  e := d.Footer.InsertText(e, ' of ', a);
+  e := d.Footer.InsertField(e, fkPages, a);
+  Check(d.HasFooter, 'a footer with text');
+  Check(d.Footer.RunCount(0) = 4, 'text and fields are separate runs: ' + IntToStr(d.Footer.RunCount(0)));
+  Check((d.Footer.Run(0, 1).Fmt.Field = fkPage) and (d.Footer.Run(0, 3).Fmt.Field = fkPages), 'field kinds');
+  Check(Length(d.Footer.Run(0, 1).Text) = 1, 'a field is one character');
+  e := d.Footer.InsertText(DocPos(0, 6), 'x', d.Footer.FormatAt(DocPos(0, 6)));
+  Check(d.Footer.Run(0, 1).Fmt.Field = fkPage, 'typing after a field does not become part of it');
+  Check(d.Footer.Run(0, 2).Fmt.Field = fkNone, 'the typed text is plain');
+  d.Footer.InsertField(DocPos(0, 7), fkPage, a);
+  d.Footer.InsertField(DocPos(0, 8), fkPage, a);
+  Check((d.Footer.Run(0, 3).Fmt.Field = fkPage) and (d.Footer.Run(0, 4).Fmt.Field = fkPage), 'two page fields side by side stay two fields');
+  d.FindStyle('Footer', i);
+  s := d.StyleAt(i);
+  s.Char.SizeHalfPt := 30;
+  d.DefineStyle(s);
+  Check(d.Footer.EffectiveAt(DocPos(0, 1)).SizeHalfPt = 30, 'restyling reaches the footer');
+  changes := 0;
+  d.OnChange := @counter.Hit;
+  d.Footer.InsertText(DocPos(0, 0), 'z', a);
+  Check(changes > 0, 'the document hears about footer edits');
+  d.OnChange := nil;
+  d.Clear;
+  Check(not d.HasFooter, 'a new document has no footer');
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');

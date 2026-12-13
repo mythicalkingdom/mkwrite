@@ -75,6 +75,7 @@ type
   TPageSetup = record
     Width, Height: Integer;
     MarginTop, MarginBottom, MarginLeft, MarginRight: Integer;
+    HeaderDistance, FooterDistance: Integer;     { from the page edge to the header / footer }
   end;
 
   TStyleKind = (skParagraph, skCharacter);
@@ -106,9 +107,14 @@ type
     Extra: array of TExtra;
   end;
 
+  { a field is one placeholder character in the text that shows a value computed at layout time: the page number
+    or the page count, in headers and footers }
+  TFieldKind = (fkNone, fkPage, fkPages);
+
   TRunFormat = record
     Style: string;           { character style name, '' = none }
     Props: TCharProps;
+    Field: TFieldKind;       { fkNone for ordinary text; a field run is always exactly one character, FieldChar }
   end;
 
   TRun = record
@@ -128,6 +134,10 @@ type
     Para, Offset: Integer;
   end;
 
+const
+  FieldChar: WideChar = '#';
+
+type
   TUndoEntry = record
     First: Integer;       { first paragraph replaced }
     Old: TParaArray;      { what was there before }
@@ -145,6 +155,18 @@ type
     FOnChange: TNotifyEvent;
     FCoalesce: Boolean;
     FPage: TPageSetup;
+    FRoot: TRichDoc;             { nil for the document; the document for its header and footer }
+    FHeader, FFooter: TRichDoc;
+    FStoryStyle: string;
+    function Root: TRichDoc;
+    function GetDefault: TCharAttrs;
+    procedure SetDefault(const v: TCharAttrs);
+    function GetDefaultStyle: TParaStyle;
+    procedure SetDefaultStyle(const v: TParaStyle);
+    function GetPage: TPageSetup;
+    function GetHeader: TRichDoc;
+    function GetFooter: TRichDoc;
+    function InsertRaw(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;
     procedure SetPage(const v: TPageSetup);
     procedure RawSplice(First, Count: Integer; const NewParas: TParaArray);
     procedure ReplaceParas(First, OldCount: Integer; const NewParas: TParaArray);
@@ -154,15 +176,22 @@ type
     procedure Chain(const Name: string; Kind: TStyleKind; out Idx: array of Integer; out N: Integer);
   public
     constructor Create;
+    constructor CreateStory(ARoot: TRichDoc; const StoryStyle: string);   { a header or footer: shares styles and page setup }
+    destructor Destroy; override;
     procedure Clear;                      { one empty paragraph, default styles, no undo }
 
-    property DefaultAttrs: TCharAttrs read FDefault write FDefault;
-    property DefaultStyle: TParaStyle read FDefaultStyle write FDefaultStyle;
+    property DefaultAttrs: TCharAttrs read GetDefault write SetDefault;
+    property DefaultStyle: TParaStyle read GetDefaultStyle write SetDefaultStyle;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     { while True, an edit that replaces exactly the paragraphs the previous edit produced is merged into it, so a run
       of typed characters undoes as one step }
     property Coalesce: Boolean read FCoalesce write FCoalesce;
-    property PageSetup: TPageSetup read FPage write SetPage;
+    property PageSetup: TPageSetup read GetPage write SetPage;
+    property Header: TRichDoc read GetHeader;       { created on first use; paragraphs of its own, same styles }
+    property Footer: TRichDoc read GetFooter;
+    function HasHeader: Boolean;                    { has any text }
+    function HasFooter: Boolean;
+    function IsEmpty: Boolean;                      { one empty paragraph }
 
     { style sheet }
     procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
@@ -203,6 +232,7 @@ type
     { editing; formats are kept consistent, undo is recorded }
     procedure SetPlainText(const s: UnicodeString);
     function InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;  { returns the end }
+    function InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
     procedure DeleteRange(a, b: TDocPos);
     { overlay direct character properties on a range; Drop removes direct properties of those fields }
     procedure ApplyChar(a, b: TDocPos; const Props: TCharProps; Drop: TCharFields = []);
@@ -291,7 +321,7 @@ end;
 
 function FormatEqual(const a, b: TRunFormat): Boolean;
 begin
-  Result := (a.Style = b.Style) and PropsEqual(a.Props, b.Props);
+  Result := (a.Style = b.Style) and (a.Field = b.Field) and PropsEqual(a.Props, b.Props);
 end;
 
 function EmptyFormat: TRunFormat;
@@ -331,12 +361,14 @@ function LetterPage: TPageSetup;
 begin
   Result.Width := 12240; Result.Height := 15840;
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
+  Result.HeaderDistance := 720; Result.FooterDistance := 720;
 end;
 
 function A4Page: TPageSetup;
 begin
   Result.Width := 11906; Result.Height := 16838;
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
+  Result.HeaderDistance := 720; Result.FooterDistance := 720;
 end;
 
 function ParaAlign(a: TParaAlign): TParaProps;
@@ -433,7 +465,7 @@ begin
   for i := 0 to High(P.Runs) do
   begin
     if P.Runs[i].Text = '' then Continue;
-    if (Length(Res) > 0) and FormatEqual(Res[High(Res)].Fmt, P.Runs[i].Fmt) then
+    if (Length(Res) > 0) and FormatEqual(Res[High(Res)].Fmt, P.Runs[i].Fmt) and (P.Runs[i].Fmt.Field = fkNone) then
       Res[High(Res)].Text := Res[High(Res)].Text + P.Runs[i].Text
     else
       AddRun(Res, P.Runs[i].Text, P.Runs[i].Fmt);
@@ -531,6 +563,7 @@ end;
 constructor TRichDoc.Create;
 begin
   inherited Create;
+  FStoryStyle := 'Normal';
   FDefault := Default(TCharAttrs);
   FDefault.FontName := 'Liberation Serif';
   FDefault.SizeHalfPt := 24;      { 12 pt }
@@ -538,6 +571,80 @@ begin
   FDefaultStyle.LinePercent := 100;
   FPage := LetterPage;
   Clear;
+end;
+
+constructor TRichDoc.CreateStory(ARoot: TRichDoc; const StoryStyle: string);
+begin
+  inherited Create;
+  FRoot := ARoot;
+  FStoryStyle := StoryStyle;
+  Clear;
+end;
+
+destructor TRichDoc.Destroy;
+begin
+  FHeader.Free;
+  FFooter.Free;
+  inherited Destroy;
+end;
+
+function TRichDoc.Root: TRichDoc;
+begin
+  if FRoot <> nil then Result := FRoot else Result := Self;
+end;
+
+function TRichDoc.GetDefault: TCharAttrs;
+begin
+  Result := Root.FDefault;
+end;
+
+procedure TRichDoc.SetDefault(const v: TCharAttrs);
+begin
+  Root.FDefault := v;
+end;
+
+function TRichDoc.GetDefaultStyle: TParaStyle;
+begin
+  Result := Root.FDefaultStyle;
+end;
+
+procedure TRichDoc.SetDefaultStyle(const v: TParaStyle);
+begin
+  Root.FDefaultStyle := v;
+end;
+
+function TRichDoc.GetPage: TPageSetup;
+begin
+  Result := Root.FPage;
+end;
+
+function TRichDoc.GetHeader: TRichDoc;
+begin
+  if FRoot <> nil then Exit(nil);
+  if FHeader = nil then FHeader := TRichDoc.CreateStory(Self, 'Header');
+  Result := FHeader;
+end;
+
+function TRichDoc.GetFooter: TRichDoc;
+begin
+  if FRoot <> nil then Exit(nil);
+  if FFooter = nil then FFooter := TRichDoc.CreateStory(Self, 'Footer');
+  Result := FFooter;
+end;
+
+function TRichDoc.IsEmpty: Boolean;
+begin
+  Result := (Length(FParas) = 1) and (ParaLength(0) = 0);
+end;
+
+function TRichDoc.HasHeader: Boolean;
+begin
+  Result := (FHeader <> nil) and not FHeader.IsEmpty;
+end;
+
+function TRichDoc.HasFooter: Boolean;
+begin
+  Result := (FFooter <> nil) and not FFooter.IsEmpty;
 end;
 
 function TRichDoc.NewEmptyPara(const StyleName: string; const Fmt: TRunFormat): TPara;
@@ -549,10 +656,15 @@ end;
 
 procedure TRichDoc.Clear;
 begin
-  FPage := LetterPage;
-  ResetStyles;
+  if FRoot = nil then
+  begin
+    FPage := LetterPage;
+    FreeAndNil(FHeader);
+    FreeAndNil(FFooter);
+    ResetStyles;
+  end;
   SetLength(FParas, 1);
-  FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+  FParas[0] := NewEmptyPara(FStoryStyle, EmptyFormat);
   FUndo := nil;
   FRedo := nil;
   Changed;
@@ -560,13 +672,14 @@ end;
 
 procedure TRichDoc.SetPage(const v: TPageSetup);
 begin
-  FPage := v;
-  Changed;
+  Root.FPage := v;
+  Root.Changed;
 end;
 
 procedure TRichDoc.Changed;
 begin
   if Assigned(FOnChange) then FOnChange(Self);
+  if (FRoot <> nil) and Assigned(FRoot.FOnChange) then FRoot.FOnChange(FRoot);
 end;
 
 { ----- style sheet }
@@ -578,7 +691,7 @@ var
   s: TStyleDef;
   i: Integer;
 begin
-  FStyles := nil;
+  Root.FStyles := nil;
   s := Default(TStyleDef);
   s.Name := 'Normal';
   s.Role := 'body';
@@ -615,6 +728,17 @@ begin
     DefineStyle(s);
   end;
 
+  for i := 1 to 2 do
+  begin
+    s := Default(TStyleDef);
+    if i = 1 then s.Name := 'Header' else s.Name := 'Footer';
+    s.BasedOn := 'Normal';
+    s.Role := LowerCase(s.Name);
+    s.Char.Has := [cfSize];
+    s.Char.SizeHalfPt := 20;
+    DefineStyle(s);
+  end;
+
   s := Default(TStyleDef);
   s.Name := 'Quote';
   s.BasedOn := 'Normal';
@@ -647,12 +771,12 @@ end;
 
 function TRichDoc.StyleCount: Integer;
 begin
-  Result := Length(FStyles);
+  Result := Length(Root.FStyles);
 end;
 
 function TRichDoc.StyleAt(i: Integer): TStyleDef;
 begin
-  Result := FStyles[i];
+  Result := Root.FStyles[i];
 end;
 
 function TRichDoc.FindStyle(const Name: string; out Idx: Integer): Boolean;
@@ -660,8 +784,8 @@ var
   i: Integer;
 begin
   Idx := -1;
-  for i := 0 to High(FStyles) do
-    if SameText(FStyles[i].Name, Name) then begin Idx := i; Exit(True); end;
+  for i := 0 to High(Root.FStyles) do
+    if SameText(Root.FStyles[i].Name, Name) then begin Idx := i; Exit(True); end;
   Result := False;
 end;
 
@@ -669,11 +793,11 @@ procedure TRichDoc.DefineStyle(const s: TStyleDef);
 var
   i: Integer;
 begin
-  if FindStyle(s.Name, i) then FStyles[i] := s
+  if FindStyle(s.Name, i) then Root.FStyles[i] := s
   else
   begin
-    SetLength(FStyles, Length(FStyles) + 1);
-    FStyles[High(FStyles)] := s;
+    SetLength(Root.FStyles, Length(Root.FStyles) + 1);
+    Root.FStyles[High(Root.FStyles)] := s;
   end;
   Changed;
 end;
@@ -683,8 +807,8 @@ var
   i, j: Integer;
 begin
   if not FindStyle(Name, i) then Exit;
-  for j := i to High(FStyles) - 1 do FStyles[j] := FStyles[j + 1];
-  SetLength(FStyles, Length(FStyles) - 1);
+  for j := i to High(Root.FStyles) - 1 do Root.FStyles[j] := Root.FStyles[j + 1];
+  SetLength(Root.FStyles, Length(Root.FStyles) - 1);
   Changed;
 end;
 
@@ -698,11 +822,11 @@ begin
   N := 0;
   cur := Name;
   depth := 0;
-  while (cur <> '') and (depth < MaxChain) and FindStyle(cur, i) and (FStyles[i].Kind = Kind) do
+  while (cur <> '') and (depth < MaxChain) and FindStyle(cur, i) and (Root.FStyles[i].Kind = Kind) do
   begin
     tmp[depth] := i;
     Inc(depth);
-    cur := FStyles[i].BasedOn;
+    cur := Root.FStyles[i].BasedOn;
   end;
   for k := 0 to depth - 1 do Idx[k] := tmp[depth - 1 - k];
   N := depth;
@@ -719,7 +843,7 @@ begin
   begin
     Chain(Name, kd, idx, n);
     for k := n - 1 downto 0 do
-      if FStyles[idx[k]].Role <> '' then Exit(FStyles[idx[k]].Role);
+      if Root.FStyles[idx[k]].Role <> '' then Exit(Root.FStyles[idx[k]].Role);
   end;
 end;
 
@@ -731,7 +855,7 @@ begin
   Result := 0;
   Chain(Name, skParagraph, idx, n);
   for k := n - 1 downto 0 do
-    if FStyles[idx[k]].OutlineLevel > 0 then Exit(FStyles[idx[k]].OutlineLevel);
+    if Root.FStyles[idx[k]].OutlineLevel > 0 then Exit(Root.FStyles[idx[k]].OutlineLevel);
 end;
 
 function TRichDoc.StyleIsA(const Name, Ancestor: string): Boolean;
@@ -746,7 +870,7 @@ begin
   begin
     Chain(Name, kd, idx, n);
     for k := 0 to n - 1 do
-      if SameText(FStyles[idx[k]].Name, Ancestor) then Exit(True);
+      if SameText(Root.FStyles[idx[k]].Name, Ancestor) then Exit(True);
   end;
 end;
 
@@ -758,7 +882,7 @@ begin
   Result := nil;
   Chain(Name, skParagraph, idx, n);
   for k := n - 1 downto 0 do
-    if Length(FStyles[idx[k]].Parts) > 0 then Exit(FStyles[idx[k]].Parts);
+    if Length(Root.FStyles[idx[k]].Parts) > 0 then Exit(Root.FStyles[idx[k]].Parts);
 end;
 
 function TRichDoc.ParaMissingParts(i: Integer): TNameList;
@@ -789,7 +913,7 @@ end;
 
 procedure TRichDoc.ClearStyles;
 begin
-  FStyles := nil;
+  Root.FStyles := nil;
 end;
 
 function TRichDoc.ParaAt(i: Integer): TPara;
@@ -805,7 +929,7 @@ begin
   if Length(FParas) = 0 then
   begin
     SetLength(FParas, 1);
-    FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+    FParas[0] := NewEmptyPara(FStoryStyle, EmptyFormat);
   end;
   for i := 0 to High(FParas) do Normalize(FParas[i], EmptyFormat);
   FUndo := nil;
@@ -914,9 +1038,9 @@ var
   idx: array[0..MaxChain - 1] of Integer;
   n, k: Integer;
 begin
-  Result := FDefaultStyle;
+  Result := Root.FDefaultStyle;
   Chain(FParas[i].StyleName, skParagraph, idx, n);
-  for k := 0 to n - 1 do ResolveParaInto(Result, FStyles[idx[k]].Para);
+  for k := 0 to n - 1 do ResolveParaInto(Result, Root.FStyles[idx[k]].Para);
   ResolveParaInto(Result, FParas[i].Direct);
 end;
 
@@ -950,11 +1074,11 @@ var
   idx: array[0..MaxChain - 1] of Integer;
   n, k: Integer;
 begin
-  Result := FDefault;
+  Result := Root.FDefault;
   Chain(FParas[i].StyleName, skParagraph, idx, n);
-  for k := 0 to n - 1 do ResolveCharInto(Result, FStyles[idx[k]].Char);
+  for k := 0 to n - 1 do ResolveCharInto(Result, Root.FStyles[idx[k]].Char);
   Chain(f.Style, skCharacter, idx, n);
-  for k := 0 to n - 1 do ResolveCharInto(Result, FStyles[idx[k]].Char);
+  for k := 0 to n - 1 do ResolveCharInto(Result, Root.FStyles[idx[k]].Char);
   ResolveCharInto(Result, f.Props);
 end;
 
@@ -1039,7 +1163,7 @@ end;
 procedure TRichDoc.SetPlainText(const s: UnicodeString);
 begin
   SetLength(FParas, 1);
-  FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+  FParas[0] := NewEmptyPara(FStoryStyle, EmptyFormat);
   FUndo := nil;
   FRedo := nil;
   InsertText(DocPos(0, 0), s, EmptyFormat);
@@ -1048,6 +1172,24 @@ begin
 end;
 
 function TRichDoc.InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;
+var
+  f: TRunFormat;
+begin
+  f := Fmt;
+  f.Field := fkNone;      { typing next to a field does not continue the field }
+  Result := InsertRaw(p, s, f);
+end;
+
+function TRichDoc.InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
+var
+  f: TRunFormat;
+begin
+  f := Fmt;
+  f.Field := Kind;
+  Result := InsertRaw(p, UnicodeString(FieldChar), f);
+end;
+
+function TRichDoc.InsertRaw(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;
 var
   Segs: array of UnicodeString;
   Txt: UnicodeString;
@@ -1085,9 +1227,9 @@ begin
   end;
   { Enter at the end of a paragraph starts the style that is meant to follow it (Heading 1 -> Normal) }
   if (n > 1) and (RunsLength(R) = 0) and (Segs[n - 1] = '') and FindStyle(Src.StyleName, si) and
-     (FStyles[si].NextStyle <> '') then
+     (Root.FStyles[si].NextStyle <> '') then
   begin
-    Res[n - 1].StyleName := FStyles[si].NextStyle;
+    Res[n - 1].StyleName := Root.FStyles[si].NextStyle;
     Res[n - 1].Direct := Default(TParaProps);
   end;
   ReplaceParas(p.Para, 1, Res);

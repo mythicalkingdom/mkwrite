@@ -223,11 +223,18 @@ begin
     if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page') else e.SetAttribute('fo:break-before', 'auto');
 end;
 
-procedure WritePageSetup(doc: TXMLDocument; root: TDOMElement; const pg: TPageSetup);
+procedure WritePageSetup(doc: TXMLDocument; root: TDOMElement; const pg: TPageSetup; HasHead, HasFoot: Boolean;
+  out auto, master: TDOMElement);
 var
-  auto, layout, master, ms: TDOMElement;
+  layout, ms: TDOMElement;
+  mt, mb: Integer;
 begin
   auto := NewEl(doc, root, 'office:automatic-styles');
+  { with a header, the page margin is the distance to the header and the rest of the top margin becomes its minimum height }
+  mt := pg.MarginTop;
+  mb := pg.MarginBottom;
+  if HasHead then mt := Min(pg.HeaderDistance, pg.MarginTop);
+  if HasFoot then mb := Min(pg.FooterDistance, pg.MarginBottom);
   layout := NewEl(doc, auto, 'style:page-layout');
   layout.SetAttribute('style:name', 'pm1');
   with NewEl(doc, layout, 'style:page-layout-properties') do
@@ -236,11 +243,23 @@ begin
     SetAttribute('fo:page-height', W(PtStr(pg.Height)));
     if pg.Width > pg.Height then SetAttribute('style:print-orientation', 'landscape')
     else SetAttribute('style:print-orientation', 'portrait');
-    SetAttribute('fo:margin-top', W(PtStr(pg.MarginTop)));
-    SetAttribute('fo:margin-bottom', W(PtStr(pg.MarginBottom)));
+    SetAttribute('fo:margin-top', W(PtStr(mt)));
+    SetAttribute('fo:margin-bottom', W(PtStr(mb)));
     SetAttribute('fo:margin-left', W(PtStr(pg.MarginLeft)));
     SetAttribute('fo:margin-right', W(PtStr(pg.MarginRight)));
   end;
+  if HasHead then
+    with NewEl(doc, NewEl(doc, layout, 'style:header-style'), 'style:header-footer-properties') do
+    begin
+      SetAttribute('fo:min-height', W(PtStr(pg.MarginTop - mt)));
+      SetAttribute('fo:margin-bottom', '0pt');
+    end;
+  if HasFoot then
+    with NewEl(doc, NewEl(doc, layout, 'style:footer-style'), 'style:header-footer-properties') do
+    begin
+      SetAttribute('fo:min-height', W(PtStr(pg.MarginBottom - mb)));
+      SetAttribute('fo:margin-top', '0pt');
+    end;
   ms := NewEl(doc, root, 'office:master-styles');
   master := NewEl(doc, ms, 'style:master-page');
   master.SetAttribute('style:name', 'Standard');
@@ -423,7 +442,7 @@ end;
 procedure SaveOdt(Doc: TRichDoc; const FileName: string);
 var
   sdoc, cdoc: TXMLDocument;
-  sroot, croot, styles, auto, body, text, ds, e: TDOMElement;
+  sroot, croot, styles, auto, body, text, ds, e, sauto, smaster, hel: TDOMElement;
   i, j, k: Integer;
   autoP: array of TAutoPara;
   autoT: array of TAutoText;
@@ -464,10 +483,60 @@ var
     Result := autoT[High(autoT)].Name;
   end;
 
+  { writes the paragraphs of the document or of a header or footer }
+  procedure WriteParas(d: TRichDoc; cd: TXMLDocument; parent: TDOMElement);
+  var
+    i, j: Integer;
+    P: TPara;
+    R: TRun;
+    pel, e, target, fe: TDOMElement;
+    pname, tname, ftag: string;
+    prevSpace: Boolean;
+  begin
+    for i := 0 to d.ParaCount - 1 do
+    begin
+      P := d.ParaAt(i);
+      if P.Direct.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), P.Direct)
+      else pname := EncName(P.StyleName);
+      if (d.StyleOutline(P.StyleName) > 0) and (d = Doc) then
+      begin
+        pel := NewEl(cd, parent, 'text:h');
+        pel.SetAttribute('text:outline-level', W(IntToStr(d.StyleOutline(P.StyleName))));
+      end
+      else pel := NewEl(cd, parent, 'text:p');
+      pel.SetAttribute('text:style-name', W(pname));
+      prevSpace := True;
+      for j := 0 to High(P.Runs) do
+      begin
+        R := P.Runs[j];
+        if (R.Text = '') and not ((d.ParaLength(i) = 0) and not FormatEqual(R.Fmt, EmptyFormat)) then Continue;
+        if (R.Fmt.Style = '') and (R.Fmt.Props.Has = []) then target := pel
+        else
+        begin
+          if R.Fmt.Props.Has = [] then tname := EncName(R.Fmt.Style)
+          else if R.Fmt.Style = '' then tname := TextAutoName('', R.Fmt.Props)
+          else tname := TextAutoName(EncName(R.Fmt.Style), R.Fmt.Props);
+          target := NewEl(cd, pel, 'text:span');
+          target.SetAttribute('text:style-name', W(tname));
+        end;
+        if R.Fmt.Field <> fkNone then
+        begin
+          if R.Fmt.Field = fkPage then ftag := 'text:page-number' else ftag := 'text:page-count';
+          fe := NewEl(cd, target, ftag);
+          if R.Fmt.Field = fkPage then fe.SetAttribute('text:select-page', 'current');
+          fe.AppendChild(cd.CreateTextNode('1'));
+          prevSpace := False;
+        end
+        else AddText(cd, target, R.Text, prevSpace);
+      end;
+    end;
+  end;
+
 begin
   { ---- styles.xml }
   sroot := NewDocRoot('office:document-styles', sdoc);
-  try
+  ms := nil;
+  begin
     styles := NewEl(sdoc, sroot, 'office:styles');
     ds := NewEl(sdoc, styles, 'style:default-style');
     ds.SetAttribute('style:family', 'paragraph');
@@ -483,11 +552,7 @@ begin
     da.Flags := Doc.DefaultAttrs.Flags;
     WriteCharProps(sdoc, ds, da);
     for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
-    WritePageSetup(sdoc, sroot, Doc.PageSetup);
-    ms := TMemoryStream.Create;
-    SaveXml(sdoc, ms);
-  finally
-    sdoc.Free;
+    WritePageSetup(sdoc, sroot, Doc.PageSetup, Doc.HasHeader, Doc.HasFooter, sauto, smaster);
   end;
 
   { ---- content.xml }
@@ -497,36 +562,10 @@ begin
     auto := NewEl(cdoc, croot, 'office:automatic-styles');
     body := NewEl(cdoc, croot, 'office:body');
     text := NewEl(cdoc, body, 'office:text');
-    for i := 0 to Doc.ParaCount - 1 do
-    begin
-      P := Doc.ParaAt(i);
-      if P.Direct.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), P.Direct)
-      else pname := EncName(P.StyleName);
-      if Doc.StyleOutline(P.StyleName) > 0 then
-      begin
-        pel := NewEl(cdoc, text, 'text:h');
-        pel.SetAttribute('text:outline-level', W(IntToStr(Doc.StyleOutline(P.StyleName))));
-      end
-      else pel := NewEl(cdoc, text, 'text:p');
-      pel.SetAttribute('text:style-name', W(pname));
-      prevSpace := True;
-      for j := 0 to High(P.Runs) do
-      begin
-        R := P.Runs[j];
-        if (R.Text = '') and not ((Doc.ParaLength(i) = 0) and not FormatEqual(R.Fmt, EmptyFormat)) then Continue;
-        if (R.Fmt.Style = '') and (R.Fmt.Props.Has = []) then
-          AddText(cdoc, pel, R.Text, prevSpace)
-        else
-        begin
-          if R.Fmt.Props.Has = [] then tname := EncName(R.Fmt.Style)
-          else if R.Fmt.Style = '' then tname := TextAutoName('', R.Fmt.Props)
-          else tname := TextAutoName(EncName(R.Fmt.Style), R.Fmt.Props);
-          e := NewEl(cdoc, pel, 'text:span');
-          e.SetAttribute('text:style-name', W(tname));
-          AddText(cdoc, e, R.Text, prevSpace);
-        end;
-      end;
-    end;
+    WriteParas(Doc, cdoc, text);
+    { headers and footers live in the master page of styles.xml, with their own automatic styles }
+    if Doc.HasHeader then WriteParas(Doc.Header, sdoc, NewEl(sdoc, smaster, 'style:header'));
+    if Doc.HasFooter then WriteParas(Doc.Footer, sdoc, NewEl(sdoc, smaster, 'style:footer'));
     for k := 0 to High(autoP) do
     begin
       e := NewEl(cdoc, auto, 'style:style');
@@ -543,9 +582,29 @@ begin
       if autoT[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoT[k].Parent));
       WriteCharProps(cdoc, e, autoT[k].Props);
     end;
+    { styles.xml gets a copy, for the header and footer paragraphs }
+    for k := 0 to High(autoP) do
+    begin
+      e := NewEl(sdoc, sauto, 'style:style');
+      e.SetAttribute('style:name', W(autoP[k].Name));
+      e.SetAttribute('style:family', 'paragraph');
+      if autoP[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoP[k].Parent));
+      WriteParaProps(sdoc, e, autoP[k].Props);
+    end;
+    for k := 0 to High(autoT) do
+    begin
+      e := NewEl(sdoc, sauto, 'style:style');
+      e.SetAttribute('style:name', W(autoT[k].Name));
+      e.SetAttribute('style:family', 'text');
+      if autoT[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoT[k].Parent));
+      WriteCharProps(sdoc, e, autoT[k].Props);
+    end;
+    ms := TMemoryStream.Create;
+    SaveXml(sdoc, ms);
     SaveXml(cdoc, mc);
   finally
     cdoc.Free;
+    sdoc.Free;
   end;
 
   { ---- manifest, mimetype, zip }
@@ -686,7 +745,9 @@ var
   defChar: TCharProps;
   defPara: TParaProps;
   haveDef: Boolean;
-  paras: TParaArray;
+  paras, mainParas: TParaArray;
+  mp, sm: TDOMNode;
+  k: Integer;
   saved: TNotifyEvent;
   root: TDOMNode;
   i: Integer;
@@ -898,6 +959,7 @@ var
   procedure ReadPageSetup(r: TDOMNode);
   var
     ms, mp, auto, c, pp: TDOMNode;
+    hf: TDOMElement;
     lname: string;
     pg: TPageSetup;
     tw: Integer;
@@ -924,6 +986,27 @@ var
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-bottom'), tw) then pg.MarginBottom := tw;
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-left'), tw) then pg.MarginLeft := tw;
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-right'), tw) then pg.MarginRight := tw;
+          { with a header the page margin is the distance to it, and the text starts below it }
+          if (mp <> nil) and (ChildEl(mp, 'style:header') <> nil) then
+          begin
+            pg.HeaderDistance := pg.MarginTop;
+            hf := ChildEl(ChildEl(c, 'style:header-style'), 'style:header-footer-properties');
+            if hf <> nil then
+            begin
+              if ParseLen(Attr(hf, 'fo:min-height'), tw) or ParseLen(Attr(hf, 'svg:height'), tw) then Inc(pg.MarginTop, tw);
+              if ParseLen(Attr(hf, 'fo:margin-bottom'), tw) then Inc(pg.MarginTop, tw);
+            end;
+          end;
+          if (mp <> nil) and (ChildEl(mp, 'style:footer') <> nil) then
+          begin
+            pg.FooterDistance := pg.MarginBottom;
+            hf := ChildEl(ChildEl(c, 'style:footer-style'), 'style:header-footer-properties');
+            if hf <> nil then
+            begin
+              if ParseLen(Attr(hf, 'fo:min-height'), tw) or ParseLen(Attr(hf, 'svg:height'), tw) then Inc(pg.MarginBottom, tw);
+              if ParseLen(Attr(hf, 'fo:margin-top'), tw) then Inc(pg.MarginBottom, tw);
+            end;
+          end;
           Doc.PageSetup := pg;
         end;
         Exit;
@@ -1002,6 +1085,7 @@ var
       t, buf: UnicodeString;
       k, cnt: Integer;
       tag: string;
+      ff: TRunFormat;
     begin
       c := node.FirstChild;
       while c <> nil do
@@ -1031,6 +1115,13 @@ var
               begin
                 cnt := StrToIntDef(Attr(TDOMElement(c), 'text:c'), 1);
                 Emit(UnicodeString(StringOfChar(' ', cnt)), f);
+                prevSpace := False;
+              end
+              else if (tag = 'text:page-number') or (tag = 'text:page-count') then
+              begin
+                ff := f;
+                if tag = 'text:page-number' then ff.Field := fkPage else ff.Field := fkPages;
+                Emit(UnicodeString(FieldChar), ff);
                 prevSpace := False;
               end
               else if tag = 'text:tab' then begin Emit(#9, f); prevSpace := False; end
@@ -1134,6 +1225,7 @@ begin
     if sdoc <> nil then ReadFonts(sdoc.DocumentElement);
     ReadFonts(cdoc.DocumentElement);
     if sdoc <> nil then ParseStyleList(ChildEl(sdoc.DocumentElement, 'office:styles'), False);
+    if sdoc <> nil then ParseStyleList(ChildEl(sdoc.DocumentElement, 'office:automatic-styles'), True);
     ParseStyleList(ChildEl(cdoc.DocumentElement, 'office:styles'), False);
     ParseStyleList(ChildEl(cdoc.DocumentElement, 'office:automatic-styles'), True);
 
@@ -1151,6 +1243,24 @@ begin
       DefineNamedStyles;
       root := ChildEl(ChildEl(cdoc.DocumentElement, 'office:body'), 'office:text');
       if root <> nil then WalkBlocks(root);
+      { header and footer of the first master page }
+      if Doc.HasHeader then Doc.Header.Clear;
+      if Doc.HasFooter then Doc.Footer.Clear;
+      if sdoc <> nil then
+      begin
+        mainParas := paras;
+        mp := ChildEl(ChildEl(sdoc.DocumentElement, 'office:master-styles'), 'style:master-page');
+        for k := 1 to 2 do
+        begin
+          if k = 1 then sm := ChildEl(mp, 'style:header') else sm := ChildEl(mp, 'style:footer');
+          if sm = nil then Continue;
+          paras := nil;
+          WalkBlocks(sm);
+          if Length(paras) > 0 then
+            if k = 1 then Doc.Header.ReplaceAll(paras) else Doc.Footer.ReplaceAll(paras);
+        end;
+        paras := mainParas;
+      end;
     finally
       Doc.OnChange := saved;
     end;

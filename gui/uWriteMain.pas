@@ -6,10 +6,10 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, Menus, ExtCtrls, StdCtrls, Buttons, ComCtrls, LCLType,
-  Math, uRich, uOdt, uRichView, uPageDlg;
+  Math, uRich, uOdt, uRichView, uPageDlg, uHeaderDlg;
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak);
 
   TMainForm = class(TForm)
@@ -38,6 +38,7 @@ type
     procedure CharStyleSelect(Sender: TObject);
     procedure RefreshStyles;
     procedure ViewState(Sender: TObject);
+    procedure HeaderFooterRequest(Sender: TObject);
     procedure ViewModified(Sender: TObject);
     procedure UpdateTitle;
     function ConfirmDiscard: Boolean;
@@ -70,6 +71,7 @@ begin
   FView.Align := alClient;
   FView.OnState := @ViewState;
   FView.OnModified := @ViewModified;
+  FView.OnHeaderFooter := @HeaderFooterRequest;
   BuildMenus;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
@@ -124,6 +126,7 @@ begin
   AddMenu(m, 'Save &As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
   Sep(m);
   AddMenu(m, 'Page Se&tup...', cmPageSetup, 0, []);
+  AddMenu(m, '&Header and Footer...', cmHeaderFooter, 0, []);
   Sep(m);
   AddMenu(m, '&Quit', cmQuit, VK_Q, [ssCtrl]);
   m := Top('&Edit');
@@ -193,6 +196,7 @@ begin
           FView.PageSetupChanged;
         end;
       end;
+    cmHeaderFooter: EditHeaderFooter(Self, FView.Doc);
     cmQuit: Close;
     cmUndo: FView.Undo;
     cmRedo: FView.Redo;
@@ -271,11 +275,11 @@ begin
   Inc(x, 206);
   FSize := TComboBox.Create(Self);
   FSize.Parent := FBar;
-  FSize.SetBounds(x, 5, 60, 26);
+  FSize.SetBounds(x, 5, 84, 26);
   FSize.Items.CommaText := '8,9,10,11,12,14,16,18,20,24,28,36,48,72';
   FSize.OnSelect := @SizeSelect;
   FSize.OnEditingDone := @SizeSelect;
-  Inc(x, 70);
+  Inc(x, 94);
   b := AddButton('B', 'Bold (Ctrl+B)', cmBold, True, 1);   b.Left := x; b.Font.Style := [fsBold];      Inc(x, 30);
   b := AddButton('I', 'Italic (Ctrl+I)', cmItalic, True, 2); b.Left := x; b.Font.Style := [fsItalic];   Inc(x, 30);
   b := AddButton('U', 'Underline (Ctrl+U)', cmUnderline, True, 3); b.Left := x; b.Font.Style := [fsUnderline]; Inc(x, 30);
@@ -382,6 +386,11 @@ begin
     if (t[i] = ' ') or (t[i] = #10) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
   FStatus.SimpleText := Format('Page %d of %d    Paragraph %d, column %d    %d words', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1, words]);
+end;
+
+procedure TMainForm.HeaderFooterRequest(Sender: TObject);
+begin
+  Run(cmHeaderFooter);
 end;
 
 procedure TMainForm.ViewModified(Sender: TObject);
@@ -544,6 +553,13 @@ begin
   m.Has := [pfBreak];
   m.V.BreakBefore := True;
   d.ApplyPara(5, 5, m);
+  d.Header.InsertText(DocPos(0, 0), 'A word processor in Pascal', EmptyFormat);
+  d.Header.ApplyPara(0, 0, ParaAlign(pgRight));
+  d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);
+  d.Footer.InsertField(DocPos(0, 5), fkPage, EmptyFormat);
+  d.Footer.InsertText(DocPos(0, 6), ' of ', EmptyFormat);
+  d.Footer.InsertField(DocPos(0, 10), fkPages, EmptyFormat);
+  d.Footer.ApplyPara(0, 0, ParaAlign(pgCenter));
   d.ClearUndo;
 end;
 

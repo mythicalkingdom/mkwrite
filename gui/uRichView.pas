@@ -40,6 +40,12 @@ type
     FTyping: Boolean;            { the last action was typing: more typing merges into one undo step }
     FOnState: TNotifyEvent;
     FOnModified: TNotifyEvent;
+    FOnHeaderFooter: TNotifyEvent;
+    FOwnsDoc, FFlat: Boolean;
+    FLastX, FLastY: Integer;
+    procedure DrawLines(const Arr: TLineArray; ox, oy: Integer);
+    procedure DrawStories(pg, pl, sy: Integer);
+    function InHeaderFooterArea(x, y: Integer): Boolean;
     procedure DocChanged(Sender: TObject);
     procedure BarChange(Sender: TObject);
     procedure BlinkTick(Sender: TObject);
@@ -89,6 +95,7 @@ type
     property Doc: TRichDoc read FDoc;
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
+    property OnHeaderFooter: TNotifyEvent read FOnHeaderFooter write FOnHeaderFooter;   { double click in a page's header or footer area }
 
     procedure NewDocument;
     procedure PageSetupChanged;
@@ -116,6 +123,10 @@ type
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);
     procedure TogglePageBreakBefore;
+    procedure InsertField(Kind: TFieldKind);
+    { show and edit another document, such as a header or footer, in this view; Flat lays it out as one strip as wide
+      as the text area, without page frames. The view does not own that document. }
+    procedure AttachDoc(ADoc: TRichDoc; AFlat: Boolean);
   end;
 
 const
@@ -162,6 +173,7 @@ constructor TRichView.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FDoc := TRichDoc.Create;
+  FOwnsDoc := True;
   FDoc.OnChange := @DocChanged;
   FMeasure := TCanvasMeasurer.Create(Self);
   FLayout := TLayout.Create(FDoc, FMeasure);
@@ -189,8 +201,89 @@ begin
   FDoc.OnChange := nil;
   FLayout.Free;
   FMeasure.Free;
-  FDoc.Free;
+  if FOwnsDoc then FDoc.Free;
   inherited Destroy;
+end;
+
+procedure TRichView.AttachDoc(ADoc: TRichDoc; AFlat: Boolean);
+begin
+  FDoc.OnChange := nil;
+  FLayout.Free;
+  if FOwnsDoc then FDoc.Free;
+  FOwnsDoc := False;
+  FDoc := ADoc;
+  FDoc.OnChange := @DocChanged;
+  FFlat := AFlat;
+  if AFlat then Color := clWhite;
+  FLayout := TLayout.Create(FDoc, FMeasure);
+  FLayout.Flat := AFlat;
+  FAnchor := DocPos(0, 0);
+  FCaret := FAnchor;
+  FScrollY := 0;
+  FDirty := True;
+  Invalidate;
+end;
+
+procedure TRichView.InsertField(Kind: TFieldKind);
+var
+  at: TRunFormat;
+begin
+  at := InsertFormat;
+  if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+  FCaret := FDoc.InsertField(FCaret, Kind, at);
+  FAnchor := FCaret;
+  FGoalX := -1;
+  FTyping := False;
+  FPendingValid := False;
+  CaretMoved;
+end;
+
+procedure TRichView.DrawLines(const Arr: TLineArray; ox, oy: Integer);
+var
+  i, n: Integer;
+  tm: TTextMetric;
+begin
+  Canvas.Brush.Style := bsClear;
+  for i := 0 to High(Arr) do
+    for n := 0 to High(Arr[i].Segs) do
+    begin
+      SetFontFor(Arr[i].Segs[n].Attrs);
+      GetTextMetrics(Canvas.Handle, tm);
+      Canvas.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - tm.tmAscent, UTF8Encode(Arr[i].Segs[n].Text));
+    end;
+  Canvas.Brush.Style := bsSolid;
+end;
+
+{ the header and footer of one page, at the top of the page on screen sy }
+procedure TRichView.DrawStories(pg, pl, sy: Integer);
+var
+  ls: TLineArray;
+  h: Integer;
+  ps: TPageSetup;
+begin
+  ps := FDoc.PageSetup;
+  if FDoc.HasHeader then
+  begin
+    FLayout.HeaderLines(pg + 1, FLayout.PageCount, ls, h);
+    DrawLines(ls, pl + FLayout.MarginL, sy + TwipsToPx(ps.HeaderDistance));
+  end;
+  if FDoc.HasFooter then
+  begin
+    FLayout.FooterLines(pg + 1, FLayout.PageCount, ls, h);
+    DrawLines(ls, pl + FLayout.MarginL, sy + FLayout.PageH - TwipsToPx(ps.FooterDistance) - h);
+  end;
+end;
+
+function TRichView.InHeaderFooterArea(x, y: Integer): Boolean;
+var
+  dy, pg, rel: Integer;
+begin
+  EnsureLayout;
+  dy := y + FScrollY;
+  pg := PageAtY(dy);
+  rel := dy - PageTop(pg);
+  Result := (x >= PageLeft) and (x <= PageLeft + FLayout.PageW) and
+            ((rel >= 0) and (rel < FLayout.MarginT) or (rel > FLayout.PageH - FLayout.MarginB) and (rel <= FLayout.PageH));
 end;
 
 procedure TRichView.NewDocument;
@@ -260,7 +353,7 @@ end;
 
 function TRichView.PageTop(pg: Integer): Integer;
 begin
-  Result := PAGE_GAP + pg * (FLayout.PageH + PAGE_GAP);
+  if FFlat then Result := 4 else Result := PAGE_GAP + pg * (FLayout.PageH + PAGE_GAP);
 end;
 
 function TRichView.TotalH: Integer;
@@ -325,7 +418,7 @@ end;
 
 function TRichView.PageLeft: Integer;
 begin
-  Result := Max(PAGE_GAP, (ClientWidth - FBar.Width - FLayout.PageW) div 2);
+  if FFlat then Result := 8 else Result := Max(PAGE_GAP, (ClientWidth - FBar.Width - FLayout.PageW) div 2);
 end;
 
 procedure TRichView.Resize;
@@ -388,7 +481,11 @@ begin
   begin
     sy := PageTop(pg) - FScrollY;
     if (sy + FLayout.PageH < 0) or (sy > ClientHeight) then Continue;
-    Canvas.Rectangle(pl, sy, pl + FLayout.PageW + 1, sy + FLayout.PageH + 1);
+    if not FFlat then
+    begin
+      Canvas.Rectangle(pl, sy, pl + FLayout.PageW + 1, sy + FLayout.PageH + 1);
+      DrawStories(pg, pl, sy);
+    end;
   end;
   sel := HasSel;
   SelBounds(sa, sb);
@@ -419,6 +516,13 @@ begin
     begin
       SetFontFor(L.Segs[n].Attrs);
       GetTextMetrics(Canvas.Handle, tm);
+      if L.Segs[n].IsField then      { shade fields so they read as fields }
+      begin
+        Canvas.Brush.Style := bsSolid;
+        Canvas.Brush.Color := TColor($00E0E0E0);
+        Canvas.FillRect(pl + L.X0 + L.Segs[n].X, ly, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.H);
+        Canvas.Brush.Style := bsClear;
+      end;
       Canvas.TextOut(pl + L.X0 + L.Segs[n].X, ly + L.Asc - tm.tmAscent, UTF8Encode(L.Segs[n].Text));
     end;
     Canvas.Brush.Style := bsSolid;
@@ -895,6 +999,8 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
   if Button <> mbLeft then Exit;
+  FLastX := X;
+  FLastY := Y;
   SetCaret(PosFromXY(X, Y), ssShift in Shift);
   FDragging := True;
 end;
@@ -921,6 +1027,12 @@ var
   a, b: Integer;
 begin
   inherited DblClick;
+  if (not FFlat) and Assigned(FOnHeaderFooter) and InHeaderFooterArea(FLastX, FLastY) then
+  begin
+    FDragging := False;
+    FOnHeaderFooter(Self);
+    Exit;
+  end;
   t := FDoc.ParaText(FCaret.Para);
   a := FCaret.Offset;
   b := FCaret.Offset;

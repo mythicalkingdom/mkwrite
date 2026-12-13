@@ -43,6 +43,8 @@ var
   i, k, onp: Integer;
   e: TDocPos;
   pr: TParaProps;
+  fl: TLineArray;
+  fh: Integer;
 begin
   d := TRichDoc.Create;
   m := TFake.Create;
@@ -139,6 +141,45 @@ begin
   d.SetPlainText('');
   L.Run;
   Check((L.PageCount = 1) and (Length(L.Lines) = 1), 'empty document');
+
+  { ---- headers, footers, page numbers ---- }
+  d.SetPlainText('body');
+  L.Run;
+  Check((L.HeaderH = 0) and (L.FooterH = 0) and (L.Lines[0].Y = 96), 'no header or footer: margins as set');
+  d.Header.InsertText(DocPos(0, 0), 'Title', EmptyFormat);
+  d.Header.InsertText(d.Header.DocEnd, #10'2'#10'3'#10'4'#10'5'#10'6', EmptyFormat);     { 6 lines of 12 px = 72 }
+  L.Run;
+  Check(L.HeaderH = 72, 'header height: ' + IntToStr(L.HeaderH));
+  Check(L.MarginT = 48 + 72, 'the text starts below the header: ' + IntToStr(L.MarginT));
+  Check(L.Lines[0].Y = 120, 'body moved down');
+  d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);
+  d.Footer.InsertField(d.Footer.DocEnd, fkPage, EmptyFormat);
+  d.Footer.InsertText(d.Footer.DocEnd, ' of ', EmptyFormat);
+  d.Footer.InsertField(d.Footer.DocEnd, fkPages, EmptyFormat);
+  L.Run;
+  Check(L.FooterH = 12, 'footer height: ' + IntToStr(L.FooterH));
+  Check(L.MarginB = 96, 'a one line footer fits in the bottom margin');
+  L.FooterLines(3, 12, fl, fh);
+  Check((Length(fl) = 1) and (fh = 12), 'footer lines');
+  Check((fl[0].Segs[0].Text = 'Page ') and (fl[0].Segs[1].Text = '3') and (fl[0].Segs[3].Text = '12'), 'fields show the page number and count');
+  Check(fl[0].Segs[1].IsField and (fl[0].Segs[1].EndOff = fl[0].Segs[1].StartOff + 1), 'a field stands for one source character');
+  Check(L.XOfPos(fl[0], 5) = 25, 'x before the field (5 px per character at 10 pt)');
+  Check(L.XOfPos(fl[0], 6) = 30, 'x after the field is after its value');
+  L.FooterLines(0, 0, fl, fh);
+  Check(fl[0].Segs[1].Text = '#', 'no page context shows the placeholder');
+  { fields are laid out per page: a long number is wider }
+  L.FooterLines(100, 100, fl, fh);
+  Check(fl[0].Segs[1].W = 15, 'three digits are three characters wide: ' + IntToStr(fl[0].Segs[1].W));
+  { the header and footer do not change the pages of a long body, except through the margins }
+  d.SetPlainText('');
+  for i := 1 to 70 do d.InsertText(d.DocEnd, 'line ' + IntToStr(i) + #10, EmptyFormat);
+  L.Run;
+  onp := 0;
+  for i := 0 to High(L.Lines) do if L.Lines[i].Page = 0 then Inc(onp);
+  Check(onp = (1056 - 120 - 96) div 16, 'lines per page with a tall header: ' + IntToStr(onp));
+  d.Clear;
+  L.Run;
+  Check(L.HeaderH = 0, 'a new document has no header');
 
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

@@ -21,8 +21,9 @@ type
   TSeg = record
     StartOff, EndOff: Integer;   { paragraph offsets }
     X, W: Integer;               { relative to the line's content start }
-    Text: UnicodeString;
+    Text: UnicodeString;         { for a field: the value shown, which stands for one source character }
     Attrs: TCharAttrs;           { resolved }
+    IsField: Boolean;
   end;
 
   TLine = record
@@ -41,6 +42,8 @@ type
     FMeasure: TTextMeasurer;
     FPage, FCurY: Integer;      { pagination state while running }
     FHasContent: Boolean;       { the current page already has a line }
+    function FieldText(k: TFieldKind): UnicodeString;
+    procedure StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
     procedure NewPage;
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
     procedure Place(i: Integer; var Lines: TLineArray);
@@ -49,7 +52,12 @@ type
     ParaFirst: array of Integer;  { index of each paragraph's first line }
     PageCount: Integer;
     PageW, PageH: Integer;
-    MarginL, MarginR, MarginT, MarginB: Integer;
+    MarginL, MarginR, MarginT, MarginB: Integer;   { the effective ones: room for a header and footer is included }
+    HeaderH, FooterH: Integer;
+    { Flat: lay the document out as one tall strip as wide as the text area of the page, without margins; used for
+      headers and footers and for editing them }
+    Flat: Boolean;
+    PageNo, PageTotal: Integer;   { what the page number and page count fields show; 0 shows the placeholder }
     constructor Create(ADoc: TRichDoc; AMeasure: TTextMeasurer);
     procedure Run;
     function LineIndexOf(p: TDocPos): Integer;
@@ -57,6 +65,10 @@ type
     function LineEndCaret(const L: TLine): Integer;           { the caret position for End on this line }
     function OffsetAtX(const L: TLine; rel: Integer): Integer; { paragraph offset nearest to rel (from the content start) }
     function LineAtY(Page, y: Integer): Integer;              { the line at y on a page, or the nearest }
+    { the header or footer for a given page: its lines (Y from the top of the story, X0 from the text area's left edge)
+      and its height }
+    procedure HeaderLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
+    procedure FooterLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
   end;
 
 function TwipsToPx(tw: Integer): Integer;
@@ -80,8 +92,9 @@ procedure TLayout.LayoutPara(i: Integer; out Lines: TLineArray);
 type
   TAtom = record
     Text: UnicodeString;
-    Start: Integer;
+    Start, SrcLen: Integer;      { the source characters it stands for }
     Attrs: TCharAttrs;
+    IsField: Boolean;
   end;
 var
   st: TParaStyle;
@@ -108,19 +121,21 @@ var
     begin
       merged := False;
       m := Length(L.Segs) - 1;
-      if (m >= 0) and (L.Segs[m].EndOff = cur[n].Start) and AttrsEqual(L.Segs[m].Attrs, cur[n].Attrs) then
+      if (m >= 0) and (L.Segs[m].EndOff = cur[n].Start) and AttrsEqual(L.Segs[m].Attrs, cur[n].Attrs) and
+         not cur[n].IsField and not L.Segs[m].IsField then
       begin
         L.Segs[m].Text := L.Segs[m].Text + cur[n].Text;
-        L.Segs[m].EndOff := cur[n].Start + Length(cur[n].Text);
+        L.Segs[m].EndOff := cur[n].Start + cur[n].SrcLen;
         merged := True;
       end;
       if not merged then
       begin
         SetLength(L.Segs, m + 2);
         L.Segs[m + 1].StartOff := cur[n].Start;
-        L.Segs[m + 1].EndOff := cur[n].Start + Length(cur[n].Text);
+        L.Segs[m + 1].EndOff := cur[n].Start + cur[n].SrcLen;
         L.Segs[m + 1].Text := cur[n].Text;
         L.Segs[m + 1].Attrs := cur[n].Attrs;
+        L.Segs[m + 1].IsField := cur[n].IsField;
       end;
     end;
     maxAsc := 0;
@@ -187,6 +202,20 @@ begin
   for j := 0 to FDoc.RunCount(i) - 1 do
   begin
     R := FDoc.Run(i, j);
+    if R.Fmt.Field <> fkNone then
+    begin
+      SetLength(atoms, Length(atoms) + 1);
+      with atoms[High(atoms)] do
+      begin
+        Text := FieldText(R.Fmt.Field);
+        Start := base;
+        SrcLen := Length(R.Text);
+        IsField := True;
+        Attrs := FDoc.ResolveRun(i, j);
+      end;
+      Inc(base, Length(R.Text));
+      Continue;
+    end;
     k := 1;
     while k <= Length(R.Text) do
     begin
@@ -198,6 +227,8 @@ begin
       begin
         Text := Copy(R.Text, ws, k - ws);
         Start := base + ws - 1;
+        SrcLen := k - ws;
+        IsField := False;
         Attrs := FDoc.ResolveRun(i, j);
       end;
     end;
@@ -218,7 +249,7 @@ begin
       Flush(False);
       Continue;
     end;
-    if (curW + wTrim > we) and (Length(cur) = 0) and (Length(a.Text) > 1) then
+    if (curW + wTrim > we) and (Length(cur) = 0) and (Length(a.Text) > 1) and not a.IsField then
     begin
       { a word wider than a line: cut it at the last character that fits }
       k := 1;
@@ -226,9 +257,12 @@ begin
       SetLength(cur, 1);
       cur[0].Text := Copy(a.Text, 1, k);
       cur[0].Start := a.Start;
+      cur[0].SrcLen := k;
+      cur[0].IsField := False;
       cur[0].Attrs := a.Attrs;
       atoms[ai].Text := Copy(a.Text, k + 1, Length(a.Text));
       atoms[ai].Start := a.Start + k;
+      atoms[ai].SrcLen := Length(atoms[ai].Text);
       Flush(False);
       Continue;
     end;
@@ -240,19 +274,81 @@ begin
   Flush(True);
 end;
 
+function TLayout.FieldText(k: TFieldKind): UnicodeString;
+begin
+  if PageNo <= 0 then Exit(UnicodeString(FieldChar));
+  case k of
+    fkPage: Result := UnicodeString(IntToStr(PageNo));
+    fkPages: Result := UnicodeString(IntToStr(PageTotal));
+  else
+    Result := UnicodeString(FieldChar);
+  end;
+end;
+
+procedure TLayout.StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
+var
+  t: TLayout;
+begin
+  ALines := nil;
+  H := 0;
+  if (Story = nil) or Story.IsEmpty then Exit;
+  t := TLayout.Create(Story, FMeasure);
+  try
+    t.Flat := True;
+    t.PageNo := ANo;
+    t.PageTotal := ATotal;
+    t.Run;
+    ALines := t.Lines;
+    H := t.PageH;
+  finally
+    t.Free;
+  end;
+end;
+
+procedure TLayout.HeaderLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
+begin
+  StoryLayout(FDoc.Header, ANo, ATotal, ALines, H);
+end;
+
+procedure TLayout.FooterLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
+begin
+  StoryLayout(FDoc.Footer, ANo, ATotal, ALines, H);
+end;
+
 procedure TLayout.Run;
 var
   i: Integer;
-  pl: TLineArray;
+  pl, tmp: TLineArray;
+  ps: TPageSetup;
 begin
-  with FDoc.PageSetup do
+  ps := FDoc.PageSetup;
+  PageW := TwipsToPx(ps.Width);
+  PageH := TwipsToPx(ps.Height);
+  MarginL := TwipsToPx(ps.MarginLeft);
+  MarginR := TwipsToPx(ps.MarginRight);
+  MarginT := TwipsToPx(ps.MarginTop);
+  MarginB := TwipsToPx(ps.MarginBottom);
+  HeaderH := 0;
+  FooterH := 0;
+  if Flat then
   begin
-    PageW := TwipsToPx(Width);
-    PageH := TwipsToPx(Height);
-    MarginL := TwipsToPx(MarginLeft);
-    MarginR := TwipsToPx(MarginRight);
-    MarginT := TwipsToPx(MarginTop);
-    MarginB := TwipsToPx(MarginBottom);
+    PageW := PageW - MarginL - MarginR;
+    MarginL := 0; MarginR := 0; MarginT := 0; MarginB := 0;
+    PageH := 1 shl 24;
+  end
+  else
+  begin
+    { a header or footer pushes the text away from the page edge; sized with a wide sample number }
+    if FDoc.HasHeader then
+    begin
+      StoryLayout(FDoc.Header, 888, 888, tmp, HeaderH);
+      if TwipsToPx(ps.HeaderDistance) + HeaderH > MarginT then MarginT := TwipsToPx(ps.HeaderDistance) + HeaderH;
+    end;
+    if FDoc.HasFooter then
+    begin
+      StoryLayout(FDoc.Footer, 888, 888, tmp, FooterH);
+      if TwipsToPx(ps.FooterDistance) + FooterH > MarginB then MarginB := TwipsToPx(ps.FooterDistance) + FooterH;
+    end;
   end;
   Lines := nil;
   SetLength(ParaFirst, FDoc.ParaCount);
@@ -265,6 +361,11 @@ begin
     Place(i, pl);
   end;
   PageCount := FPage + 1;
+  if Flat then
+  begin
+    PageH := FCurY;
+    if PageH < 1 then PageH := 1;
+  end;
 end;
 
 procedure TLayout.NewPage;
@@ -342,6 +443,7 @@ begin
     if off <= L.Segs[n].EndOff then
     begin
       if off <= L.Segs[n].StartOff then Exit(L.Segs[n].X);
+      if L.Segs[n].IsField then Exit(L.Segs[n].X + L.Segs[n].W);
       Exit(L.Segs[n].X + FMeasure.Width(L.Segs[n].Attrs, Copy(L.Segs[n].Text, 1, off - L.Segs[n].StartOff)));
     end;
   if Length(L.Segs) > 0 then Result := L.Segs[High(L.Segs)].X + L.Segs[High(L.Segs)].W;
@@ -363,6 +465,10 @@ begin
     with L.Segs[n] do
       if rel < X + W then
       begin
+        if IsField then
+        begin
+          if rel < X + W div 2 then Exit(StartOff) else Exit(EndOff);
+        end;
         w0 := 0;
         for k := 1 to Length(Text) do
         begin

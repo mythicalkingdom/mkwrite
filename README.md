@@ -11,6 +11,7 @@ dialogs are carried over; the terminal front end and mktui are left out.
 - `src/`   the older mkeditg editor core (uText, uDoc, uApp, ...), not used by the word processor yet
 - `gui/uRichView.pas`  page view: paints the layout's pages, caret, selection, typing
 - `gui/uPageDlg.pas`   Page Setup dialog
+- `gui/uHeaderDlg.pas` header and footer editor (two small views on the header and footer stories)
 - `gui/uWriteMain.pas` main window: menus, toolbar, plain text open/save (`mkwrite --demo` loads a formatted sample)
 - `gui/uMain.pas` etc.  the old mkeditg GUI, kept for reference, not built
 - `mkrtl/` base runtime units

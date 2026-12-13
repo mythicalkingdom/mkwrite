@@ -146,6 +146,17 @@ begin
     d.PageSetup := pg;
     pr := Default(TParaProps); pr.Has := [pfBreak]; pr.V.BreakBefore := True;
     d.ApplyPara(3, 3, pr);
+    pg := d.PageSetup;
+    pg.HeaderDistance := 360; pg.FooterDistance := 500; pg.MarginBottom := 1000;
+    d.PageSetup := pg;
+    d.Header.InsertText(DocPos(0, 0), 'Running head', EmptyFormat);
+    d.Header.ApplyPara(0, 0, ParaAlign(pgRight));
+    fmt := EmptyFormat;
+    fmt.Props := PropsFlag(ffBold, True);
+    d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);
+    d.Footer.InsertField(DocPos(0, 5), fkPage, fmt);
+    d.Footer.InsertText(DocPos(0, 6), ' of ', EmptyFormat);
+    d.Footer.InsertField(DocPos(0, 10), fkPages, EmptyFormat);
   end;
   fmt := EmptyFormat;
   d.ApplyChar(DocPos(1, 0), DocPos(1, 3), PropsFont('DejaVu Sans'));
@@ -168,6 +179,24 @@ begin
   Check(e.StyleRole('Bible Quote') = 'bible-quote', 'custom role survives');
   Check(e.ParaStyle(4).FirstIndent = -360, 'hanging indent survives');
   Check((e.PageSetup.Width = 11906) and (e.PageSetup.MarginLeft = 1134) and (e.ParaStyle(3).BreakBefore), 'page setup and page break survive');
+  Check(e.HasHeader and e.HasFooter, 'header and footer survive');
+  Check(e.Header.PlainText = 'Running head', 'header text: ' + e.Header.PlainText);
+  Check(e.Header.ParaStyle(0).Align = pgRight, 'header alignment');
+  Check(e.Footer.RunCount(0) = 4, 'footer runs: ' + IntToStr(e.Footer.RunCount(0)));
+  Check((e.Footer.Run(0, 1).Fmt.Field = fkPage) and (e.Footer.Run(0, 3).Fmt.Field = fkPages), 'page fields survive');
+  Check(ffBold in e.Footer.Run(0, 1).Fmt.Props.Flags, 'the field keeps its formatting');
+  Check((e.PageSetup.HeaderDistance = 360) and (e.PageSetup.MarginTop = 720), 'header geometry: ' + IntToStr(e.PageSetup.HeaderDistance) + '/' + IntToStr(e.PageSetup.MarginTop));
+  Check((e.PageSetup.FooterDistance = 500) and (e.PageSetup.MarginBottom = 1000), 'footer geometry: ' + IntToStr(e.PageSetup.FooterDistance) + '/' + IntToStr(e.PageSetup.MarginBottom));
+  e.Free;
+
+  { loading a file without a header into a document that has one clears it }
+  e := TRichDoc.Create;
+  e.Header.InsertText(DocPos(0, 0), 'old', EmptyFormat);
+  e.Footer.InsertText(DocPos(0, 0), 'old', EmptyFormat);
+  SaveOdt(TRichDoc.Create, fn + '3.odt');
+  LoadOdt(e, fn + '3.odt');
+  Check(not e.HasHeader and not e.HasFooter, 'a file without header clears the old one');
+  DeleteFile(fn + '3.odt');
   e.Free;
 
   { save again from the loaded copy is stable }
