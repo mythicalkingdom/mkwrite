@@ -1350,6 +1350,8 @@ var
   var
     info: TStyleInfo;
     fam: string;
+    lfm: TListFormat;
+    bch: WideChar;
     x, c: TDOMNode;
     k: Integer;
   begin
@@ -1387,7 +1389,17 @@ var
     begin
       Include(info.Para.Has, pfList);
       if Attr(el, 'style:list-style-name') = '' then info.Para.V.ListKind := lkNone
-      else info.Para.V.ListKind := ListKindOf(Attr(el, 'style:list-style-name'), 0);
+      else
+      begin
+        info.Para.V.ListKind := ListKindOf(Attr(el, 'style:list-style-name'), 0);
+        ListLookOf(Attr(el, 'style:list-style-name'), 0, lfm, bch);
+        if (lfm <> lfAuto) or (bch <> #0) then
+        begin
+          Include(info.Para.Has, pfListFmt);
+          info.Para.V.ListFormat := lfm;
+          info.Para.V.ListBullet := bch;
+        end;
+      end;
       info.Para.V.ListLevel := 0;
     end;
     x := ChildEl(el, 'mkw:parts');

@@ -28,7 +28,7 @@ type
     FLoading, FChanged: Boolean;
     FList: TFlatListView;
     FName, FRole, FSize, FLeft, FRight, FFirst, FBefore, FAfter, FLine: TEdit;
-    FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak, FListKind, FKeep: TFlatCombo;
+    FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak, FListKind, FKeep, FListFmt, FListBul: TFlatCombo;
     FColorBtn, FNewP, FNewC, FDup, FDel: TBCButton;
     FColorClear: TBCButton;
     FColor: Cardinal;
@@ -64,6 +64,8 @@ type
 
 const
   Inherit = '(inherit)';
+  FmtNames: array[0..8] of string = (Inherit, 'By level (1. a. i.)', '1.  2.  3.', '1)  2)  3)', 'a.  b.  c.', 'a)  b)  c)', 'A.  B.  C.', 'I.  II.  III.', 'i.  ii.  iii.');
+  Bullets: array[0..9] of WideChar = (#0, #$2022, #$25E6, #$25AA, #$2013, #$27A2, #$2713, #$2605, #$25A0, #$2192);
   NoneText = '(none)';
 
 { ----- value <-> text }
@@ -170,20 +172,20 @@ begin
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
   ClientWidth := S_(X0 + 640);
-  ClientHeight := S_(700);
+  ClientHeight := S_(760);
   for i := 0 to ADoc.StyleCount - 1 do AddWork(ADoc.StyleAt(i), ADoc.StyleAt(i).Name);
 
   FList := TFlatListView.Create(Self);
   FList.Parent := Self;
-  FList.SetBounds(S_(16), S_(16), S_(220), S_(560));
+  FList.SetBounds(S_(16), S_(16), S_(220), S_(600));
   FList.OnSelect := @ListSelect;
-  FNewP := FlatButton(Self, 'New paragraph style', S_(16), S_(584), S_(220), False);
+  FNewP := FlatButton(Self, 'New paragraph style', S_(16), S_(624), S_(220), False);
   FNewP.OnClick := @NewParaClick;
-  FNewC := FlatButton(Self, 'New character style', S_(16), S_(622), S_(220), False);
+  FNewC := FlatButton(Self, 'New character style', S_(16), S_(662), S_(220), False);
   FNewC.OnClick := @NewCharClick;
-  FDup := FlatButton(Self, 'Duplicate', S_(16), S_(660), S_(104), False);
+  FDup := FlatButton(Self, 'Duplicate', S_(16), S_(700), S_(104), False);
   FDup.OnClick := @DupClick;
-  FDel := FlatButton(Self, 'Delete', S_(132), S_(660), S_(104), False);
+  FDel := FlatButton(Self, 'Delete', S_(132), S_(700), S_(104), False);
   FDel.OnClick := @DelClick;
 
   y := 12;
@@ -232,6 +234,12 @@ begin
   FBreak.Items.Add(Inherit); FBreak.Items.Add('yes'); FBreak.Items.Add('no');
   FListKind := Cmb('List', X0 + 500, y, 130, True);
   FListKind.Items.Add(Inherit); FListKind.Items.Add('None'); FListKind.Items.Add('Bullets'); FListKind.Items.Add('Numbers');
+  Inc(y, 56);
+  FListFmt := Cmb('List numbers look like', X0, y, 230, True);
+  for i := 0 to High(FmtNames) do FListFmt.Items.Add(FmtNames[i]);
+  FListBul := Cmb('List bullet', X0 + 240, y, 130, True);
+  for i := 0 to High(Bullets) do
+    if Bullets[i] = #0 then FListBul.Items.Add('By level') else FListBul.Items.Add(UTF8Encode(UnicodeString(Bullets[i])));
   Inc(y, 58);
   L := FlatLabel(Self, 'Parts of an entry (one per line:  name | character style | required)', S_(X0), S_(y), False);
   L.Font.Height := -S_(12);
@@ -254,8 +262,8 @@ begin
   FPreview.ReadOnly := True;
   FPreview.TabStop := False;
 
-  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(654), S_(90), True).OnClick := @OkClick;
-  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(654), S_(90), False, mrCancel);
+  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(714), S_(90), True).OnClick := @OkClick;
+  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(714), S_(90), False, mrCancel);
 
   FCur := -1;
   Rebuild(0);
@@ -385,6 +393,13 @@ begin
     if pfBreak in d.Para.Has then FBreak.ItemIndex := 1 + Ord(not d.Para.V.BreakBefore) else FBreak.ItemIndex := 0;
     if pfKeep in d.Para.Has then FKeep.ItemIndex := 1 + Ord(not d.Para.V.KeepNext) else FKeep.ItemIndex := 0;
     if pfList in d.Para.Has then FListKind.ItemIndex := 1 + Ord(d.Para.V.ListKind) else FListKind.ItemIndex := 0;
+    FListFmt.ItemIndex := 0;
+    FListBul.ItemIndex := 0;
+    if pfListFmt in d.Para.Has then
+    begin
+      FListFmt.ItemIndex := 1 + Ord(d.Para.V.ListFormat);
+      for k := 0 to High(Bullets) do if Bullets[k] = d.Para.V.ListBullet then FListBul.ItemIndex := k;
+    end;
     s := '';
     for k := 0 to High(d.Parts) do
     begin
@@ -449,6 +464,12 @@ begin
     if FBreak.ItemIndex > 0 then begin Include(d.Para.Has, pfBreak); d.Para.V.BreakBefore := FBreak.ItemIndex = 1; end;
     if FKeep.ItemIndex > 0 then begin Include(d.Para.Has, pfKeep); d.Para.V.KeepNext := FKeep.ItemIndex = 1; end;
     if FListKind.ItemIndex > 0 then begin Include(d.Para.Has, pfList); d.Para.V.ListKind := TListKind(FListKind.ItemIndex - 1); d.Para.V.ListLevel := 0; end;
+    if (FListFmt.ItemIndex > 0) and (FListKind.ItemIndex > 0) then
+    begin
+      Include(d.Para.Has, pfListFmt);
+      d.Para.V.ListFormat := TListFormat(FListFmt.ItemIndex - 1);
+      d.Para.V.ListBullet := Bullets[Max(0, FListBul.ItemIndex)];
+    end;
     d.Parts := nil;
     for i := 0 to FParts.Lines.Count - 1 do
     begin
