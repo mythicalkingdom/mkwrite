@@ -3,8 +3,11 @@
 ## Editing
 - WordStar keys (done, on by default, View menu switches them off): the prefixes ^K, ^Q and ^P (second key with or
   without Ctrl, Esc cancels), ^Y delete line, ^T delete word, ^J go to. Still open: the diamond movement keys
-  (^E ^X ^S ^D, they clash with Cut/Save/Dark), ^L repeat find and find/replace (^QF ^QA, no find yet), ^KJ format
+  (^E ^X ^S ^D, they clash with Cut/Save/Dark), ^L repeat find (clashes with Align Left), ^KJ format
   paragraph, ^K[ ^K] macros, ^U unkill, column blocks, and a way to remap the keys.
+- Find and replace (done: Edit menu, Ctrl+F, Ctrl+H, F3 / Shift+F3; match case, whole words; Replace All is one undo
+  step; the replacement takes the format of the first replaced character). Still open: highlighting all matches,
+  search in headers/footers, a search that crosses paragraphs, regular expressions, find by style or format.
 - Tables, beyond the first version (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
   their text), setting a column width by number, merged cells, cell shading and per-side borders, a table in a table, rows
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and

@@ -200,7 +200,7 @@ type
     FStyles: array of TStyleDef;
     FUndo, FRedo: TUndoStack;
     FGroupSnap: TUndoEntry;
-    FGroupMark: Integer;
+    FGroupMark, FGroupDepth: Integer;
     FDefault: TCharAttrs;
     FDefaultStyle: TParaStyle;
     FOnChange: TNotifyEvent;
@@ -340,6 +340,13 @@ type
     procedure DeleteRange(a, b: TDocPos);
     { a copy of the text from a to b with its formats and the style of its paragraphs (not the table it was in), and
       putting such a copy in at p; returns the end of what was put in }
+    { search: the next match at or after From (before From when Backward), within one paragraph; goes round the end
+      of the document when Wrapped may be set }
+    function FindText(const Needle: UnicodeString; From: TDocPos; Backward, MatchCase, WholeWord: Boolean;
+      out A, B: TDocPos; out Wrapped: Boolean): Boolean;
+    { replace one match (keeping the format of its first character); ReplaceAll returns how many, as one undo step }
+    function ReplaceMatch(A, B: TDocPos; const Repl: UnicodeString): TDocPos;
+    function ReplaceAll(const Needle, Repl: UnicodeString; MatchCase, WholeWord: Boolean): Integer;
     function Slice(a, b: TDocPos): TParaArray;
     function InsertParas(p: TDocPos; const Paras: TParaArray): TDocPos;
     { take paragraphs away (never all of them, and not those of a table): False if that is not possible }
@@ -2245,6 +2252,141 @@ begin
   ReplaceParas(f, 1, Res);
 end;
 
+function SearchWordCh(c: WideChar): Boolean;
+begin
+  Result := (c = '_') or ((c >= '0') and (c <= '9')) or ((c >= 'A') and (c <= 'Z')) or ((c >= 'a') and (c <= 'z')) or (c > #$7F);
+end;
+
+{ lower case, one character for one character (Latin, Greek and Cyrillic; needs no string manager) }
+function FoldCase(const s: UnicodeString): UnicodeString;
+var
+  i: Integer;
+  c: Word;
+begin
+  Result := s;
+  for i := 1 to Length(Result) do
+  begin
+    c := Ord(Result[i]);
+    case c of
+      $41..$5A, $C0..$D6, $D8..$DE, $391..$3A9, $410..$42F: Inc(c, 32);
+      $400..$40F: Inc(c, 80);
+    end;
+    Result[i] := WideChar(c);
+  end;
+end;
+
+{ the first (last, when Backward) match of N in T whose start is in [Lo, Hi]; 0 if none; both already case-folded }
+function MatchIn(const T, N: UnicodeString; Lo, Hi: Integer; Backward, WholeWord: Boolean): Integer;
+var
+  i, step, last: Integer;
+  ok: Boolean;
+begin
+  Result := 0;
+  if (N = '') or (Length(N) > Length(T)) then Exit;
+  if Hi > Length(T) - Length(N) + 1 then Hi := Length(T) - Length(N) + 1;
+  if Lo < 1 then Lo := 1;
+  if Lo > Hi then Exit;
+  if Backward then begin i := Hi; step := -1; last := Lo; end
+  else begin i := Lo; step := 1; last := Hi; end;
+  while (step > 0) and (i <= last) or (step < 0) and (i >= last) do
+  begin
+    if CompareMem(@T[i], @N[1], Length(N) * SizeOf(WideChar)) then
+    begin
+      ok := True;
+      if WholeWord then
+      begin
+        if (i > 1) and SearchWordCh(T[i - 1]) and SearchWordCh(N[1]) then ok := False;
+        if (i + Length(N) <= Length(T)) and SearchWordCh(T[i + Length(N)]) and SearchWordCh(N[Length(N)]) then ok := False;
+      end;
+      if ok then Exit(i);
+    end;
+    Inc(i, step);
+  end;
+end;
+
+function TRichDoc.FindText(const Needle: UnicodeString; From: TDocPos; Backward, MatchCase, WholeWord: Boolean;
+  out A, B: TDocPos; out Wrapped: Boolean): Boolean;
+var
+  n, t: UnicodeString;
+  k, cnt, step, i, hit: Integer;
+begin
+  Result := False;
+  Wrapped := False;
+  A := From;
+  B := From;
+  if (Needle = '') or (Pos(#10, Needle) > 0) then Exit;
+  From := Clamp(From);
+  if MatchCase then n := Needle else n := FoldCase(Needle);
+  cnt := Length(FParas);
+  if Backward then step := -1 else step := 1;
+  k := From.Para;
+  { the paragraph of From, then the others, then the first paragraph's part before From again }
+  for i := 0 to cnt do
+  begin
+    t := ParaText(k);
+    if not MatchCase then t := FoldCase(t);
+    if (i = 0) and not Backward then hit := MatchIn(t, n, From.Offset + 1, Length(t), False, WholeWord)
+    else if (i = 0) and Backward then hit := MatchIn(t, n, 1, From.Offset - Length(n) + 1, True, WholeWord)
+    else if (i = cnt) and not Backward then hit := MatchIn(t, n, 1, From.Offset, False, WholeWord)
+    else if (i = cnt) and Backward then hit := MatchIn(t, n, From.Offset - Length(n) + 2, Length(t), True, WholeWord)
+    else hit := MatchIn(t, n, 1, Length(t), Backward, WholeWord);
+    if hit > 0 then
+    begin
+      A := DocPos(k, hit - 1);
+      B := DocPos(k, hit - 1 + Length(n));
+      Wrapped := (i > 0) and (((k < From.Para) and not Backward) or ((k > From.Para) and Backward) or (i = cnt));
+      Exit(True);
+    end;
+    Inc(k, step);
+    if k >= cnt then k := 0;
+    if k < 0 then k := cnt - 1;
+  end;
+end;
+
+function TRichDoc.ReplaceMatch(A, B: TDocPos; const Repl: UnicodeString): TDocPos;
+var
+  f: TRunFormat;
+begin
+  f := FormatAt(DocPos(A.Para, A.Offset + 1));
+  BeginGroup;
+  try
+    DeleteRange(A, B);
+    Result := A;
+    if Repl <> '' then Result := InsertText(A, Repl, f);
+  finally
+    EndGroup;
+  end;
+end;
+
+function TRichDoc.ReplaceAll(const Needle, Repl: UnicodeString; MatchCase, WholeWord: Boolean): Integer;
+var
+  starts: array of TDocPos;
+  a, b, p: TDocPos;
+  wr: Boolean;
+  i: Integer;
+begin
+  Result := 0;
+  starts := nil;
+  p := DocPos(0, 0);
+  while FindText(Needle, p, False, MatchCase, WholeWord, a, b, wr) and not wr do
+  begin
+    SetLength(starts, Length(starts) + 1);
+    starts[High(starts)] := a;
+    p := b;
+  end;
+  if starts = nil then Exit;
+  BeginGroup;
+  try
+    for i := High(starts) downto 0 do        { from the end, so earlier positions stay right }
+    begin
+      ReplaceMatch(starts[i], DocPos(starts[i].Para, starts[i].Offset + Length(Needle)), Repl);
+      Inc(Result);
+    end;
+  finally
+    EndGroup;
+  end;
+end;
+
 function TRichDoc.Slice(a, b: TDocPos): TParaArray;
 var
   k, n: Integer;
@@ -2315,6 +2457,8 @@ end;
 
 procedure TRichDoc.BeginGroup;
 begin
+  Inc(FGroupDepth);
+  if FGroupDepth > 1 then Exit;          { groups inside a group are part of it }
   FGroupSnap := TakeSnapshot;
   FGroupMark := Length(FUndo);
   FCoalesce := False;
@@ -2322,7 +2466,8 @@ end;
 
 procedure TRichDoc.EndGroup;
 begin
-  if Length(FUndo) <= FGroupMark then Exit;
+  Dec(FGroupDepth);
+  if (FGroupDepth > 0) or (Length(FUndo) <= FGroupMark) then Exit;
   SetLength(FUndo, FGroupMark);
   SetLength(FUndo, FGroupMark + 1);
   FUndo[FGroupMark] := FGroupSnap;

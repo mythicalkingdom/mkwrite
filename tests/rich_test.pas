@@ -41,6 +41,8 @@ end;
 var
   pngData, jpgData: RawByteString;
   sl: TParaArray;
+  fa, fb: TDocPos;
+  wr: Boolean;
   im, im2: Integer;
   ip: TDocPos;
   tp, wsum: Integer;
@@ -572,6 +574,38 @@ begin
   Check(d.ParaCount = 3, 'undo');
   d.InsertTable(2, 1, 1);
   Check(not d.DeleteParas(3, 1), 'not those of a table');
+
+  { ---- find and replace ---- }
+  d.Clear;
+  d.SetPlainText('The cat sat. Cat food'#10'concatenate'#10'the end of the CAT');
+  d.ApplyChar(DocPos(0, 4), DocPos(0, 7), PropsFlag(ffBold, True));
+  d.ClearUndo;
+  Check(d.FindText('cat', DocPos(0, 0), False, False, False, fa, fb, wr) and (fa.Offset = 4) and (fb.Offset = 7) and not wr, 'find, ignoring case');
+  Check(d.FindText('cat', fb, False, False, False, fa, fb, wr) and (fa.Offset = 13), 'find the next one');
+  Check(d.FindText('cat', fb, False, True, False, fa, fb, wr) and (fa.Para = 1) and (fa.Offset = 3), 'matching case skips Cat');
+  Check(d.FindText('cat', DocPos(0, 0), False, False, True, fa, fb, wr) and (fa.Offset = 4), 'whole word');
+  Check(d.FindText('cat', DocPos(0, 8), False, False, True, fa, fb, wr) and (fa.Offset = 13), 'whole word skips concatenate');
+  Check(d.FindText('cat', DocPos(1, 0), False, False, True, fa, fb, wr) and (fa.Para = 2) and (fa.Offset = 15), 'whole word in the last paragraph');
+  Check(d.FindText('cat', DocPos(2, 18), False, False, True, fa, fb, wr) and wr and (fa.Offset = 4), 'wraps round the end');
+  Check(d.FindText('cat', DocPos(2, 15), True, False, True, fa, fb, wr) and (fa.Para = 0) and (fa.Offset = 13) and not wr, 'backwards');
+  Check(d.FindText('cat', DocPos(0, 4), True, False, True, fa, fb, wr) and wr and (fa.Para = 2) and (fa.Offset = 15), 'backwards wraps to the end');
+  Check(not d.FindText('dog', DocPos(0, 0), False, False, False, fa, fb, wr), 'no match');
+  Check(d.FindText('x', DocPos(0, 0), False, False, False, fa, fb, wr) = False, 'x is not there either');
+  fb := d.ReplaceMatch(DocPos(0, 4), DocPos(0, 7), 'dog');
+  Check((d.ParaText(0) = 'The dog sat. Cat food') and (fb.Offset = 7) and (ffBold in d.Run(0, 1).Fmt.Props.Flags), 'replace keeps the format');
+  d.Undo;
+  Check(d.ParaText(0) = 'The cat sat. Cat food', 'undo');
+  Check(d.ReplaceAll('cat', 'tiger', False, True) = 3, 'replace all whole words: 3');
+  Check((d.ParaText(0) = 'The tiger sat. tiger food') and (d.ParaText(1) = 'concatenate') and (d.ParaText(2) = 'the end of the tiger'), 'replaced: ' + d.ParaText(0));
+  d.Undo;
+  Check(d.ParaText(0) = 'The cat sat. Cat food', 'replace all is one step of undo');
+  Check(d.ReplaceAll('a', '', True, False) = 5, 'replace with nothing');
+  d.Undo;
+  Check(d.ReplaceAll('at', 'at at', True, False) = 5, 'a replacement that holds the needle ends');
+  d.Undo;
+  Check(d.ReplaceAll('sat', 'sat'#10'down', False, False) = 1, 'a replacement with a paragraph break');
+  Check((d.ParaCount = 4) and (d.ParaText(1) = 'down. Cat food'), 'which splits the paragraph');
+  d.Undo;
 
   { ---- links ---- }
   d.Clear;

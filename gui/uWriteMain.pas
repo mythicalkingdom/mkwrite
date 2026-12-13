@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -27,6 +27,7 @@ type
     FBtn: array[TCommand] of TFlatTool;
     FFileName: string;
     FModified: Boolean;
+    FFindForm: TFindForm;
     FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
     FWs: Boolean;                 { the WordStar-style keys are on }
     FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
@@ -56,6 +57,8 @@ type
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
     procedure EditLink;
+    procedure FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
+    procedure OpenFind(ReplaceMode: Boolean);
     function WsKey(Key: Word; Shift: TShiftState): Boolean;
     function WsCommand(Prefix, C: Char): Boolean;
     procedure WsReadFile;
@@ -173,6 +176,11 @@ begin
   Item('Paste', cmPaste, VK_V, [ssCtrl]);
   FMenu.AddSep;
   Item('Select All', cmSelectAll, VK_A, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Find...', cmFind, VK_F, [ssCtrl]);
+  Item('Find Next', cmFindNext, VK_F3, []);
+  Item('Find Previous', cmFindPrev, VK_F3, [ssShift]);
+  Item('Replace...', cmReplace, VK_H, [ssCtrl]);
   FMenu.AddMenu('Format');
   Item('Bold', cmBold, VK_B, [ssCtrl]);
   Item('Italic', cmItalic, VK_I, [ssCtrl]);
@@ -345,6 +353,13 @@ begin
         if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word, ^J go to'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
       end;
+    cmFind: OpenFind(False);
+    cmReplace: OpenFind(True);
+    cmFindNext, cmFindPrev:
+      if (FFindForm = nil) or (FFindForm.FindText = '') then OpenFind(False)
+      else if cmd = cmFindNext then
+        FindAction(faNext, FFindForm.FindText, FFindForm.ReplaceText, FFindForm.MatchCase, FFindForm.WholeWord)
+      else FindAction(faPrev, FFindForm.FindText, FFindForm.ReplaceText, FFindForm.MatchCase, FFindForm.WholeWord);
     cmWsQ:
       begin
         FWsQ := not FWsQ;
@@ -775,8 +790,8 @@ begin
       begin
         FPrefix := Char(Key);
         case FPrefix of
-          'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  E end  L go to  A center  , . indent  0-3 styles  T title';
-          'Q': FStatus.LeftText := '^Q   R top  C end  S line start  D line end  B block begin  K block end  P previous position  Y delete to end of line';
+          'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  E end  F find  N next  P previous  L go to  A center  , . indent  0-3 styles  T title';
+          'Q': FStatus.LeftText := '^Q   R top  C end  S line start  D line end  B block begin  K block end  P previous position  Y delete to end of line  F find  A replace';
           'P': FStatus.LeftText := '^P   B bold  Y italic  S underline  X strike';
         end;
       end;
@@ -816,6 +831,9 @@ begin
         'Q': Run(cmQuit);
         'U': FView.JumpTo('R');
         'E': FView.JumpTo('C');
+        'F': Run(cmFind);
+        'N': Run(cmFindNext);
+        'P': Run(cmFindPrev);
         'L': WsGoto;
         '-': FView.JumpTo('P');
         'A': FView.SetAlign(pgCenter);
@@ -833,6 +851,8 @@ begin
       case C of
         'R', 'C', 'S', 'D', 'B', 'K', 'P': FView.JumpTo(C);
         'Y': FView.DeleteToLineEnd;
+        'F': Run(cmFind);
+        'A': Run(cmReplace);
       else
         Result := False;
       end;
@@ -913,6 +933,35 @@ begin
     sl.Free;
     dlg.Free;
   end;
+end;
+
+procedure TMainForm.OpenFind(ReplaceMode: Boolean);
+begin
+  if FFindForm = nil then
+  begin
+    FFindForm := TFindForm.Create(Self);
+    FFindForm.OnAction := @FindAction;
+    FFindForm.PopupParent := Self;           { stays above the document window }
+    FFindForm.Left := Left + Width - FFindForm.Width - S_(30);
+    FFindForm.Top := Top + S_(90);
+  end;
+  CloseFlatPopups;
+  FFindForm.Open(ReplaceMode, FView.SelectedLine);
+end;
+
+procedure TMainForm.FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
+var
+  m: string;
+begin
+  case Act of
+    faNext: m := FView.FindNext(Find, False, MatchCase, Whole);
+    faPrev: m := FView.FindNext(Find, True, MatchCase, Whole);
+    faReplace: m := FView.ReplaceCurrent(Find, Repl, MatchCase, Whole);
+    faReplaceAll: m := FView.ReplaceEverywhere(Find, Repl, MatchCase, Whole);
+  end;
+  if FFindForm <> nil then FFindForm.SetMessage(m);
+  FNotice := m;
+  ViewState(nil);
 end;
 
 procedure TMainForm.EditLink;

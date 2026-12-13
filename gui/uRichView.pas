@@ -173,6 +173,11 @@ type
     procedure DeleteToLineEnd;                                     { ^QY }
     procedure JumpTo(Where: Char);                                 { R start, C end of the document, S, D of the line, B, K block marks, P back }
     procedure GotoParagraph(N: Integer);
+    { search (Needle and Repl are UTF-8); each returns a message for the status bar }
+    function FindNext(const Needle: string; Backward, MatchCase, Whole: Boolean): string;
+    function ReplaceCurrent(const Needle, Repl: string; MatchCase, Whole: Boolean): string;
+    function ReplaceEverywhere(const Needle, Repl: string; MatchCase, Whole: Boolean): string;
+    function SelectedLine: string;                 { the selection when it is one short line, else '' }
     procedure InsertPlainText(const s: UnicodeString);
     function PictureAtSelection(out Id, WTw, HTw: Integer): Boolean;              { the selection is exactly one picture }
     procedure SetPictureSize(WTw, HTw: Integer; const Alt: string);                { of the selected picture }
@@ -1386,6 +1391,76 @@ begin
   p := FDoc.Clamp(p);
   if Where in ['R', 'C', 'B', 'K', 'P'] then FPrevPos := here;
   SetCaret(p, False);
+end;
+
+function TRichView.FindNext(const Needle: string; Backward, MatchCase, Whole: Boolean): string;
+var
+  a, b, from: TDocPos;
+  wr: Boolean;
+begin
+  Result := '';
+  if Needle = '' then Exit;
+  if HasSel then
+  begin
+    SelBounds(a, b);
+    if Backward then from := a else from := b;
+  end
+  else from := FCaret;
+  if not FDoc.FindText(UTF8Decode(Needle), from, Backward, MatchCase, Whole, a, b, wr) then
+    Exit('Not found');
+  FPrevPos := FCaret;
+  SetCaret(a, False);
+  SetCaret(b, True);
+  if wr then
+    if Backward then Result := 'Went round to the end of the document'
+    else Result := 'Went round to the start of the document';
+end;
+
+function TRichView.ReplaceCurrent(const Needle, Repl: string; MatchCase, Whole: Boolean): string;
+var
+  a, b, a2, b2, e: TDocPos;
+  wr: Boolean;
+begin
+  Result := '';
+  if Needle = '' then Exit;
+  if HasSel then
+  begin
+    SelBounds(a, b);
+    if FDoc.FindText(UTF8Decode(Needle), a, False, MatchCase, Whole, a2, b2, wr) and not wr
+      and (FDoc.Compare(a, a2) = 0) and (FDoc.Compare(b, b2) = 0) then
+    begin
+      FTyping := False;
+      FDoc.Coalesce := False;
+      e := FDoc.ReplaceMatch(a, b, UTF8Decode(Repl));
+      SetCaret(e, False);
+    end;
+  end;
+  Result := FindNext(Needle, False, MatchCase, Whole);
+end;
+
+function TRichView.ReplaceEverywhere(const Needle, Repl: string; MatchCase, Whole: Boolean): string;
+var
+  n: Integer;
+begin
+  if Needle = '' then Exit('');
+  FTyping := False;
+  FDoc.Coalesce := False;
+  n := FDoc.ReplaceAll(UTF8Decode(Needle), UTF8Decode(Repl), MatchCase, Whole);
+  SetCaret(FDoc.Clamp(FCaret), False);
+  if n = 0 then Result := 'Not found'
+  else if n = 1 then Result := '1 replacement'
+  else Result := IntToStr(n) + ' replacements';
+end;
+
+function TRichView.SelectedLine: string;
+var
+  a, b: TDocPos;
+begin
+  Result := '';
+  if not HasSel then Exit;
+  SelBounds(a, b);
+  if (a.Para = b.Para) and (b.Offset - a.Offset <= 80) then Result := UTF8Encode(SelectionText);
+  if Pos(UTF8Encode(ImageChar), Result) > 0 then Result := '';
 end;
 
 procedure TRichView.GotoParagraph(N: Integer);

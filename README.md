@@ -51,9 +51,12 @@ The second key of a pair may be typed with or without Ctrl; Esc cancels. The sta
 | `^KS` `^KD` `^KX` `^KQ` | save / save and new / save and exit / quit |
 | `^KU` `^KE` | start / end of document (also `^QR` `^QC` with the `^Q` prefix on) |
 | `^K-` | previous position |
+| `^KF` `^KN` `^KP` | find / next / previous (`^QF` find, `^QA` replace with the `^Q` prefix on) |
 | `^QS` `^QD` `^QB` `^QK` `^QP` | (^Q prefix on) start / end of line, block begin / end, previous position |
 | `^KL` `^J` | go to paragraph |
 | `^Y` `^T` `^QY` | delete paragraph / word / to end of line (`^QY` needs the `^Q` prefix) |
 | `^KA` `^K,` `^K.` | centre paragraph, outdent, indent |
 | `^K0`..`^K3` `^KT` | Normal, Heading 1-3, Title |
 | `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |
+
+Find and Replace: Ctrl+F, Ctrl+H, F3 next, Shift+F3 previous (Edit menu). The window stays open beside the document.
