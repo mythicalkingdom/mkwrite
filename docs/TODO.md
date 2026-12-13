@@ -17,8 +17,9 @@
   with next" so a caption stays with its picture; a Figure style with required parts (Image, Caption); block-level
   pictures (a paragraph that is only a picture) with their own alignment commands and a size relative to the page;
   dragging the corners to resize; cropping; GIF/BMP/SVG; pictures in headers and footers; copy and paste of pictures
-  (they are dropped from copied text); the description is not shown anywhere but the dialog and ODT/PDF-free;
-  pictures that are not PNG or JPEG inside ODT files are skipped with a warning; unused pictures are dropped when saving.
+  (they are dropped from copied text); the description is kept in the file but shown only in the
+  dialog (and not yet in PDF export as alt text); pictures that are not PNG or JPEG inside ODT files are skipped with a
+  warning; pictures no longer in the text are dropped when saving.
 - Floating images with text wrap, later, in the CSS `float: left/right` way: anchored at the top of a specific
   paragraph (the anchor is shown), never leaving that paragraph's page, no free dragging. Word and ODT files with
   floating objects are pulled into the flow with a warning.
