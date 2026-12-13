@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys);
 
   TMainForm = class(TForm)
   private
@@ -27,6 +27,8 @@ type
     FBtn: array[TCommand] of TFlatTool;
     FFileName: string;
     FModified: Boolean;
+    FWs: Boolean;                 { the WordStar-style keys are on }
+    FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
     FSyncing: Boolean;
     FNotice: string;              { shown in the status bar until the next change }
     procedure BuildMenus;
@@ -53,6 +55,11 @@ type
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
     procedure EditLink;
+    function WsKey(Key: Word; Shift: TShiftState): Boolean;
+    function WsCommand(Prefix, C: Char): Boolean;
+    procedure WsReadFile;
+    procedure WsWriteBlock;
+    procedure WsGoto;
     procedure InsertTable;
     procedure InsertPicture;
     procedure PictureProps;
@@ -73,6 +80,8 @@ begin
   Scaled := False;
   InitScale;
   ApplyThemeColors(GetSetting('dark', '0') = '1');
+  FWs := GetSetting('wskeys', '1') = '1';
+  FPrefix := #0;
   Caption := 'mkwrite';
   Width := S_(1100);
   Height := S_(800);
@@ -152,10 +161,10 @@ begin
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
-  Item('Quit', cmQuit, VK_Q, [ssCtrl]);
+  Item('Quit', cmQuit);
   FMenu.AddMenu('Edit');
   Item('Undo', cmUndo, VK_Z, [ssCtrl]);
-  Item('Redo', cmRedo, VK_Y, [ssCtrl]);
+  Item('Redo', cmRedo, VK_Z, [ssCtrl, ssShift]);
   FMenu.AddSep;
   Item('Cut', cmCut, VK_X, [ssCtrl]);
   Item('Copy', cmCopy, VK_C, [ssCtrl]);
@@ -183,7 +192,7 @@ begin
   Item('Line Spacing 1.5', cmSpace150);
   Item('Double Line Spacing', cmSpace200);
   FMenu.AddSep;
-  Item('Link...', cmLink, VK_K, [ssCtrl]);
+  Item('Link...', cmLink, VK_K, [ssCtrl, ssShift]);
   Item('Remove Link', cmUnlink);
   FMenu.AddMenu('Style');
   Item('Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
@@ -220,6 +229,7 @@ begin
   Item('Cell Borders', cmTableBorders);
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
+  Item('WordStar Keys', cmWsKeys);
 end;
 
 procedure TMainForm.MenuCommand(Cmd: Integer);
@@ -234,6 +244,7 @@ var
 begin
   if (Key = VK_ESCAPE) and FlatPopupOpen then begin CloseFlatPopups; Key := 0; Exit; end;
   if (ActiveControl is TEdit) then Exit;           { typing in the size or font box: leave the keys to it }
+  if WsKey(Key, Shift) then begin Key := 0; Exit; end;
   if FMenu.FindShortcut(Key, Shift, cmd) then
   begin
     Key := 0;
@@ -323,6 +334,14 @@ begin
     cmSpace150: FView.SetLineSpacing(150);
     cmSpace200: FView.SetLineSpacing(200);
     cmUnlink: FView.SetLinkTarget('', '');
+    cmWsKeys:
+      begin
+        FWs := not FWs;
+        FPrefix := #0;
+        PutSetting('wskeys', IntToStr(Ord(FWs)));
+        if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word, ^J go to'
+        else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
+      end;
     cmInsertTable: InsertTable;
     cmInsertPicture: InsertPicture;
     cmPictureProps: PictureProps;
@@ -689,6 +708,199 @@ begin
   r := 3;
   c := 3;
   if TableDialog(Self, r, c) then FView.InsertTable(r, c);
+end;
+
+{ ---- WordStar-style keys. ^K, ^Q and ^P start a two-key command; the second key may be pressed with or without Ctrl
+  (^K^B is ^KB). Esc cancels. With the keys off, the keys they replace (Ctrl+K link, Ctrl+Y redo, Ctrl+Q quit) work. }
+
+function KeyLetter(Key: Word): Char;
+begin
+  Result := #0;
+  case Key of
+    VK_A..VK_Z: Result := Char(Key);
+    VK_0..VK_9: Result := Char(Key);
+    VK_OEM_COMMA: Result := ',';
+    VK_OEM_PERIOD: Result := '.';
+    VK_OEM_MINUS: Result := '-';
+    VK_OEM_4: Result := '[';
+    VK_OEM_6: Result := ']';
+  end;
+end;
+
+function TMainForm.WsKey(Key: Word; Shift: TShiftState): Boolean;
+var
+  pf: Char;
+  plain: Boolean;
+begin
+  Result := False;
+  if Key in [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU] then
+    Exit(FPrefix <> #0);          { holding Ctrl for the second key does not cancel the first }
+  if FPrefix <> #0 then
+  begin
+    Result := True;
+    pf := FPrefix;
+    FPrefix := #0;
+    if Key <> VK_ESCAPE then
+      if not WsCommand(pf, KeyLetter(Key)) then FNotice := '^' + pf + ' has no such command';
+    ViewState(nil);
+    Exit;
+  end;
+  plain := (ssCtrl in Shift) and not (ssAlt in Shift) and not (ssShift in Shift);
+  if not plain then Exit;
+  if not FWs then
+  begin
+    case Key of
+      VK_K: Run(cmLink);
+      VK_Y: Run(cmRedo);
+      VK_Q: Run(cmQuit);
+    else
+      Exit;
+    end;
+    Exit(True);
+  end;
+  Result := True;
+  case Key of
+    VK_K, VK_Q, VK_P:
+      begin
+        FPrefix := Char(Key);
+        case FPrefix of
+          'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  L go to  A center  , . indent  0-3 styles  T title';
+          'Q': FStatus.LeftText := '^Q   R top  C end  S line start  D line end  B block begin  K block end  P previous position  Y delete to end of line';
+          'P': FStatus.LeftText := '^P   B bold  Y italic  S underline  X strike';
+        end;
+      end;
+    VK_Y: begin FView.DeleteLine; ViewState(nil); end;
+    VK_T: begin FView.DeleteWord; ViewState(nil); end;
+    VK_J: WsGoto;
+  else
+    Result := False;
+  end;
+end;
+
+function TMainForm.WsCommand(Prefix, C: Char): Boolean;
+begin
+  Result := True;
+  case Prefix of
+    'K':
+      case C of
+        'B': FNotice := FView.BlockMark(True);
+        'K': FNotice := FView.BlockMark(False);
+        'H': FView.BlockUnmark;
+        'C': FNotice := FView.BlockCopyMove(False);
+        'V', 'M': FNotice := FView.BlockCopyMove(True);
+        'Y': FView.BlockDelete;
+        'R': WsReadFile;
+        'W': WsWriteBlock;
+        'S': Run(cmSave);
+        'D':
+          begin
+            Run(cmSave);
+            if not FModified then Run(cmNew);
+          end;
+        'X':
+          begin
+            Run(cmSave);
+            if not FModified then Close;
+          end;
+        'Q': Run(cmQuit);
+        'U': FView.JumpTo('R');
+        'L': WsGoto;
+        '-': FView.JumpTo('P');
+        'A': FView.SetAlign(pgCenter);
+        ',': FView.ChangeIndent(-720);
+        '.': FView.ChangeIndent(720);
+        '0': FView.SetParaStyleName('Normal');
+        '1': FView.SetParaStyleName('Heading 1');
+        '2': FView.SetParaStyleName('Heading 2');
+        '3': FView.SetParaStyleName('Heading 3');
+        'T': FView.SetParaStyleName('Title');
+      else
+        Result := False;
+      end;
+    'Q':
+      case C of
+        'R', 'C', 'S', 'D', 'B', 'K', 'P': FView.JumpTo(C);
+        'Y': FView.DeleteToLineEnd;
+      else
+        Result := False;
+      end;
+    'P':
+      case C of
+        'B': FView.ToggleFlag(ffBold);
+        'Y': FView.ToggleFlag(ffItalic);
+        'S': FView.ToggleFlag(ffUnderline);
+        'X': FView.ToggleFlag(ffStrike);
+      else
+        Result := False;
+      end;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TMainForm.WsGoto;
+var
+  n: Integer;
+begin
+  CloseFlatPopups;
+  n := FView.Caret.Para + 1;
+  if GotoDialog(Self, n, FView.Doc.ParaCount) then FView.GotoParagraph(n);
+  ViewState(nil);
+end;
+
+procedure TMainForm.WsReadFile;
+var
+  dlg: TOpenDialog;
+  sl: TStringList;
+begin
+  CloseFlatPopups;
+  dlg := TOpenDialog.Create(Self);
+  sl := TStringList.Create;
+  try
+    dlg.Title := 'Insert a text file at the caret';
+    dlg.Filter := 'Text files|*.txt;*.md;*.text|All files|*';
+    if dlg.Execute then
+    begin
+      try
+        sl.LoadFromFile(dlg.FileName);
+        FView.InsertPlainText(UTF8Decode(sl.Text));
+      except
+        on E: Exception do FNotice := 'Could not read the file: ' + E.Message;
+      end;
+    end;
+  finally
+    sl.Free;
+    dlg.Free;
+  end;
+end;
+
+procedure TMainForm.WsWriteBlock;
+var
+  dlg: TSaveDialog;
+  sl: TStringList;
+begin
+  if not FView.HasSelection then begin FNotice := 'There is no block to write: mark one with ^KB and ^KK'; Exit; end;
+  CloseFlatPopups;
+  dlg := TSaveDialog.Create(Self);
+  sl := TStringList.Create;
+  try
+    dlg.Title := 'Write the block to a text file';
+    dlg.Filter := 'Text files|*.txt|All files|*';
+    dlg.Options := dlg.Options + [ofOverwritePrompt];
+    if dlg.Execute then
+    begin
+      try
+        sl.Text := UTF8Encode(FView.SelectionText);
+        sl.SaveToFile(dlg.FileName);
+        FNotice := 'Block written to ' + ExtractFileName(dlg.FileName);
+      except
+        on E: Exception do FNotice := 'Could not write the file: ' + E.Message;
+      end;
+    end;
+  finally
+    sl.Free;
+    dlg.Free;
+  end;
 end;
 
 procedure TMainForm.EditLink;

@@ -1,10 +1,10 @@
 # To do
 
 ## Editing
-- Support some of the key bindings of the qedit / tpe / joe family (WordStar-style: Ctrl+K and Ctrl+Q prefix
-  commands for blocks, Ctrl+S/D/E/X cursor movement, Ctrl+Y delete line, and similar). Only a useful subset,
-  chosen to fit a word processor; decide the list when starting. It needs prefix-key (two-key sequence) handling
-  in `FormKey` / `TFlatMenuBar.FindShortcut`, and should be switchable so it does not clash with the CUA keys.
+- WordStar keys (done, on by default, View menu switches them off): the prefixes ^K, ^Q and ^P (second key with or
+  without Ctrl, Esc cancels), ^Y delete line, ^T delete word, ^J go to. Still open: the diamond movement keys
+  (^E ^X ^S ^D, they clash with Cut/Save/Dark), ^L repeat find and find/replace (^QF ^QA, no find yet), ^KJ format
+  paragraph, ^K[ ^K] macros, ^U unkill, column blocks, and a way to remap the keys.
 - Tables, beyond the first version (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
   their text), setting a column width by number, merged cells, cell shading and per-side borders, a table in a table, rows
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and

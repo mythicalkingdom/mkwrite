@@ -36,3 +36,22 @@ units and their tests are plain FPC and have no OS-specific code.
 Settings (the dark theme) are in `~/.config/mkwrite/mkwrite.ini` (`%LOCALAPPDATA%\mkwrite` on Windows).
 
 See `docs/TODO.md` for what is planned.
+
+## WordStar-style keys
+
+On by default (View menu, "WordStar Keys", turns them off, which gives Ctrl+K = Link, Ctrl+Y = Redo, Ctrl+Q = Quit back).
+The second key of a pair may be typed with or without Ctrl; Esc cancels. The status bar lists the choices after a prefix.
+
+| Keys | Does |
+|---|---|
+| `^KB` `^KK` | mark block begin / end (selects it); `^KH` unmark |
+| `^KC` `^KV` (`^KM`) | copy / move the block to the caret; `^KY` delete it |
+| `^KR` `^KW` | insert a text file at the caret / write the block to a text file |
+| `^KS` `^KD` `^KX` `^KQ` | save / save and new / save and exit / quit |
+| `^KU` `^QR` | start of document; `^QC` end of document |
+| `^QS` `^QD` | start / end of line; `^QB` `^QK` block begin / end; `^QP` `^K-` previous position |
+| `^KL` `^J` | go to paragraph |
+| `^Y` `^T` `^QY` | delete paragraph / word / to end of line |
+| `^KA` `^K,` `^K.` | centre paragraph, outdent, indent |
+| `^K0`..`^K3` `^KT` | Normal, Heading 1-3, Title |
+| `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |

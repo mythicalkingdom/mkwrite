@@ -199,6 +199,8 @@ type
     FParas: TParaArray;
     FStyles: array of TStyleDef;
     FUndo, FRedo: TUndoStack;
+    FGroupSnap: TUndoEntry;
+    FGroupMark: Integer;
     FDefault: TCharAttrs;
     FDefaultStyle: TParaStyle;
     FOnChange: TNotifyEvent;
@@ -336,6 +338,15 @@ type
     procedure ResizeImage(p: TDocPos; WTw, HTw: Integer);
     function InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
     procedure DeleteRange(a, b: TDocPos);
+    { a copy of the text from a to b with its formats and the style of its paragraphs (not the table it was in), and
+      putting such a copy in at p; returns the end of what was put in }
+    function Slice(a, b: TDocPos): TParaArray;
+    function InsertParas(p: TDocPos; const Paras: TParaArray): TDocPos;
+    { take paragraphs away (never all of them, and not those of a table): False if that is not possible }
+    function DeleteParas(First, Count: Integer): Boolean;
+    { edits between BeginGroup and EndGroup are one step of undo }
+    procedure BeginGroup;
+    procedure EndGroup;
     { overlay direct character properties on a range; Drop removes direct properties of those fields }
     procedure ApplyChar(a, b: TDocPos; const Props: TCharProps; Drop: TCharFields = []);
     procedure SetCharStyle(a, b: TDocPos; const Name: string);
@@ -2232,6 +2243,90 @@ begin
   Res[0].Tbl := Props;
   Res[0].Tbl.Cols := Copy(Props.Cols, 0, Length(Props.Cols));
   ReplaceParas(f, 1, Res);
+end;
+
+function TRichDoc.Slice(a, b: TDocPos): TParaArray;
+var
+  k, n: Integer;
+  L, R, Tmp: TRunArray;
+  P: TPara;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then Exit(Slice(b, a));
+  Result := nil;
+  SetLength(Result, b.Para - a.Para + 1);
+  for k := a.Para to b.Para do
+  begin
+    P := FParas[k];
+    R := Copy(P.Runs, 0, Length(P.Runs));
+    if k = b.Para then
+    begin
+      SplitRuns(P, b.Offset, L, Tmp);
+      R := L;
+      P.Runs := R;
+    end;
+    if k = a.Para then
+    begin
+      SplitRuns(P, a.Offset, Tmp, L);
+      R := L;
+    end;
+    n := k - a.Para;
+    Result[n] := Default(TPara);
+    Result[n].StyleName := P.StyleName;
+    Result[n].Direct := P.Direct;
+    Result[n].Runs := R;
+    Normalize(Result[n], EmptyFormat);
+  end;
+end;
+
+function TRichDoc.InsertParas(p: TDocPos; const Paras: TParaArray): TDocPos;
+var
+  i, j, np: Integer;
+begin
+  Result := Clamp(p);
+  for i := 0 to High(Paras) do
+  begin
+    if i > 0 then
+    begin
+      Result := InsertText(Result, #10, EmptyFormat);
+      np := Result.Para;
+      SetParaStyle(np, np, Paras[i].StyleName);
+      if Paras[i].Direct.Has <> [] then ApplyPara(np, np, Paras[i].Direct);
+    end;
+    for j := 0 to High(Paras[i].Runs) do
+      if Paras[i].Runs[j].Text <> '' then Result := InsertRaw(Result, Paras[i].Runs[j].Text, Paras[i].Runs[j].Fmt);
+  end;
+end;
+
+function TRichDoc.DeleteParas(First, Count: Integer): Boolean;
+var
+  k: Integer;
+  none: TParaArray;
+begin
+  Result := False;
+  if (Count < 1) or (First < 0) or (First + Count > Length(FParas)) or (Count >= Length(FParas)) then Exit;
+  for k := First to First + Count - 1 do
+    if FParas[k].Cell.Table <> 0 then Exit;
+  none := nil;
+  ReplaceParas(First, Count, none);
+  Result := True;
+end;
+
+procedure TRichDoc.BeginGroup;
+begin
+  FGroupSnap := TakeSnapshot;
+  FGroupMark := Length(FUndo);
+  FCoalesce := False;
+end;
+
+procedure TRichDoc.EndGroup;
+begin
+  if Length(FUndo) <= FGroupMark then Exit;
+  SetLength(FUndo, FGroupMark);
+  SetLength(FUndo, FGroupMark + 1);
+  FUndo[FGroupMark] := FGroupSnap;
+  FRedo := nil;
 end;
 
 procedure TRichDoc.DeleteRange(a, b: TDocPos);

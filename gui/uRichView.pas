@@ -36,6 +36,9 @@ type
     FResizeCorner: Integer;             { 0 top left, 1 top right, 2 bottom left, 3 bottom right }
     FResizeX0, FResizeW0, FResizeH0: Integer;   { where the drag began (view x) and the size then, in twips }
     FResizeFirst: Boolean;
+    FMarkB, FMarkK: TDocPos;            { the block marks of ^KB and ^KK }
+    FHaveB, FHaveK: Boolean;
+    FPrevPos: TDocPos;                  { where the caret was before the last jump (^QP) }
     FColDrag: Boolean;                  { dragging the border to the right of a table column }
     FColTable, FColIndex: Integer;      { the table (its first paragraph) and the column }
     FColX0: Integer;
@@ -160,6 +163,17 @@ type
     procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
     { pictures }
     function InsertPicture(const FileName: string; out Err: string): Boolean;     { at the caret, at its natural size or the width of the text }
+    { WordStar-style editing; each returns a short message when it cannot do what was asked, else '' }
+    function BlockMark(AtBegin: Boolean): string;                 { ^KB, ^KK }
+    procedure BlockUnmark;                                         { ^KH }
+    function BlockCopyMove(Move: Boolean): string;                 { ^KC, ^KV: the selection to the caret }
+    procedure BlockDelete;                                         { ^KY }
+    procedure DeleteLine;                                          { ^Y: the paragraph }
+    procedure DeleteWord;                                          { ^T: from the caret to the next word }
+    procedure DeleteToLineEnd;                                     { ^QY }
+    procedure JumpTo(Where: Char);                                 { R start, C end of the document, S, D of the line, B, K block marks, P back }
+    procedure GotoParagraph(N: Integer);
+    procedure InsertPlainText(const s: UnicodeString);
     function PictureAtSelection(out Id, WTw, HTw: Integer): Boolean;              { the selection is exactly one picture }
     procedure SetPictureSize(WTw, HTw: Integer; const Alt: string);                { of the selected picture }
     function InTable: Boolean;                          { the caret is in a table cell }
@@ -1010,6 +1024,8 @@ end;
 procedure TRichView.DocChanged(Sender: TObject);
 begin
   FDirty := True;
+  FHaveB := False;       { an edit moves the text the marks were in }
+  FHaveK := False;
   FCaret := FDoc.Clamp(FCaret);
   FAnchor := FDoc.Clamp(FAnchor);
   Redraw;
@@ -1205,6 +1221,186 @@ end;
 
 const
   HandleSize = 8;
+
+function TRichView.BlockMark(AtBegin: Boolean): string;
+begin
+  Result := '';
+  if AtBegin then begin FMarkB := FCaret; FHaveB := True; end
+  else begin FMarkK := FCaret; FHaveK := True; end;
+  if FHaveB and FHaveK then
+  begin
+    if FDoc.Compare(FMarkB, FMarkK) >= 0 then Exit('The block end is before its beginning');
+    FAnchor := FMarkB;
+    FCaret := FMarkK;
+    FTyping := False;
+    CaretMoved;
+  end
+  else if AtBegin then Result := 'Block begin marked: go to its end and press ^KK'
+  else Result := 'Block end marked: go to its beginning and press ^KB';
+end;
+
+procedure TRichView.BlockUnmark;
+begin
+  FHaveB := False;
+  FHaveK := False;
+  FAnchor := FCaret;
+  CaretMoved;
+end;
+
+function TRichView.BlockCopyMove(Move: Boolean): string;
+var
+  a, b, dest, e: TDocPos;
+  paras: TParaArray;
+  k, p1: Integer;
+  bad: Boolean;
+begin
+  Result := '';
+  if FHaveB and FHaveK then
+  begin
+    a := FMarkB;
+    b := FMarkK;
+    dest := FCaret;
+  end
+  else if HasSel and not Move then
+  begin
+    { a selected piece of text is copied to just after itself }
+    SelBounds(a, b);
+    dest := b;
+  end
+  else if Move then Exit('Mark a block with ^KB and ^KK, move the caret to where it goes, then press ^KV')
+  else Exit('There is no block: mark one with ^KB and ^KK, or select text');
+  if (FDoc.Compare(dest, a) > 0) and (FDoc.Compare(dest, b) < 0) then Exit('The caret is inside the block');
+  { tables: a block of one paragraph can go anywhere; a longer one only between ordinary paragraphs }
+  bad := False;
+  if a.Para <> b.Para then
+  begin
+    for k := a.Para to b.Para do if FDoc.InTable(k) then bad := True;
+    if FDoc.InTable(dest.Para) then bad := True;
+  end;
+  if bad then Exit('A block of several paragraphs cannot be copied or moved into or out of a table');
+  paras := FDoc.Slice(a, b);
+  FTyping := False;
+  FDoc.BeginGroup;
+  try
+    if Move then
+    begin
+      if FDoc.Compare(dest, b) >= 0 then
+      begin
+        p1 := b.Para - a.Para;
+        if dest.Para = b.Para then dest := DocPos(a.Para, a.Offset + (dest.Offset - b.Offset))
+        else dest := DocPos(dest.Para - p1, dest.Offset);
+      end;
+      FDoc.DeleteRange(a, b);
+    end;
+    e := FDoc.InsertParas(dest, paras);
+  finally
+    FDoc.EndGroup;
+  end;
+  FAnchor := FDoc.Clamp(dest);
+  FCaret := FDoc.Clamp(e);
+  FHaveB := False;
+  FHaveK := False;
+  FPendingValid := False;
+  FGoalX := -1;
+  CaretMoved;
+end;
+
+procedure TRichView.BlockDelete;
+begin
+  if not HasSel then Exit;
+  FTyping := False;
+  FDoc.Coalesce := False;
+  DeleteSel;
+  CaretMoved;
+end;
+
+procedure TRichView.DeleteLine;
+var
+  p: Integer;
+begin
+  p := FCaret.Para;
+  FTyping := False;
+  FDoc.Coalesce := False;
+  if not FDoc.DeleteParas(p, 1) then
+    FDoc.DeleteRange(DocPos(p, 0), DocPos(p, FDoc.ParaLength(p)));
+  FCaret := FDoc.Clamp(DocPos(Min(p, FDoc.ParaCount - 1), 0));
+  FAnchor := FCaret;
+  FPendingValid := False;
+  FGoalX := -1;
+  CaretMoved;
+end;
+
+procedure TRichView.DeleteWord;
+var
+  e: TDocPos;
+begin
+  if HasSel then begin BlockDelete; Exit; end;
+  e := WordRight(FCaret);
+  if FDoc.Compare(e, FCaret) = 0 then Exit;
+  FTyping := False;
+  FDoc.Coalesce := False;
+  FDoc.DeleteRange(FCaret, e);
+  FAnchor := FCaret;
+  FPendingValid := False;
+  FGoalX := -1;
+  CaretMoved;
+end;
+
+procedure TRichView.DeleteToLineEnd;
+var
+  L: TLine;
+  e: TDocPos;
+begin
+  EnsureLayout;
+  L := CaretLine;
+  e := DocPos(L.Para, LineEndCaret(L));
+  if FDoc.Compare(e, FCaret) <= 0 then Exit;
+  FTyping := False;
+  FDoc.Coalesce := False;
+  FDoc.DeleteRange(FCaret, e);
+  FAnchor := FCaret;
+  FPendingValid := False;
+  FGoalX := -1;
+  CaretMoved;
+end;
+
+procedure TRichView.JumpTo(Where: Char);
+var
+  L: TLine;
+  p: TDocPos;
+  here: TDocPos;
+begin
+  EnsureLayout;
+  here := FCaret;
+  case Where of
+    'R': p := DocPos(0, 0);
+    'C': p := FDoc.DocEnd;
+    'S': begin L := CaretLine; p := DocPos(L.Para, L.StartOff); end;
+    'D': begin L := CaretLine; p := DocPos(L.Para, LineEndCaret(L)); end;
+    'B': if FHaveB then p := FMarkB else Exit;
+    'K': if FHaveK then p := FMarkK else Exit;
+    'P': p := FPrevPos;
+  else
+    Exit;
+  end;
+  p := FDoc.Clamp(p);
+  if Where in ['R', 'C', 'B', 'K', 'P'] then FPrevPos := here;
+  SetCaret(p, False);
+end;
+
+procedure TRichView.GotoParagraph(N: Integer);
+begin
+  if N < 1 then N := 1;
+  if N > FDoc.ParaCount then N := FDoc.ParaCount;
+  FPrevPos := FCaret;
+  SetCaret(DocPos(N - 1, 0), False);
+end;
+
+procedure TRichView.InsertPlainText(const s: UnicodeString);
+begin
+  FTyping := False;
+  InsertString(s, False);
+end;
 
 function TRichView.PictureRect(out R: TRect): Boolean;
 var

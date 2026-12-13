@@ -40,6 +40,7 @@ end;
 
 var
   pngData, jpgData: RawByteString;
+  sl: TParaArray;
   im, im2: Integer;
   ip: TDocPos;
   tp, wsum: Integer;
@@ -544,6 +545,33 @@ begin
   Check((d.ParaText(0) = 'one two') and (d.RunCount(0) = 1), 'delete the picture');
   d.Clear;
   Check(d.ImageCount = 0, 'a cleared document has no pictures');
+
+  { ---- block copy: slices, groups of edits, taking paragraphs away ---- }
+  d.Clear;
+  d.SetPlainText('alpha beta'#10'gamma delta'#10'epsilon');
+  d.ApplyChar(DocPos(0, 6), DocPos(0, 10), PropsFlag(ffBold, True));
+  d.SetParaStyle(1, 1, 'Heading 2');
+  d.ClearUndo;
+  sl := d.Slice(DocPos(0, 6), DocPos(1, 5));
+  Check((Length(sl) = 2) and (sl[0].Runs[0].Text = 'beta') and (sl[1].Runs[0].Text = 'gamma') and (sl[1].StyleName = 'Heading 2'), 'a slice keeps text and styles');
+  Check(ffBold in sl[0].Runs[0].Fmt.Props.Flags, 'and formats');
+  d.BeginGroup;
+  ip := d.InsertParas(DocPos(2, 3), sl);
+  d.DeleteRange(DocPos(0, 5), DocPos(0, 10));
+  d.EndGroup;
+  Check((d.ParaText(2) = 'epsbeta') and (d.ParaText(3) = 'gammailon') and (d.ParaAt(3).StyleName = 'Heading 2') and (d.ParaText(0) = 'alpha'), 'copied in, and deleted from where it was: ' + d.ParaText(2) + '/' + d.ParaText(3));
+  Check(ffBold in d.Run(2, 1).Fmt.Props.Flags, 'copied text is still bold');
+  d.Undo;
+  Check((d.ParaCount = 3) and (d.ParaText(0) = 'alpha beta') and (d.ParaText(2) = 'epsilon'), 'a group is one step of undo');
+  d.Redo;
+  Check(d.ParaCount = 4, 'and one step of redo');
+  d.Undo;
+  Check(d.DeleteParas(1, 1) and (d.ParaCount = 2) and (d.ParaText(1) = 'epsilon'), 'a paragraph taken away');
+  Check(not d.DeleteParas(0, 2), 'not all of them');
+  d.Undo;
+  Check(d.ParaCount = 3, 'undo');
+  d.InsertTable(2, 1, 1);
+  Check(not d.DeleteParas(3, 1), 'not those of a table');
 
   { ---- links ---- }
   d.Clear;
