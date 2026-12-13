@@ -173,6 +173,10 @@ type
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
     procedure SetLineSpacing(Percent: Integer);     { of the paragraphs of the selection }
+    function CurrentListOptions(out Kind: TListKind; out Fmt: TListFormat; out Bullet: WideChar; out Start: Integer): Boolean;
+    { the paragraphs of the selection get this kind of list, with this look; the first of them starts numbering at Start }
+    procedure SetListOptions(Kind: TListKind; Fmt: TListFormat; Bullet: WideChar; Start: Integer);
+    procedure RestartNumbering;                    { the item at the caret is number 1 }
     procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
     { pictures }
     function InsertPicture(const FileName: string; out Err: string): Boolean;     { at the caret, at its natural size or the width of the text }
@@ -1296,6 +1300,66 @@ begin
   m.Has := [pfLine];
   m.V.LinePercent := Percent;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
+function TRichView.CurrentListOptions(out Kind: TListKind; out Fmt: TListFormat; out Bullet: WideChar; out Start: Integer): Boolean;
+var
+  st: TParaStyle;
+begin
+  st := FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para));
+  Kind := st.ListKind;
+  Fmt := st.ListFormat;
+  Bullet := st.ListBullet;
+  Start := st.ListStart;
+  Result := Kind <> lkNone;
+  if not Result then Kind := lkBullet;
+end;
+
+procedure TRichView.SetListOptions(Kind: TListKind; Fmt: TListFormat; Bullet: WideChar; Start: Integer);
+var
+  m: TParaProps;
+  i, a, b: Integer;
+  st: TParaStyle;
+begin
+  FTyping := False;
+  a := Min(FAnchor.Para, FCaret.Para);
+  b := Max(FAnchor.Para, FCaret.Para);
+  FDoc.BeginGroup;
+  try
+    for i := a to b do
+    begin
+      st := FDoc.ParaStyle(i);
+      m := Default(TParaProps);
+      m.Has := [pfList, pfListFmt];
+      m.V.ListKind := Kind;
+      if st.ListKind <> lkNone then m.V.ListLevel := st.ListLevel;
+      m.V.ListFormat := Fmt;
+      m.V.ListBullet := Bullet;
+      if i = a then
+      begin
+        m.Has := m.Has + [pfListStart];
+        m.V.ListStart := Start;
+        FDoc.ApplyPara(i, i, m);
+      end
+      else FDoc.ApplyPara(i, i, m, [pfListStart]);
+    end;
+  finally
+    FDoc.EndGroup;
+  end;
+  StateChanged;
+end;
+
+procedure TRichView.RestartNumbering;
+var
+  m: TParaProps;
+begin
+  if FDoc.ParaStyle(FCaret.Para).ListKind <> lkNumber then Exit;
+  FTyping := False;
+  m := Default(TParaProps);
+  m.Has := [pfListStart];
+  m.V.ListStart := 1;
+  FDoc.ApplyPara(FCaret.Para, FCaret.Para, m);
   StateChanged;
 end;
 

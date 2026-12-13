@@ -48,6 +48,7 @@ end;
 
 var
   im, i: Integer;
+  pr: TParaProps;
   fmt: TRunFormat;
 begin
   w := TStringList.Create;
@@ -105,6 +106,25 @@ begin
   Check(Has('<figcaption class="caption" data-role="caption">A caption</figcaption>'#10'</figure>'), 'the caption is in the figure');
   h := HtmlFromDoc(d, False, 'p');
   Check(not Has('style='), 'no inline style without CSS');
+
+  { list numbering options }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two'#10'three'#10'bul');
+  pr := Default(TParaProps);
+  pr.Has := [pfList, pfListFmt]; pr.V.ListKind := lkNumber; pr.V.ListFormat := lfUpperRoman;
+  d.ApplyPara(0, 1, pr);
+  pr.V.ListFormat := lfLowerAlpha;
+  d.ApplyPara(2, 2, pr);
+  pr.V.ListKind := lkBullet; pr.V.ListFormat := lfAuto; pr.V.ListBullet := #$27A2;
+  d.ApplyPara(3, 3, pr);
+  pr := Default(TParaProps);
+  pr.Has := [pfListStart]; pr.V.ListStart := 5;
+  d.ApplyPara(0, 0, pr);
+  h := HtmlFromDoc(d, True, 'l');
+  Check(Has('<ol type="I" start="5"><li class="normal" data-role="body">one</li>'#10'<li class="normal" data-role="body">two</li></ol>'), 'roman numbers that start at 5: ' + h);
+  Check(Has('<ol type="a"><li class="normal" data-role="body">three</li></ol>'), 'a different format is another list');
+  Check(Has('<ul data-bullet="' + UTF8Encode(UnicodeString(#$27A2)) + '" style="list-style-type:''' + UTF8Encode(UnicodeString(#$27A2)) + ' ''">'), 'a bullet of its own');
 
   d.Free;
   w.Free;

@@ -392,6 +392,52 @@ begin
   i := L.ParaFirst[1];
   Check(L.Lines[i].X0 + L.Lines[i].Segs[0].X + 200 = L.PageW - L.MarginR, 'right aligned: ends at the margin');
   Check(L.Lines[L.ParaFirst[2]].Y >= L.Lines[i].Y + 100, 'the next paragraph is below it');
+  { list numbering options: restart at a number, continue after text, formats and bullets }
+  d.SetPlainText('a'#10'b'#10'c'#10'text'#10'd'#10'e');
+  pr := Default(TParaProps);
+  pr.Has := [pfList];
+  pr.V.ListKind := lkNumber;
+  d.ApplyPara(0, 2, pr);
+  d.ApplyPara(4, 5, pr);
+  L.Run;
+  Check((L.Lines[L.ParaFirst[0]].Marker = '1.') and (L.Lines[L.ParaFirst[2]].Marker = '3.') and (L.Lines[L.ParaFirst[4]].Marker = '1.'), 'numbering starts again after text');
+  pr := Default(TParaProps);
+  pr.Has := [pfListStart];
+  pr.V.ListStart := -1;
+  d.ApplyPara(4, 4, pr);
+  L.Run;
+  Check((L.Lines[L.ParaFirst[4]].Marker = '4.') and (L.Lines[L.ParaFirst[5]].Marker = '5.'), 'a list can go on after text: ' + L.Lines[L.ParaFirst[4]].Marker);
+  pr.V.ListStart := 10;
+  d.ApplyPara(1, 1, pr);
+  L.Run;
+  Check((L.Lines[L.ParaFirst[0]].Marker = '1.') and (L.Lines[L.ParaFirst[1]].Marker = '10.') and (L.Lines[L.ParaFirst[2]].Marker = '11.'), 'restart at 10');
+  Check(L.Lines[L.ParaFirst[4]].Marker = '12.', 'and a list that goes on after text follows it: ' + L.Lines[L.ParaFirst[4]].Marker);
+  pr := Default(TParaProps);
+  pr.Has := [pfListFmt];
+  pr.V.ListFormat := lfUpperRoman;
+  d.ApplyPara(0, 2, pr);
+  pr.V.ListFormat := lfLowerAlphaParen;
+  d.ApplyPara(4, 5, pr);
+  L.Run;
+  Check((L.Lines[L.ParaFirst[0]].Marker = 'I.') and (L.Lines[L.ParaFirst[1]].Marker = 'X.') and (L.Lines[L.ParaFirst[2]].Marker = 'XI.'), 'roman numbers: ' + L.Lines[L.ParaFirst[1]].Marker);
+  Check((L.Lines[L.ParaFirst[4]].Marker = 'l)') and (L.Lines[L.ParaFirst[5]].Marker = 'm)'), 'lower letters with a parenthesis: ' + L.Lines[L.ParaFirst[4]].Marker);
+  pr := Default(TParaProps);
+  pr.Has := [pfList, pfListFmt];
+  pr.V.ListKind := lkBullet;
+  pr.V.ListBullet := #$27A2;
+  d.ApplyPara(0, 0, pr);
+  L.Run;
+  Check(L.Lines[L.ParaFirst[0]].Marker = #$27A2, 'a bullet of its own');
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.Undo;
+  d.SetPlainText('');
+
   { justified text: the room on each line but the last is shared out among its gaps }
   d.SetPlainText('');
   d.InsertText(DocPos(0, 0), 'the quick brown fox jumps over the lazy dog and then it ran away from the farm and back again '

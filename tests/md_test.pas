@@ -113,6 +113,9 @@ begin
   Check(d.ParaCount = 1, 'empty input gives an empty document');
   Check(not d.CanUndo, 'no undo history after an import');
 
+  { a numbered list that starts at another number }
+  Imp('3. three'#10'4. four'#10#10'text'#10#10'1. one'#10'2. two'#10);
+  Check((d.ParaStyle(0).ListStart = 3) and (d.ParaStyle(1).ListStart = 0) and (d.ParaStyle(3).ListStart = 0) , 'a list starting at 3 keeps its number');
   d.Free;
   w.Free;
   if fails = 0 then WriteLn('all markdown tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

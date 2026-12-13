@@ -210,7 +210,7 @@ const
 var
   e: TDOMElement;
 begin
-  if p.Has - [pfList] = [] then Exit;
+  if p.Has - [pfList, pfListFmt, pfListStart] = [] then Exit;
   e := NewEl(doc, parent, 'style:paragraph-properties');
   if pfAlign in p.Has then e.SetAttribute('fo:text-align', W(Al[p.V.Align]));
   if pfLeft in p.Has then e.SetAttribute('fo:margin-left', W(PtStr(p.V.LeftIndent)));
@@ -269,53 +269,111 @@ begin
 end;
 
 const
-  ListStyleName: array[TListKind] of string = ('', 'MkwBullet', 'MkwNumber');
+  { the bullets a list style is written for, besides those the document uses }
+  BulletPalette: array[0..8] of WideChar = (#$2022, #$25E6, #$25AA, #$2013, #$27A2, #$2713, #$2605, #$25A0, #$2192);
+  NumFormats: array[TListFormat] of string = ('1', '1', '1', 'a', 'a', 'A', 'I', 'i');
+
+{ the name of the list style for a kind of list: MkwBullet / MkwNumber when automatic, else with the bullet's code or
+  the number of the format }
+function ListStyleFor(Kind: TListKind; Fmt: TListFormat; Bullet: WideChar): string;
+begin
+  case Kind of
+    lkBullet:
+      if Bullet = #0 then Result := 'MkwBullet' else Result := 'MkwBullet' + IntToHex(Ord(Bullet), 4);
+    lkNumber:
+      if Fmt = lfAuto then Result := 'MkwNumber' else Result := 'MkwNumber' + IntToStr(Ord(Fmt));
+  else
+    Result := '';
+  end;
+end;
 
 { the list style a paragraph style or automatic style refers to ('' = none, also when a direct no-list overrides a style) }
 procedure WriteListRef(e: TDOMElement; const p: TParaProps);
+var
+  fmt: TListFormat;
+  bul: WideChar;
 begin
-  if pfList in p.Has then e.SetAttribute('style:list-style-name', W(ListStyleName[p.V.ListKind]));
+  if not (pfList in p.Has) then Exit;
+  fmt := lfAuto;
+  bul := #0;
+  if pfListFmt in p.Has then begin fmt := p.V.ListFormat; bul := p.V.ListBullet; end;
+  e.SetAttribute('style:list-style-name', W(ListStyleFor(p.V.ListKind, fmt, bul)));
 end;
 
-{ the two list styles every file gets: levels 1 to 9, indented like in mkwrite (the text of level n starts
-  (n + 1) * 0.25 inch in, with the label in the last 0.25 inch of that) }
-procedure WriteListStyles(doc: TXMLDocument; parent: TDOMElement);
+{ the list styles every file gets: bullets and numbers, automatic and with each format, levels 1 to 9, indented like in
+  mkwrite (the text of level n starts (n + 1) * 0.25 inch in, with the label in the last 0.25 inch of that) }
+procedure WriteListStyles(doc: TXMLDocument; parent: TDOMElement; Doc2: TRichDoc);
 var
-  k: TListKind;
-  lv: Integer;
-  e, pr: TDOMElement;
-begin
-  for k := lkBullet to lkNumber do
+  bullets: array of WideChar;
+
+  procedure Level(e: TDOMElement; lv: Integer; Kind: TListKind; Fmt: TListFormat; Bullet: WideChar);
+  var
+    pr: TDOMElement;
+    how: string;
   begin
-    e := NewEl(doc, parent, 'text:list-style');
-    e.SetAttribute('style:name', W(ListStyleName[k]));
-    for lv := 1 to MaxListLevel + 1 do
+    if Kind = lkBullet then
     begin
-      if k = lkBullet then
-      begin
-        pr := NewEl(doc, TDOMElement(e), 'text:list-level-style-bullet');
-        pr.SetAttribute('text:level', W(IntToStr(lv)));
-        pr.SetAttribute('text:bullet-char', W(UTF8Encode(ListMarkerText(lkBullet, lv - 1, 1))));
-      end
-      else
-      begin
-        pr := NewEl(doc, TDOMElement(e), 'text:list-level-style-number');
-        pr.SetAttribute('text:level', W(IntToStr(lv)));
+      pr := NewEl(doc, e, 'text:list-level-style-bullet');
+      pr.SetAttribute('text:level', W(IntToStr(lv)));
+      pr.SetAttribute('text:bullet-char', W(UTF8Encode(ListMarker(lkBullet, lv - 1, 1, lfAuto, Bullet))));
+    end
+    else
+    begin
+      pr := NewEl(doc, e, 'text:list-level-style-number');
+      pr.SetAttribute('text:level', W(IntToStr(lv)));
+      if Fmt = lfAuto then
         case (lv - 1) mod 3 of
-          0: pr.SetAttribute('style:num-format', '1');
-          1: pr.SetAttribute('style:num-format', 'a');
+          0: how := '1';
+          1: how := 'a';
         else
-          pr.SetAttribute('style:num-format', 'i');
-        end;
-        pr.SetAttribute('style:num-suffix', '.');
-      end;
-      with NewEl(doc, pr, 'style:list-level-properties') do
-      begin
-        SetAttribute('text:space-before', W(PtStr(ListIndent * (lv - 1))));
-        SetAttribute('text:min-label-width', W(PtStr(ListIndent)));
-      end;
+          how := 'i';
+        end
+      else how := NumFormats[Fmt];
+      pr.SetAttribute('style:num-format', W(how));
+      if Fmt in [lfDecimalParen, lfLowerAlphaParen] then pr.SetAttribute('style:num-suffix', ')')
+      else pr.SetAttribute('style:num-suffix', '.');
+    end;
+    with NewEl(doc, pr, 'style:list-level-properties') do
+    begin
+      SetAttribute('text:space-before', W(PtStr(ListIndent * (lv - 1))));
+      SetAttribute('text:min-label-width', W(PtStr(ListIndent)));
     end;
   end;
+
+  procedure OneStyle(Kind: TListKind; Fmt: TListFormat; Bullet: WideChar);
+  var
+    e: TDOMElement;
+    lv: Integer;
+  begin
+    e := NewEl(doc, parent, 'text:list-style');
+    e.SetAttribute('style:name', W(ListStyleFor(Kind, Fmt, Bullet)));
+    for lv := 1 to MaxListLevel + 1 do Level(e, lv, Kind, Fmt, Bullet);
+  end;
+
+  procedure AddBullet(b: WideChar);
+  var
+    k: Integer;
+  begin
+    for k := 0 to High(bullets) do if bullets[k] = b then Exit;
+    SetLength(bullets, Length(bullets) + 1);
+    bullets[High(bullets)] := b;
+  end;
+
+var
+  f: TListFormat;
+  i, k: Integer;
+begin
+  OneStyle(lkBullet, lfAuto, #0);
+  OneStyle(lkNumber, lfAuto, #0);
+  for f := lfDecimal to High(TListFormat) do OneStyle(lkNumber, f, #0);
+  bullets := nil;
+  for k := 0 to High(BulletPalette) do AddBullet(BulletPalette[k]);
+  { bullets of the text and of the styles }
+  for i := 0 to Doc2.ParaCount - 1 do
+    if Doc2.ParaStyle(i).ListBullet <> #0 then AddBullet(Doc2.ParaStyle(i).ListBullet);
+  for i := 0 to Doc2.StyleCount - 1 do
+    if (pfListFmt in Doc2.StyleAt(i).Para.Has) and (Doc2.StyleAt(i).Para.V.ListBullet <> #0) then AddBullet(Doc2.StyleAt(i).Para.V.ListBullet);
+  for k := 0 to High(bullets) do OneStyle(lkBullet, lfAuto, bullets[k]);
 end;
 
 procedure WriteStyleDef(doc: TXMLDocument; parent: TDOMElement; const d: TStyleDef);
@@ -562,8 +620,10 @@ var
     dp: TParaProps;
     st: TParaStyle;
     lists, items: array of TDOMElement;     { the open lists, and the current item of each }
-    kinds: array of TListKind;
+    lnames: array of string;                  { the list style of each open list }
     depth, lvl: Integer;
+    lname: string;
+    justOpened: Boolean;
     cur: TDOMElement;                        { where paragraphs go: the body, or the table cell being written }
 
     procedure CloseTo(n: Integer);       { keep n open lists }
@@ -573,11 +633,11 @@ var
       begin
         SetLength(lists, n);
         SetLength(items, n);
-        SetLength(kinds, n);
+        SetLength(lnames, n);
       end;
     end;
 
-    procedure OpenList(kind: TListKind);
+    procedure OpenList(const sname: string);
     var
       host: TDOMElement;
       n: Integer;
@@ -586,10 +646,10 @@ var
       if n = 0 then host := cur else host := items[n - 1];
       SetLength(lists, n + 1);
       SetLength(items, n + 1);
-      SetLength(kinds, n + 1);
+      SetLength(lnames, n + 1);
       lists[n] := NewEl(cd, host, 'text:list');
-      lists[n].SetAttribute('text:style-name', W(ListStyleName[kind]));
-      kinds[n] := kind;
+      lists[n].SetAttribute('text:style-name', W(sname));
+      lnames[n] := sname;
       items[n] := NewEl(cd, lists[n], 'text:list-item');
     end;
 
@@ -637,6 +697,7 @@ var
       dp := P.Direct;
       { a direct list item setting is written as the list structure around the paragraph, not as a style }
       if (pfList in dp.Has) and (dp.V.ListKind <> lkNone) then Exclude(dp.Has, pfList);
+      if st.ListKind <> lkNone then dp.Has := dp.Has - [pfListFmt, pfListStart];
       if dp.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), dp)
       else pname := EncName(P.StyleName);
       container := cur;
@@ -647,12 +708,17 @@ var
         if lvl < 0 then lvl := 0;
         if lvl > MaxListLevel then lvl := MaxListLevel;
         CloseTo(lvl + 1);
-        if (Length(lists) = lvl + 1) and (kinds[lvl] <> st.ListKind) then CloseTo(lvl);
-        while Length(lists) < lvl + 1 do OpenList(st.ListKind);
+        lname := ListStyleFor(st.ListKind, st.ListFormat, st.ListBullet);
+        if (Length(lists) = lvl + 1) and (lnames[lvl] <> lname) then CloseTo(lvl);
+        justOpened := Length(lists) < lvl + 1;
+        while Length(lists) < lvl + 1 do OpenList(lname);
         depth := Length(lists);
         { a new list item, unless the list was only just opened for this paragraph }
         if items[depth - 1].FirstChild <> nil then items[depth - 1] := NewEl(cd, lists[depth - 1], 'text:list-item');
         container := items[depth - 1];
+        { numbering that starts again at a number, or goes on from the list before }
+        if st.ListStart > 0 then items[depth - 1].SetAttribute('text:start-value', W(IntToStr(st.ListStart)))
+        else if (st.ListStart < 0) and justOpened then lists[depth - 1].SetAttribute('text:continue-numbering', 'true');
       end;
       if (d.StyleOutline(P.StyleName) > 0) and (d = Doc) then
       begin
@@ -748,13 +814,13 @@ var
           cell.SetAttribute('table:style-name', cellStyle);
           cell.SetAttribute('office:value-type', 'string');
           cur := cell;
-          lists := nil; items := nil; kinds := nil;
+          lists := nil; items := nil; lnames := nil;
           while (k <= l) and (d.ParaAt(k).Cell.Row = r) and (d.ParaAt(k).Cell.Col = c) do
           begin
             WriteOne(k);
             Inc(k);
           end;
-          lists := nil; items := nil; kinds := nil;
+          lists := nil; items := nil; lnames := nil;
         end;
       end;
     end;
@@ -764,7 +830,7 @@ var
   begin
     lists := nil;
     items := nil;
-    kinds := nil;
+    lnames := nil;
     cur := parent;
     i := 0;
     while i < d.ParaCount do
@@ -804,7 +870,7 @@ begin
     da.Color := Doc.DefaultAttrs.Color;
     da.Flags := Doc.DefaultAttrs.Flags;
     WriteCharProps(sdoc, ds, da);
-    WriteListStyles(sdoc, styles);
+    WriteListStyles(sdoc, styles, Doc);
     for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
     WritePageSetup(sdoc, sroot, Doc.PageSetup, Doc.HasHeader, Doc.HasFooter, sauto, smaster);
   end;
@@ -1063,10 +1129,11 @@ var
   needPara: Boolean;                         { a table was just read: a paragraph has to follow it }
   inStory: Boolean;                          { reading a header or footer, which cannot hold tables }
   cell: TCellRef;                            { the table cell being read; Table = 0 outside }
-  infos, fonts, listStyles: TStringList;     { list style name -> kinds of its levels: b(ullet) or n(umber), level 1 first }
+  infos, fonts, listStyles, listLevels: TStringList;     { list style name -> kinds of its levels: b(ullet) or n(umber), level 1 first }
   curLevel: Integer;                         { while reading a list item: its level (0-based) and kind, else -1 }
   curKind: TListKind;
   curListStyle: string;
+  pendingStart: Integer;                     { the numbering start of the next list item: 0 none, N, or -1 go on }
   defChar: TCharProps;
   defPara: TParaProps;
   haveDef: Boolean;
@@ -1193,10 +1260,38 @@ var
     else if (v <> '') and (v[Length(v)] = 'n') then Result := lkNumber;
   end;
 
+  { the format and bullet a level of a list style asks for, as the paragraph property: lfAuto and #0 where it is what
+    mkwrite does by itself at that level }
+  procedure ListLookOf(const styleName: string; level: Integer; out Fmt: TListFormat; out Bullet: WideChar);
+  var
+    k, o, code: Integer;
+    v: string;
+  begin
+    Fmt := lfAuto;
+    Bullet := #0;
+    k := listLevels.IndexOfName(styleName);
+    if k < 0 then Exit;
+    v := listLevels.ValueFromIndex[k];
+    if (level < 0) or (Length(v) < level * 5 + 5) then Exit;
+    v := Copy(v, level * 5 + 1, 5);
+    if v[1] = 'b' then
+    begin
+      code := StrToIntDef('$' + Trim(Copy(v, 2, 4)), 0);
+      if (code <> 0) and (WideChar(code) <> ListMarker(lkBullet, level, 1, lfAuto, #0)[1]) then Bullet := WideChar(code);
+    end
+    else
+    begin
+      o := StrToIntDef(Trim(v), 0);
+      if (o >= 0) and (o <= Ord(High(TListFormat))) then Fmt := TListFormat(o);
+      if (Fmt <> lfAuto) and (ListMarker(lkNumber, level, 1, Fmt, #0) = ListMarker(lkNumber, level, 1, lfAuto, #0)) then Fmt := lfAuto;
+    end;
+  end;
+
   procedure ReadListStyles(parent: TDOMNode);
   var
     c, l: TDOMNode;
-    kinds: string;
+    kinds, levels, fm, suf: string;
+    bc: UnicodeString;
     lv, n: Integer;
   begin
     if parent = nil then Exit;
@@ -1206,6 +1301,7 @@ var
       if TagOf(c) = 'text:list-style' then
       begin
         kinds := '';
+        levels := '';
         l := c.FirstChild;
         while l <> nil do
         begin
@@ -1214,12 +1310,37 @@ var
             lv := StrToIntDef(Attr(TDOMElement(l), 'text:level'), Length(kinds) + 1);
             while Length(kinds) < lv do kinds := kinds + 'b';
             if TagOf(l) = 'text:list-level-style-number' then kinds[lv] := 'n';
+            { what each level looks like: the number format (as the ordinal of TListFormat) or the bullet, as one token }
+            while Length(levels) div 5 < lv do levels := levels + '0    ';
+            if TagOf(l) = 'text:list-level-style-number' then
+            begin
+              fm := Attr(TDOMElement(l), 'style:num-format');
+              suf := Attr(TDOMElement(l), 'style:num-suffix');
+              n := 0;
+              if fm = '1' then if suf = ')' then n := Ord(lfDecimalParen) else n := Ord(lfDecimal)
+              else if fm = 'a' then if suf = ')' then n := Ord(lfLowerAlphaParen) else n := Ord(lfLowerAlpha)
+              else if fm = 'A' then n := Ord(lfUpperAlpha)
+              else if fm = 'I' then n := Ord(lfUpperRoman)
+              else if fm = 'i' then n := Ord(lfLowerRoman);
+              Delete(levels, (lv - 1) * 5 + 1, 5);
+              Insert(IntToStr(n) + '    ', levels, (lv - 1) * 5 + 1);
+            end
+            else
+            begin
+              bc := UTF8Decode(Attr(TDOMElement(l), 'text:bullet-char'));
+              Delete(levels, (lv - 1) * 5 + 1, 5);
+              if bc <> '' then Insert('b' + IntToHex(Ord(bc[1]), 4), levels, (lv - 1) * 5 + 1)
+              else Insert('b    ', levels, (lv - 1) * 5 + 1);
+            end;
           end;
           l := l.NextSibling;
         end;
         n := listStyles.IndexOfName(Attr(TDOMElement(c), 'style:name'));
         if n < 0 then listStyles.Add(Attr(TDOMElement(c), 'style:name') + '=' + kinds)
         else listStyles.ValueFromIndex[n] := kinds;
+        n := listLevels.IndexOfName(Attr(TDOMElement(c), 'style:name'));
+        if n < 0 then listLevels.Add(Attr(TDOMElement(c), 'style:name') + '=' + levels)
+        else listLevels.ValueFromIndex[n] := levels;
       end;
       c := c.NextSibling;
     end;
@@ -1454,6 +1575,8 @@ var
     sk: TListKind;
     sl, step: Integer;
     n: string;
+    lfm: TListFormat;
+    bch: WideChar;
 
     procedure Emit(const t: UnicodeString; const f: TRunFormat);
     begin
@@ -1638,6 +1761,19 @@ var
         P.Direct.V.ListLevel := curLevel;
       end
       else Exclude(P.Direct.Has, pfList);
+      ListLookOf(curListStyle, curLevel, lfm, bch);
+      if (lfm <> lfAuto) or (bch <> #0) then
+      begin
+        Include(P.Direct.Has, pfListFmt);
+        P.Direct.V.ListFormat := lfm;
+        P.Direct.V.ListBullet := bch;
+      end;
+      if pendingStart <> 0 then
+      begin
+        Include(P.Direct.Has, pfListStart);
+        P.Direct.V.ListStart := pendingStart;
+        pendingStart := 0;
+      end;
     end;
     prevSpace := True;
     lineBreak := False;
@@ -1848,6 +1984,7 @@ var
           savedKind := curKind;
           savedStyle := curListStyle;
           if HasAttr(TDOMElement(c), 'text:style-name') then curListStyle := Attr(TDOMElement(c), 'text:style-name');
+          if Attr(TDOMElement(c), 'text:continue-numbering') = 'true' then pendingStart := -1;
           Inc(curLevel);
           if curLevel > MaxListLevel then curLevel := MaxListLevel;
           curKind := ListKindOf(curListStyle, curLevel);
@@ -1855,6 +1992,11 @@ var
           curLevel := savedLevel;
           curKind := savedKind;
           curListStyle := savedStyle;
+        end
+        else if tag = 'text:list-item' then
+        begin
+          if HasAttr(TDOMElement(c), 'text:start-value') then pendingStart := StrToIntDef(Attr(TDOMElement(c), 'text:start-value'), 0);
+          WalkBlocks(c);
         end
         else if (tag = 'table:table') and (not inStory) and (cell.Table = 0) then ReadTable(TDOMElement(c))
         else if Copy(tag, 1, 6) = 'table:' then begin Warn('tables in this place were turned into plain paragraphs'); WalkBlocks(c); end
@@ -1874,6 +2016,7 @@ begin
   infos.CaseSensitive := True;
   fonts := TStringList.Create;
   listStyles := TStringList.Create;
+  listLevels := TStringList.Create;
   colStyles := TStringList.Create;
   imageIds := TStringList.Create;
   borderedCells := TStringList.Create;
@@ -1884,6 +2027,7 @@ begin
   curLevel := -1;
   curKind := lkNone;
   curListStyle := '';
+  pendingStart := 0;
   sdoc := nil;
   cdoc := nil;
   paras := nil;
@@ -1962,6 +2106,7 @@ begin
     infos.Free;
     fonts.Free;
     listStyles.Free;
+    listLevels.Free;
     colStyles.Free;
     imageIds.Free;
     borderedCells.Free;

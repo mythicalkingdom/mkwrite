@@ -48,6 +48,8 @@ begin
   if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
   if pfKeep in p.Has then Result += ' keep=' + BoolToStr(p.V.KeepNext, True);
   if pfList in p.Has then Result += ' list=' + IntToStr(Ord(p.V.ListKind)) + '/' + IntToStr(p.V.ListLevel);
+  if pfListFmt in p.Has then Result += ' fmt=' + IntToStr(Ord(p.V.ListFormat)) + '/' + IntToHex(Ord(p.V.ListBullet), 4);
+  if pfListStart in p.Has then Result += ' start=' + IntToStr(p.V.ListStart);
 end;
 
 { everything the model holds, as text, to compare two documents }
@@ -276,6 +278,38 @@ begin
   Check(e.ParaStyle(11).ListKind = lkNone, 'a list style paragraph with the bullet removed');
   Check(warns.Count = 0, 'no warnings: ' + warns.Text);
   DeleteFile(fn + 'L.odt');
+
+  { ---- list numbering options ---- }
+  d.Free; e.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('a'#10'b'#10'c'#10'text'#10'd'#10'e'#10'bul'#10'bul2'#10'f'#10'g');
+  pr := Default(TParaProps);
+  pr.Has := [pfList, pfListFmt]; pr.V.ListKind := lkNumber; pr.V.ListFormat := lfUpperRoman;
+  d.ApplyPara(0, 2, pr);
+  pr.V.ListFormat := lfLowerAlphaParen;
+  d.ApplyPara(4, 5, pr);
+  pr.V.ListKind := lkBullet; pr.V.ListFormat := lfAuto; pr.V.ListBullet := #$27A2;
+  d.ApplyPara(6, 7, pr);
+  pr := Default(TParaProps);
+  pr.Has := [pfList]; pr.V.ListKind := lkNumber;
+  d.ApplyPara(8, 9, pr);
+  pr := Default(TParaProps);
+  pr.Has := [pfListStart]; pr.V.ListStart := 5;
+  d.ApplyPara(1, 1, pr);
+  pr.V.ListStart := -1;
+  d.ApplyPara(4, 4, pr);
+  pr.V.ListStart := 3;
+  d.ApplyPara(8, 8, pr);
+  SaveOdt(d, fn + 'N.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'N.odt', warns);
+  Check(Dump(e) = Dump(d), 'list formats, bullets and start numbers survive a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check((e.ParaStyle(1).ListStart = 5) and (e.ParaStyle(4).ListStart = -1) and (e.ParaStyle(0).ListFormat = lfUpperRoman) and
+    (e.ParaStyle(6).ListBullet = #$27A2), 'resolved');
+  Check(warns.Count = 0, 'no warnings: ' + warns.Text);
+  DeleteFile(fn + 'N.odt');
 
   { ---- links ---- }
   d.Free; e.Free;

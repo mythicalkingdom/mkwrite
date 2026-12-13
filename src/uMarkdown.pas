@@ -42,6 +42,7 @@ type
     Style: string;
     Level: Integer;              { list nesting level, -1 = not a list item }
     Spans: TSpanArray;
+    Start: Integer;              { a numbered item that starts a list at a number other than 1: that number }
     TblRows, TblCols, TblHead: Integer;   { on the first cell of a table: its size, else 0 }
   end;
 
@@ -456,6 +457,7 @@ end;
 procedure TImporter.Blocks(const L: TLines; Quote: Boolean);
 var
   i, n, j, ind, lvl, k: Integer;
+  newList: Boolean;
   para: TLines;
   stack: array of Integer;
   line, text, marker, inner: UnicodeString;
@@ -627,7 +629,13 @@ begin
         Inc(j);
       end;
       if marker = #$2022 then Emit('List Bullet', lvl, text, False)
-      else Emit('List Number', lvl, text, False);
+      else
+      begin
+        { a list that starts at another number than 1 keeps it }
+        newList := (Length(FParas) = 0) or (FParas[High(FParas)].Style <> 'List Number') or (FParas[High(FParas)].Level < lvl);
+        Emit('List Number', lvl, text, False);
+        if newList then FParas[High(FParas)].Start := StrToIntDef(Copy(marker, 1, Length(marker) - 1), 1);
+      end;
       i := j;
       Continue;
     end;
@@ -803,6 +811,13 @@ begin
         e := Doc.InsertText(e, Text, f);
       end;
     Doc.SetParaStyle(k, k, FParas[k].Style);
+    if (FParas[k].Start > 1) and (FParas[k].Style = 'List Number') then
+    begin
+      lp := Default(TParaProps);
+      lp.Has := [pfListStart];
+      lp.V.ListStart := FParas[k].Start;
+      Doc.ApplyPara(k, k, lp);
+    end;
     if FParas[k].Level > 0 then
     begin
       { the style gives the kind of list; the level is direct formatting }

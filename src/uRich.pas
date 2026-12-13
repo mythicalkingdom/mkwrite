@@ -59,6 +59,8 @@ type
     number) is not text; the layout works it out from the paragraphs before. Items that follow each other form a list;
     a paragraph that is not a list item ends it. }
   TListKind = (lkNone, lkBullet, lkNumber);
+  { how the items of a numbered list are numbered; lfAuto follows the level: 1. a. i. 1. ... }
+  TListFormat = (lfAuto, lfDecimal, lfDecimalParen, lfLowerAlpha, lfLowerAlphaParen, lfUpperAlpha, lfUpperRoman, lfLowerRoman);
 
   { fully resolved paragraph properties }
   TParaStyle = record
@@ -70,9 +72,13 @@ type
     KeepNext: Boolean;                               { stay on the same page as the next paragraph or table or picture line }
     ListKind: TListKind;
     ListLevel: Integer;                              { 0 .. MaxListLevel }
+    ListFormat: TListFormat;                         { numbered items }
+    ListBullet: WideChar;                            { bulleted items: the bullet, #0 = by level }
+    ListStart: Integer;                              { 0 = follow the item before; N > 0 = this item is number N (a new list
+                                                       starts here); -1 = go on from the last list at this level }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -391,6 +397,8 @@ const
 
 { the marker of the n-th item (1-based) of a list of this kind at this level: 1. a. i. for numbers, bullets alternate }
 function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
+{ the marker with a format and bullet of the item's own (lfAuto and #0 = by level) }
+function ListMarker(Kind: TListKind; Level, N: Integer; Fmt: TListFormat; Bullet: WideChar): UnicodeString;
 function LetterPage: TPageSetup;
 function A4Page: TPageSetup;
 function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
@@ -442,22 +450,38 @@ begin
   Result := True;
 end;
 
-function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
+function ListMarker(Kind: TListKind; Level, N: Integer; Fmt: TListFormat; Bullet: WideChar): UnicodeString;
 const
   RomanV: array[0..12] of Integer = (1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1);
   RomanS: array[0..12] of string = ('m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i');
 var
-  r: string;
+  r, suffix: string;
   k, q: Integer;
+  how: Integer;                  { 0 decimal, 1 alphabetic, 2 roman }
+  upper: Boolean;
 begin
   case Kind of
     lkBullet:
-      if Level mod 2 = 0 then Result := #$2022 else Result := #$2013;
+      if Bullet <> #0 then Result := Bullet
+      else if Level mod 2 = 0 then Result := #$2022 else Result := #$2013;
     lkNumber:
       begin
         if N < 1 then N := 1;
+        suffix := '.';
+        upper := False;
+        case Fmt of
+          lfDecimal: how := 0;
+          lfDecimalParen: begin how := 0; suffix := ')'; end;
+          lfLowerAlpha: how := 1;
+          lfLowerAlphaParen: begin how := 1; suffix := ')'; end;
+          lfUpperAlpha: begin how := 1; upper := True; end;
+          lfUpperRoman: begin how := 2; upper := True; end;
+          lfLowerRoman: how := 2;
+        else
+          how := Level mod 3;                  { automatic: 1. a. i. }
+        end;
         r := '';
-        case Level mod 3 of
+        case how of
           0: r := IntToStr(N);
           1:
             begin
@@ -474,11 +498,17 @@ begin
           for q := 0 to High(RomanV) do
             while k >= RomanV[q] do begin r := r + RomanS[q]; Dec(k, RomanV[q]); end;
         end;
-        Result := UnicodeString(r + '.');
+        if upper then r := UpperCase(r);
+        Result := UnicodeString(r + suffix);
       end;
   else
     Result := '';
   end;
+end;
+
+function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
+begin
+  Result := ListMarker(Kind, Level, N, lfAuto, #0);
 end;
 
 function ParaPropsEqual(const a, b: TParaProps): Boolean;
@@ -495,6 +525,8 @@ begin
   if (pfBreak in a.Has) and (a.V.BreakBefore <> b.V.BreakBefore) then Exit;
   if (pfKeep in a.Has) and (a.V.KeepNext <> b.V.KeepNext) then Exit;
   if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
+  if (pfListFmt in a.Has) and ((a.V.ListFormat <> b.V.ListFormat) or (a.V.ListBullet <> b.V.ListBullet)) then Exit;
+  if (pfListStart in a.Has) and (a.V.ListStart <> b.V.ListStart) then Exit;
   Result := True;
 end;
 
@@ -593,6 +625,8 @@ begin
   if pfBreak in over.Has then Result.V.BreakBefore := over.V.BreakBefore;
   if pfKeep in over.Has then Result.V.KeepNext := over.V.KeepNext;
   if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
+  if pfListFmt in over.Has then begin Result.V.ListFormat := over.V.ListFormat; Result.V.ListBullet := over.V.ListBullet; end;
+  if pfListStart in over.Has then Result.V.ListStart := over.V.ListStart;
   Result.Has := Result.Has + over.Has;
 end;
 
@@ -619,6 +653,8 @@ begin
   if pfBreak in p.Has then s.BreakBefore := p.V.BreakBefore;
   if pfKeep in p.Has then s.KeepNext := p.V.KeepNext;
   if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
+  if pfListFmt in p.Has then begin s.ListFormat := p.V.ListFormat; s.ListBullet := p.V.ListBullet; end;
+  if pfListStart in p.Has then s.ListStart := p.V.ListStart;
 end;
 
 procedure AddRun(var Runs: TRunArray; const Text: UnicodeString; const Fmt: TRunFormat);

@@ -70,3 +70,9 @@ File > Export as HTML... writes one self-contained HTML5 page: the structure and
 -> `<span class="bible-reference">`, headings -> `<h1>`..`<h6>`, lists, tables with `<thead>`, a Figure with its Caption ->
 `<figure>` / `<figcaption>`), the style sheet becomes a `<style>` block, and pictures are inside the file. "Export as HTML, Classes
 Only..." leaves out the `<style>` block and every style attribute, so a style sheet of your own can do the looks.
+
+## Lists
+
+Ctrl+Shift+L and Ctrl+Shift+N make bulleted and numbered lists; Tab and Shift+Tab change the level. Style > List Options... chooses the
+look (numbers as `1.`, `1)`, `a.`, `a)`, `A.`, `I.`, `i.`, or by level; the bullet), and where numbering starts: follow the list above,
+start again at a number, or go on from the last list. Style > Restart Numbering at 1 is the quick form.

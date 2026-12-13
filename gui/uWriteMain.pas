@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -57,6 +57,7 @@ type
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
     procedure DoExportHtml(Css: Boolean);
+    procedure ListOptions;
     procedure EditLink;
     procedure FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
     procedure OpenFind(ReplaceMode: Boolean);
@@ -219,6 +220,9 @@ begin
   FMenu.AddSep;
   Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
   Item('Keep with Next Paragraph', cmKeepNext);
+  FMenu.AddSep;
+  Item('List Options...', cmListOptions);
+  Item('Restart Numbering at 1', cmRestartNumbering);
   FMenu.AddSep;
   Item('Styles...', cmStyles);
   Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
@@ -399,6 +403,8 @@ begin
     cmZoom100: FView.Zoom := 100;
     cmFitWidth: FView.ZoomFit(False);
     cmFitPage: FView.ZoomFit(True);
+    cmListOptions: ListOptions;
+    cmRestartNumbering: FView.RestartNumbering;
     cmFind: OpenFind(False);
     cmReplace: OpenFind(True);
     cmFindNext, cmFindPrev:
@@ -1037,6 +1043,18 @@ begin
     if not OpenURL(URL) then FNotice := 'Could not open ' + URL;
   end
   else FNotice := 'Only web and mail links can be opened: ' + URL;
+  ViewState(nil);
+end;
+
+procedure TMainForm.ListOptions;
+var
+  o: TListOptions;
+  had: Boolean;
+begin
+  had := FView.CurrentListOptions(o.Kind, o.Fmt, o.Bullet, o.Start);
+  if not had then o.Kind := lkNumber;
+  CloseFlatPopups;
+  if ListDialog(Self, o) then FView.SetListOptions(o.Kind, o.Fmt, o.Bullet, o.Start);
   ViewState(nil);
 end;
 

@@ -101,6 +101,7 @@ type
     Css: Boolean;
     Out: string;
     ListKinds: array of TListKind;      { the open lists, outermost first }
+    ListKeys: array of string;          { and the look of each (format or bullet), a different look is another list }
     procedure Put(const s: string);
     function Flat(const Name: string; Kind: TStyleKind; out P: TParaProps; out C: TCharProps): Boolean;
     function CharCss(const C: TCharProps): string;
@@ -110,7 +111,7 @@ type
     function ImageTag(const f: TRunFormat): string;
     procedure OpenBlock(i: Integer; out Tag: string);
     procedure CloseLists(ToDepth: Integer);
-    procedure ListItem(Kind: TListKind; Level: Integer);
+    procedure ListItem(const St: TParaStyle);
     procedure EmitTable(First, Last: Integer);
     procedure EmitRange(First, Last: Integer; InCell: Boolean);
   end;
@@ -313,22 +314,56 @@ begin
   begin
     if ListKinds[High(ListKinds)] = lkNumber then Put('</li></ol>') else Put('</li></ul>');
     SetLength(ListKinds, Length(ListKinds) - 1);
+    SetLength(ListKeys, Length(ListKeys) - 1);
     if Length(ListKinds) = 0 then Put(#10);          { no line ends inside an item: its text keeps its white space }
   end;
 end;
 
-{ make the open lists fit an item of this kind at this level (0 = outermost), then open its <li> }
-procedure TExporter.ListItem(Kind: TListKind; Level: Integer);
+{ make the open lists fit an item with this style, then open its <li> }
+procedure TExporter.ListItem(const St: TParaStyle);
+const
+  Types: array[TListFormat] of string = ('', '', '', 'a', 'a', 'A', 'I', 'i');
+var
+  level: Integer;
+  key, opn, ty: string;
 begin
-  CloseLists(Level + 1);
-  if (Length(ListKinds) = Level + 1) and (ListKinds[Level] <> Kind) then CloseLists(Level);
-  if Length(ListKinds) = Level + 1 then Put('</li>'#10);
-  while Length(ListKinds) < Level + 1 do
+  level := St.ListLevel;
+  if St.ListKind = lkNumber then key := 'o' + IntToStr(Ord(St.ListFormat))
+  else key := 'u' + IntToHex(Ord(St.ListBullet), 4);
+  CloseLists(level + 1);
+  { another look, or numbering that starts again, is another list }
+  if (Length(ListKinds) = level + 1) and ((ListKeys[level] <> key) or (St.ListStart > 0)) then CloseLists(level);
+  if Length(ListKinds) = level + 1 then Put('</li>'#10);
+  while Length(ListKinds) < level + 1 do
   begin
     SetLength(ListKinds, Length(ListKinds) + 1);
-    ListKinds[High(ListKinds)] := Kind;
-    if Kind = lkNumber then Put('<ol>') else Put('<ul>');
-    if Length(ListKinds) < Level + 1 then Put('<li>');      { a level that has no item of its own }
+    ListKinds[High(ListKinds)] := St.ListKind;
+    SetLength(ListKeys, Length(ListKeys) + 1);
+    ListKeys[High(ListKeys)] := key;
+    if St.ListKind = lkNumber then
+    begin
+      opn := '<ol';
+      ty := Types[St.ListFormat];
+      if (St.ListFormat = lfAuto) then
+        case level mod 3 of
+          1: ty := 'a';
+          2: ty := 'i';
+        end;
+      if ty <> '' then opn := opn + ' type="' + ty + '"';
+      if (St.ListStart > 0) and (Length(ListKinds) = level + 1) then opn := opn + ' start="' + IntToStr(St.ListStart) + '"';
+      Put(opn + '>');
+    end
+    else
+    begin
+      opn := '<ul';
+      if St.ListBullet <> #0 then
+      begin
+        opn := opn + ' data-bullet="' + EscU(UnicodeString(St.ListBullet)) + '"';
+        if Css then opn := opn + ' style="list-style-type:''' + EscU(UnicodeString(St.ListBullet)) + ' ''"';
+      end;
+      Put(opn + '>');
+    end;
+    if Length(ListKinds) < level + 1 then Put('<li>');      { a level that has no item of its own }
   end;
 end;
 
@@ -351,7 +386,7 @@ begin
   if dir <> '' then attrs := attrs + ' style="' + dir + '"';
   if st.ListKind <> lkNone then
   begin
-    ListItem(st.ListKind, st.ListLevel);
+    ListItem(st);
     Tag := 'li';
     Put('<li' + attrs + '>');
     Exit;

@@ -63,6 +63,7 @@ type
     FOrgX, FColW: Integer;      { where the lines being laid out start and how wide they may be: the text area or a table cell }
     FCount: array[0..MaxListLevel] of Integer;      { list numbering: items so far at each level }
     FKind: array[0..MaxListLevel] of TListKind;     { and what kind of list they are in }
+    FPrev: array[0..MaxListLevel] of Integer;       { the count a list at that level ended with: a later list can go on from it }
     function FieldText(k: TFieldKind): UnicodeString;
     procedure StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
     procedure NewPage;
@@ -325,6 +326,7 @@ begin
   marker := '';
   if st.ListKind = lkNone then
   begin
+    for k := 0 to MaxListLevel do if FCount[k] > 0 then FPrev[k] := FCount[k];
     FillChar(FCount, SizeOf(FCount), 0);
     FillChar(FKind, SizeOf(FKind), 0);
   end
@@ -334,13 +336,24 @@ begin
     lvl := st.ListLevel;
     if lvl < 0 then lvl := 0;
     if lvl > MaxListLevel then lvl := MaxListLevel;
-    for k := lvl + 1 to MaxListLevel do begin FCount[k] := 0; FKind[k] := lkNone; end;
-    if FKind[lvl] <> st.ListKind then FCount[lvl] := 0;
+    for k := lvl + 1 to MaxListLevel do
+    begin
+      if FCount[k] > 0 then FPrev[k] := FCount[k];
+      FCount[k] := 0;
+      FKind[k] := lkNone;
+    end;
+    if FKind[lvl] <> st.ListKind then
+    begin
+      if FCount[lvl] > 0 then FPrev[lvl] := FCount[lvl];
+      FCount[lvl] := 0;
+    end;
     FKind[lvl] := st.ListKind;
+    if st.ListStart > 0 then FCount[lvl] := st.ListStart - 1             { numbering starts again here }
+    else if (st.ListStart < 0) and (FCount[lvl] = 0) then FCount[lvl] := FPrev[lvl];   { goes on after text between }
     Inc(FCount[lvl]);
     indentL := indentL + TwipsToPx(ListIndent * (lvl + 1));
     firstL := 0;
-    marker := ListMarkerText(st.ListKind, lvl, FCount[lvl]);
+    marker := ListMarker(st.ListKind, lvl, FCount[lvl], st.ListFormat, st.ListBullet);
     mAttrs := FDoc.ResolveRun(i, 0);
     mAttrs.Flags := mAttrs.Flags - [ffUnderline, ffStrike];
     markerX := FOrgX + indentL - TwipsToPx(ListIndent);
@@ -536,6 +549,7 @@ var
   more, broken, sHas: Boolean;
   sCount: array[0..MaxListLevel] of Integer;
   sKind: array[0..MaxListLevel] of TListKind;
+  sPrev: array[0..MaxListLevel] of Integer;
   pl, tmp: TLineArray;
   ps: TPageSetup;
 begin
@@ -571,6 +585,7 @@ begin
   Lines := nil;
   FillChar(FCount, SizeOf(FCount), 0);
   FillChar(FKind, SizeOf(FKind), 0);
+  FillChar(FPrev, SizeOf(FPrev), 0);
   SetLength(ParaFirst, FDoc.ParaCount);
   FPage := 0;
   FCurY := MarginT;
@@ -599,6 +614,7 @@ begin
     sHas := FHasContent;
     sCount := FCount;
     sKind := FKind;
+    sPrev := FPrev;
     for attempt := 0 to 1 do
     begin
       for k := 0 to High(starts) do PlaceBlock(starts[k]);
@@ -617,6 +633,7 @@ begin
       FHasContent := sHas;
       FCount := sCount;
       FKind := sKind;
+      FPrev := sPrev;
       NewPage;
       sHas := False;
       sLines := Length(Lines);
@@ -625,6 +642,7 @@ begin
       sY := FCurY;
       sCount := FCount;
       sKind := FKind;
+      sPrev := FPrev;
     end;
     i := j;
   end;
@@ -844,6 +862,7 @@ begin
       FColW := widths[c] - 2 * pad;
       FillChar(FCount, SizeOf(FCount), 0);
       FillChar(FKind, SizeOf(FKind), 0);
+      FillChar(FPrev, SizeOf(FPrev), 0);
       y := 0;
       cells[r][c] := nil;
       while (k <= Last) and (FDoc.ParaAt(k).Cell.Row = r) and (FDoc.ParaAt(k).Cell.Col = c) do
@@ -868,6 +887,7 @@ begin
   FColW := avail;
   FillChar(FCount, SizeOf(FCount), 0);
   FillChar(FKind, SizeOf(FKind), 0);
+  FillChar(FPrev, SizeOf(FPrev), 0);
   bottom := PageH - MarginB;
   hdr := tp.HeaderRows;
   if (hdr < 0) or (hdr >= nrows) then hdr := 0;
