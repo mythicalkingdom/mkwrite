@@ -46,6 +46,9 @@ var
   fl: TLineArray;
   fh: Integer;
   dst: TParaStyle;
+  tpr: TTableProps;
+  bx: array of TBox;
+  ok: Boolean;
 begin
   d := TRichDoc.Create;
   { the tests count lines of the font's own height }
@@ -218,6 +221,63 @@ begin
   Check((L.Lines[0].Marker <> '') and (L.Lines[1].Marker = '') and (L.Lines[1].X0 = 120), 'only the first line has the marker; the others line up with the text');
   Check(ListMarkerText(lkNumber, 2, 4) = 'iv.', 'roman numbers');
   Check(ListMarkerText(lkNumber, 1, 27) = 'aa.', 'letters go on after z');
+
+  { ---- tables ---- }
+  d.SetPlainText('before'#10'after');
+  d.InsertTable(0, 2, 3);
+  d.InsertText(DocPos(1, 0), 'a', EmptyFormat);
+  d.InsertText(DocPos(2, 0), 'b', EmptyFormat);
+  d.InsertText(DocPos(3, 0), 'two words that are too long for one line in a cell of 198 pixels, so this cell is taller than the rest of the row', EmptyFormat);
+  L.Run;
+  Check(Length(L.Boxes) = 6, 'one box per cell');
+  Check((L.Boxes[0].X = 96) and (L.Boxes[0].W = 208) and (L.Boxes[1].X = 304) and (L.Boxes[0].Y = 116), 'cells are side by side below the paragraph');
+  i := L.ParaFirst[1];
+  Check((L.Lines[i].X0 = 101) and (L.Lines[i].Y = 121) and L.Lines[i].InCell, 'text starts a padding inside its cell');
+  Check(L.Boxes[0].H = L.Boxes[2].H, 'cells of a row are as tall as the tallest');
+  Check(L.Boxes[2].H > 26, 'which has several lines: ' + IntToStr(L.Boxes[2].H));
+  Check(L.Boxes[3].Y = L.Boxes[0].Y + L.Boxes[0].H, 'the next row follows');
+  Check(L.Lines[L.ParaFirst[7]].Y = L.Boxes[5].Y + L.Boxes[5].H + 6, 'the paragraph after the table follows it');
+  Check(L.Lines[L.LineAtXY(0, 110, 120)].Para = 1, 'a point in the first cell');
+  Check(L.Lines[L.LineAtXY(0, 320, 120)].Para = 2, 'in the second');
+  Check(L.Lines[L.LineAtXY(0, 110, L.Boxes[0].Y + L.Boxes[0].H - 2)].Para = 1, 'below its last line it is still that cell');
+  Check(L.Lines[L.LineAtXY(0, 520, L.Boxes[2].Y + 40)].Para = 3, 'the tall cell');
+  { stability: the same layout twice, and text typed after a table does not move it }
+  SetLength(bx, Length(L.Boxes));
+  for i := 0 to High(bx) do bx[i] := L.Boxes[i];
+  L.Run;
+  ok := Length(bx) = Length(L.Boxes);
+  for i := 0 to High(bx) do
+    if ok and ((bx[i].X <> L.Boxes[i].X) or (bx[i].Y <> L.Boxes[i].Y) or (bx[i].W <> L.Boxes[i].W) or (bx[i].H <> L.Boxes[i].H) or (bx[i].Page <> L.Boxes[i].Page)) then ok := False;
+  Check(ok, 'laying out twice gives the same cells');
+  d.InsertText(DocPos(7, 0), 'text after the table, which could be long enough to need several lines, but should not touch the cells above it. ', EmptyFormat);
+  d.InsertText(DocPos(0, 0), '', EmptyFormat);
+  L.Run;
+  ok := Length(bx) = Length(L.Boxes);
+  for i := 0 to High(bx) do
+    if ok and ((bx[i].X <> L.Boxes[i].X) or (bx[i].Y <> L.Boxes[i].Y) or (bx[i].H <> L.Boxes[i].H) or (bx[i].Page <> L.Boxes[i].Page)) then ok := False;
+  Check(ok, 'text after a table does not move it');
+  { a long table with a header row }
+  d.SetPlainText('before');
+  d.InsertTable(0, 80, 2);
+  for i := 0 to 79 do d.InsertText(DocPos(1 + i * 2, 0), 'row ' + IntToStr(i), EmptyFormat);
+  tpr := d.TableProps(1);
+  tpr.HeaderRows := 1;
+  d.SetTableProps(1, tpr);
+  L.Run;
+  Check(L.PageCount >= 3, 'the table runs onto more pages: ' + IntToStr(L.PageCount));
+  k := -1;
+  for i := 0 to High(L.Lines) do
+    if (L.Lines[i].Page = 1) and L.Lines[i].InCell then begin k := i; Break; end;
+  Check((k >= 0) and L.Lines[k].Repeated and (L.Lines[k].Segs[0].Text = 'row 0'), 'a page the table continues on starts with the header row');
+  Check(not L.Lines[L.ParaFirst[1]].Repeated and (L.Lines[L.ParaFirst[1]].Page = 0), 'the real header row is on the first page');
+  Check(L.Lines[L.ParaFirst[1 + 40 * 2]].Para = 1 + 40 * 2, 'ParaFirst points at the real lines');
+  tpr.HeaderRows := 0;
+  d.SetTableProps(1, tpr);
+  L.Run;
+  k := -1;
+  for i := 0 to High(L.Lines) do
+    if (L.Lines[i].Page = 1) and L.Lines[i].InCell then begin k := i; Break; end;
+  Check(not L.Lines[k].Repeated, 'without a header row nothing is repeated');
 
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

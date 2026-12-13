@@ -14,7 +14,7 @@ unit uMarkdown;
     ~~strike~~                      direct strike-through
     [text](url), <url>              a hyperlink (character style Hyperlink)
     ![alt](url)                     the alt text (there are no images yet)
-    tables                          one paragraph per row, cells separated by |
+    tables                          real tables: the first row is the header row
     horizontal rules                dropped
 
   Code and Preformatted are defined (with roles 'code' and 'preformatted') if the document does not have them. Warnings lists what could not be kept. }
@@ -39,6 +39,7 @@ type
     Style: string;
     Level: Integer;              { list nesting level, -1 = not a list item }
     Spans: TSpanArray;
+    TblRows, TblCols, TblHead: Integer;   { on the first cell of a table: its size, else 0 }
   end;
 
   TLines = array of UnicodeString;
@@ -434,6 +435,7 @@ procedure TImporter.Emit(const AStyle: string; ALevel: Integer; const AText: Uni
 var
   P: TMdPara;
 begin
+  P := Default(TMdPara);
   P.Style := AStyle;
   P.Level := ALevel;
   P.Spans := nil;
@@ -453,6 +455,8 @@ var
   fl: Integer;
   qlines, code: TLines;
   body: string;
+  cells: TLines;
+  ncols, first, nr: Integer;
 
   function Joined: UnicodeString;
   var
@@ -481,6 +485,28 @@ var
   begin
     Result := (Trim(s) = '') or (FenceOf(s, ch) > 0) or (AtxLevel(s, a) > 0) or IsRule(s) or
       QuoteInner(s, a) or ListMarker(s, b, m1, m2);
+  end;
+
+  function SplitRow(const row: UnicodeString): TLines;
+  var
+    q: Integer;
+    c1, t: UnicodeString;
+  begin
+    Result := nil;
+    t := Trim(row);
+    if (t <> '') and (t[1] = '|') then Delete(t, 1, 1);
+    if (t <> '') and (t[Length(t)] = '|') and ((Length(t) < 2) or (t[Length(t) - 1] <> '\')) then Delete(t, Length(t), 1);
+    c1 := '';
+    for q := 1 to Length(t) do
+      if t[q] = '|' then
+      begin
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)] := Trim(c1);
+        c1 := '';
+      end
+      else c1 := c1 + t[q];
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := Trim(c1);
   end;
 
   function RowText(const row: UnicodeString): UnicodeString;
@@ -612,14 +638,33 @@ begin
     if (Pos('|', line) > 0) and (Length(para) = 0) and (i + 1 < n) and IsTableSep(L[i + 1]) then
     begin
       stack := nil;
-      FTables := True;
-      Emit(body, -1, RowText(line), False);
-      Inc(i, 2);
-      while (i < n) and (Trim(L[i]) <> '') and (Pos('|', L[i]) > 0) do
+      if Quote then
       begin
-        Emit(body, -1, RowText(L[i]), False);
-        Inc(i);
+        { inside a quote a table stays plain rows }
+        FTables := True;
+        Emit(body, -1, RowText(line), False);
+        Inc(i, 2);
+        while (i < n) and (Trim(L[i]) <> '') and (Pos('|', L[i]) > 0) do
+        begin
+          Emit(body, -1, RowText(L[i]), False);
+          Inc(i);
+        end;
+        Continue;
       end;
+      cells := SplitRow(line);
+      ncols := Length(cells);
+      first := Length(FParas);
+      nr := 0;
+      repeat
+        for k := 0 to ncols - 1 do
+          if k < Length(cells) then Emit(body, -1, cells[k], False) else Emit(body, -1, '', False);
+        Inc(nr);
+        if nr = 1 then Inc(i, 2) else Inc(i);
+        if (i < n) and (Trim(L[i]) <> '') and (Pos('|', L[i]) > 0) then cells := SplitRow(L[i]) else Break;
+      until False;
+      FParas[first].TblRows := nr;
+      FParas[first].TblCols := ncols;
+      FParas[first].TblHead := 1;
       Continue;
     end;
     if Length(para) = 0 then stack := nil;
@@ -721,10 +766,13 @@ begin
       Doc.ApplyPara(k, k, lp);
     end;
   end;
+  { the paragraphs of the tables become cells; from the last table back, so the numbers of the others stay right }
+  for k := High(FParas) downto 0 do
+    if FParas[k].TblRows > 0 then Doc.ConvertToTable(k, FParas[k].TblRows, FParas[k].TblCols, FParas[k].TblHead);
   Doc.ClearUndo;
   if Warnings <> nil then
   begin
-    if FTables then Warnings.Add('Tables were imported as plain rows of text.');
+    if FTables then Warnings.Add('Tables inside quotes were imported as plain rows of text.');
     if FRules then Warnings.Add('Horizontal rules were dropped.');
     if FImages then Warnings.Add('Images were replaced by their description.');
   end;

@@ -11,6 +11,7 @@ uses
   BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout;
 
 type
+  TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
   TLinkEvent = procedure(Sender: TObject; const URL: string) of object;
 
   TRichView = class;
@@ -87,6 +88,8 @@ type
     function WordLeft(p: TDocPos): TDocPos;
     function WordRight(p: TDocPos): TDocPos;
     procedure MoveVertical(Lines: Integer; Extend: Boolean);
+    function StepLine(li, Dir: Integer): Integer;
+    procedure MoveToPara(p: Integer);
   protected
     procedure Paint; override;
     procedure Resize; override;
@@ -139,6 +142,11 @@ type
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
     procedure SetLineSpacing(Percent: Integer);     { of the paragraphs of the selection }
     procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
+    function InTable: Boolean;                          { the caret is in a table cell }
+    procedure InsertTable(Rows, Cols: Integer);         { after the paragraph of the caret }
+    procedure TableCommand(Op: TTableOp);
+    function CurrentTableProps(out Props: TTableProps): Boolean;
+    procedure SetCurrentTableProps(const Props: TTableProps);
     function HasSelection: Boolean;
     function LinkAtSelection: string;               { the link at the caret, or at the start of the selection }
     { make the selection (or the link at the caret) a link to URL, '' = no link; Text: the text of a new link when
@@ -529,7 +537,7 @@ begin
   EnsureLayout;
   dy := y + FScrollY;
   pg := PageAtY(dy);
-  i := FLayout.LineAtY(pg, dy - PageTop(pg));
+  i := FLayout.LineAtXY(pg, x - PageLeft, dy - PageTop(pg));
   Result := DocPos(FLayout.Lines[i].Para, FLayout.OffsetAtX(FLayout.Lines[i], x - PageLeft - FLayout.Lines[i].X0));
 end;
 
@@ -565,6 +573,16 @@ begin
       FBmp.RectangleAntialias(pl - 0.5, sy - 0.5, pl + FLayout.PageW + 0.5, sy + FLayout.PageH + 0.5, Pix(Theme.Line), 1);
       DrawStories(FBmp, pg, pl, sy);
     end;
+  { table cells: a thin line around each, a fainter one for a table without borders so its cells can be seen }
+  if not FFlat then
+    for i := 0 to High(FLayout.Boxes) do
+    begin
+      sy := PageTop(FLayout.Boxes[i].Page) - FScrollY + FLayout.Boxes[i].Y;
+      if (sy + FLayout.Boxes[i].H < 0) or (sy > ClientHeight) then Continue;
+      if FLayout.Boxes[i].Border then c := $FF202020 else c := $FFD0D0D0;
+      FBmp.Rectangle(pl + FLayout.Boxes[i].X, sy, pl + FLayout.Boxes[i].X + FLayout.Boxes[i].W + 1, sy + FLayout.Boxes[i].H + 1,
+        BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF), dmSet);
+    end;
   sel := HasSel;
   SelBounds(sa, sb);
   for i := 0 to High(FLayout.Lines) do
@@ -573,7 +591,7 @@ begin
     ly := LineTop(L) - FScrollY;
     if ly + L.H < 0 then Continue;
     if ly > ClientHeight then Break;
-    if sel and (FDoc.Compare(DocPos(L.Para, L.EndOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.StartOff), sb) <= 0)
+    if sel and not L.Repeated and (FDoc.Compare(DocPos(L.Para, L.EndOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.StartOff), sb) <= 0)
        and not ((FDoc.Compare(DocPos(L.Para, L.EndOff), sa) = 0) and (L.EndOff > L.StartOff)) then
     begin
       lo := L.StartOff;
@@ -760,15 +778,58 @@ begin
   while (Result.Offset < Length(t)) and not IsWordCh(t[Result.Offset + 1]) do Inc(Result.Offset);
 end;
 
+{ the line above (Dir < 0) or below (Dir > 0) line li, or -1. In ordinary text it is the next line in the array; with table
+  cells, which are side by side, it is the nearest line that is in the column the caret is aiming at. }
+function TRichView.StepLine(li, Dir: Integer): Integer;
+var
+  j, k, bestPage, bestY: Integer;
+  cur: TLine;
+  ok: Boolean;
+begin
+  Result := li + Dir;
+  if (Result < 0) or (Result > High(FLayout.Lines)) then Exit(-1);
+  cur := FLayout.Lines[li];
+  if not (cur.InCell or FLayout.Lines[Result].InCell) then Exit;
+  Result := -1;
+  bestPage := -1;
+  bestY := 0;
+  for j := 0 to High(FLayout.Lines) do
+    with FLayout.Lines[j] do
+    begin
+      if Repeated or (j = li) then Continue;
+      if Dir > 0 then ok := (Page > cur.Page) or ((Page = cur.Page) and (Y >= cur.Y + cur.H))
+      else ok := (Page < cur.Page) or ((Page = cur.Page) and (Y + H <= cur.Y));
+      if not ok then Continue;
+      if not ((FGoalX >= BoxL) and (FGoalX < BoxR)) then Continue;
+      if Result < 0 then k := 1
+      else if Dir > 0 then
+      begin
+        if (Page < bestPage) or ((Page = bestPage) and (Y < bestY)) then k := 1 else k := 0;
+      end
+      else if (Page > bestPage) or ((Page = bestPage) and (Y > bestY)) then k := 1 else k := 0;
+      if k = 1 then begin Result := j; bestPage := Page; bestY := Y; end;
+    end;
+end;
+
 procedure TRichView.MoveVertical(Lines: Integer; Extend: Boolean);
 var
-  li, ni: Integer;
+  li, ni, t, nx: Integer;
   L: TLine;
 begin
   EnsureLayout;
   li := LineIndexOf(FCaret);
   if FGoalX < 0 then FGoalX := FLayout.Lines[li].X0 + XOfPos(FLayout.Lines[li], FCaret.Offset);
-  ni := li + Lines;
+  ni := li;
+  for t := 1 to Abs(Lines) do
+  begin
+    nx := StepLine(ni, Sign(Lines));
+    if nx < 0 then
+    begin
+      if Lines < 0 then ni := -1 else ni := High(FLayout.Lines) + 1;
+      Break;
+    end;
+    ni := nx;
+  end;
   if ni < 0 then begin SetCaret(DocPos(0, 0), Extend, True); Exit; end;
   if ni > High(FLayout.Lines) then begin SetCaret(FDoc.DocEnd, Extend, True); Exit; end;
   L := FLayout.Lines[ni];
@@ -1039,6 +1100,64 @@ begin
   StateChanged;
 end;
 
+function TRichView.InTable: Boolean;
+begin
+  Result := FDoc.InTable(FCaret.Para);
+end;
+
+procedure TRichView.InsertTable(Rows, Cols: Integer);
+var
+  p: Integer;
+begin
+  FTyping := False;
+  p := FDoc.InsertTable(FCaret.Para, Rows, Cols);
+  if p >= 0 then MoveToPara(p);
+  StateChanged;
+end;
+
+procedure TRichView.MoveToPara(p: Integer);
+begin
+  if p < 0 then Exit;
+  FCaret := FDoc.Clamp(DocPos(p, 0));
+  FAnchor := FCaret;
+  FPendingValid := False;
+  FGoalX := -1;
+  CaretMoved;
+end;
+
+procedure TRichView.TableCommand(Op: TTableOp);
+var
+  p: Integer;
+begin
+  if not InTable then Exit;
+  FTyping := False;
+  p := FCaret.Para;
+  case Op of
+    toRowAbove: p := FDoc.TableInsertRow(p, False);
+    toRowBelow: p := FDoc.TableInsertRow(p, True);
+    toColLeft: p := FDoc.TableInsertColumn(p, False);
+    toColRight: p := FDoc.TableInsertColumn(p, True);
+    toDelRow: p := FDoc.TableDeleteRow(p);
+    toDelCol: p := FDoc.TableDeleteColumn(p);
+    toDelTable: p := FDoc.TableDelete(p);
+  end;
+  MoveToPara(p);
+  StateChanged;
+end;
+
+function TRichView.CurrentTableProps(out Props: TTableProps): Boolean;
+begin
+  Result := InTable;
+  if Result then Props := FDoc.TableProps(FCaret.Para) else Props := Default(TTableProps);
+end;
+
+procedure TRichView.SetCurrentTableProps(const Props: TTableProps);
+begin
+  FTyping := False;
+  FDoc.SetTableProps(FCaret.Para, Props);
+  StateChanged;
+end;
+
 function TRichView.HasSelection: Boolean;
 begin
   Result := HasSel;
@@ -1173,9 +1292,16 @@ begin
       else begin L := CaretLine; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
     VK_TAB:
       begin
-        { in a list: Tab at the start of an item moves it in, Shift+Tab out }
+        { in a table: Tab goes to the next cell, and from the last cell makes a new row; Shift+Tab goes back }
         FTyping := False;
-        if ext then ListLevelBy(FCaret.Para, -1)
+        if FDoc.InTable(FCaret.Para) then
+        begin
+          li := FDoc.NextCell(FCaret.Para, not ext);
+          if (li < 0) and not ext then li := FDoc.TableInsertRow(FCaret.Para, True);
+          MoveToPara(li);
+        end
+        { in a list: Tab at the start of an item moves it in, Shift+Tab out }
+        else if ext then ListLevelBy(FCaret.Para, -1)
         else if FCaret.Offset = 0 then ListLevelBy(FCaret.Para, 1);
         StateChanged;
       end;

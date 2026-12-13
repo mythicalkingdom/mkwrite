@@ -144,6 +144,7 @@ type
     constructor Create(APdf: TPDFDocument; AFonts: TPdfFonts);
     procedure Begin_(Width, Height: Integer);
     procedure Lines(const Arr: TLineArray; ox, oy: Integer);
+    procedure Box(const B: TBox);
   end;
 
 constructor TPageWriter.Create(APdf: TPDFDocument; AFonts: TPdfFonts);
@@ -172,6 +173,21 @@ begin
   FPage.Paper := pp;
   FPage.UnitOfMeasure := uomPixels;      { fcl-pdf's "pixels" are points }
   FPdf.Sections[0].AddPage(FPage);
+end;
+
+procedure TPageWriter.Box(const B: TBox);
+var
+  x1, y1, x2, y2: Single;
+begin
+  x1 := B.X * PxToPt;
+  y1 := B.Y * PxToPt;
+  x2 := (B.X + B.W) * PxToPt;
+  y2 := (B.Y + B.H) * PxToPt;
+  if B.Border then FPage.SetColor($202020, True) else Exit;
+  FPage.DrawLine(x1, y1, x2, y1, 0.5);
+  FPage.DrawLine(x2, y1, x2, y2, 0.5);
+  FPage.DrawLine(x2, y2, x1, y2, 0.5);
+  FPage.DrawLine(x1, y2, x1, y1, 0.5);
 end;
 
 procedure TPageWriter.Lines(const Arr: TLineArray; ox, oy: Integer);
@@ -237,6 +253,8 @@ begin
           SetLength(PageLines, Length(PageLines) + 1);
           PageLines[High(PageLines)] := Lay.Lines[i];
         end;
+      for i := 0 to High(Lay.Boxes) do
+        if Lay.Boxes[i].Page = pg then W.Box(Lay.Boxes[i]);
       W.Lines(PageLines, 0, 0);
       if Doc.HasHeader then
       begin

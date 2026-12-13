@@ -138,10 +138,26 @@ type
   end;
   TRunArray = array of TRun;
 
+  { A table is a run of ordinary paragraphs that know which cell they are in: row by row, cell by cell, each cell with
+    one or more paragraphs. So positions, editing and undo work as everywhere else. The properties of the whole table
+    sit on the first paragraph of the first cell. Table 0 means not in a table. A table is never directly followed by
+    another table (a paragraph in between), and cannot be inside a table cell. }
+  TCellRef = record
+    Table, Row, Col: Integer;
+  end;
+
+  TTableProps = record
+    Cols: array of Integer;      { column widths in twips; the number of columns }
+    HeaderRows: Integer;         { rows repeated at the top of each page the table continues on }
+    Borders: Boolean;            { a thin line around every cell }
+  end;
+
   TPara = record
     StyleName: string;
     Direct: TParaProps;
     Runs: TRunArray;
+    Cell: TCellRef;
+    Tbl: TTableProps;            { only on the first paragraph of the first cell }
   end;
   TParaArray = array of TPara;
 
@@ -268,6 +284,23 @@ type
     function ResolveRun(i, j: Integer): TCharAttrs;
     function ResolveFormat(i: Integer; const f: TRunFormat): TCharAttrs;
     function Clamp(p: TDocPos): TDocPos;
+    { ---- tables (see TCellRef) }
+    function InTable(Para: Integer): Boolean;
+    function TableExtent(Para: Integer; out First, Last: Integer): Boolean;   { the paragraphs of the table Para is in }
+    function TableProps(Para: Integer): TTableProps;
+    function TableRows(Para: Integer): Integer;
+    { a new table of Rows x Cols cells after paragraph After (not in a table); the paragraph that starts it, or -1 }
+    function InsertTable(After, Rows, Cols: Integer): Integer;
+    { the Rows * Cols paragraphs from First on, taken row by row, become the cells of a table, one paragraph each }
+    function ConvertToTable(First, Rows, Cols, HeaderRows: Integer): Integer;
+    function TableInsertRow(Para: Integer; Below: Boolean): Integer;          { the first paragraph of the new row; -1 if not in a table }
+    function TableInsertColumn(Para: Integer; Right: Boolean): Integer;
+    function TableDeleteRow(Para: Integer): Integer;                         { a paragraph to put the caret in afterwards }
+    function TableDeleteColumn(Para: Integer): Integer;
+    function TableDelete(Para: Integer): Integer;
+    procedure SetTableProps(Para: Integer; const Props: TTableProps);
+    function NextCell(Para: Integer; Forward: Boolean): Integer;             { first paragraph of the neighbouring cell, or -1 }
+    function CellStart(Para: Integer): Integer;                              { first paragraph of the cell Para is in }
     function Compare(a, b: TDocPos): Integer;
     function DocEnd: TDocPos;
     function FormatAt(p: TDocPos): TRunFormat;     { what typing at p would get: the character before p }
@@ -299,6 +332,7 @@ type
   end;
 
 function DocPos(Para, Offset: Integer): TDocPos;
+function SameCell(const a, b: TCellRef): Boolean;
 function AttrsEqual(const a, b: TCharAttrs): Boolean;
 function PropsEqual(const a, b: TCharProps): Boolean;
 function ParaPropsEqual(const a, b: TParaProps): Boolean;
@@ -330,6 +364,11 @@ const
   MaxChain = 16;
 
 { ===================================================================== small helpers }
+
+function SameCell(const a, b: TCellRef): Boolean;
+begin
+  Result := (a.Table = b.Table) and (a.Row = b.Row) and (a.Col = b.Col);
+end;
 
 function DocPos(Para, Offset: Integer): TDocPos;
 begin
@@ -1672,6 +1711,8 @@ begin
     Res[i] := Default(TPara);
     Res[i].StyleName := Src.StyleName;
     Res[i].Direct := Src.Direct;
+    Res[i].Cell := Src.Cell;
+    if i = 0 then Res[i].Tbl := Src.Tbl;
     if i = 0 then AppendRuns(Res[i].Runs, L);
     AddRun(Res[i].Runs, Segs[i], Fmt);
     if i = n - 1 then AppendRuns(Res[i].Runs, R);
@@ -1689,22 +1730,399 @@ begin
   if n = 1 then Result.Offset := p.Offset + Length(Segs[0]);
 end;
 
+{ ===================================================================== tables }
+
+type
+  TCellParas = TParaArray;
+  TGridRow = array of TCellParas;
+  TGrid = array of TGridRow;
+
+function TRichDoc.InTable(Para: Integer): Boolean;
+begin
+  Result := (Para >= 0) and (Para < Length(FParas)) and (FParas[Para].Cell.Table <> 0);
+end;
+
+function TRichDoc.TableExtent(Para: Integer; out First, Last: Integer): Boolean;
+var
+  t: Integer;
+begin
+  First := Para;
+  Last := Para;
+  Result := InTable(Para);
+  if not Result then Exit;
+  t := FParas[Para].Cell.Table;
+  while (First > 0) and (FParas[First - 1].Cell.Table = t) do Dec(First);
+  while (Last < High(FParas)) and (FParas[Last + 1].Cell.Table = t) do Inc(Last);
+end;
+
+function TRichDoc.TableProps(Para: Integer): TTableProps;
+var
+  f, l: Integer;
+begin
+  Result := Default(TTableProps);
+  if TableExtent(Para, f, l) then Result := FParas[f].Tbl;
+end;
+
+function TRichDoc.TableRows(Para: Integer): Integer;
+var
+  f, l: Integer;
+begin
+  Result := 0;
+  if TableExtent(Para, f, l) then Result := FParas[l].Cell.Row + 1;
+end;
+
+function TRichDoc.CellStart(Para: Integer): Integer;
+begin
+  Result := Para;
+  while (Result > 0) and SameCell(FParas[Result - 1].Cell, FParas[Para].Cell) and (FParas[Para].Cell.Table <> 0) do Dec(Result);
+end;
+
+function TRichDoc.NextCell(Para: Integer; Forward: Boolean): Integer;
+var
+  f, l, k: Integer;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  if Forward then
+  begin
+    k := Para;
+    while (k <= l) and SameCell(FParas[k].Cell, FParas[Para].Cell) do Inc(k);
+    if k <= l then Result := k;
+  end
+  else
+  begin
+    k := CellStart(Para) - 1;
+    if k >= f then Result := CellStart(k);
+  end;
+end;
+
+{ the paragraphs of a table sorted into a grid of cells }
+procedure ReadGrid(const Paras: TParaArray; First, Last: Integer; out Grid: TGrid; out Props: TTableProps);
+var
+  k, r, c, rows, cols: Integer;
+begin
+  Props := Paras[First].Tbl;
+  cols := Length(Props.Cols);
+  rows := Paras[Last].Cell.Row + 1;
+  Grid := nil;
+  SetLength(Grid, rows);
+  for r := 0 to rows - 1 do SetLength(Grid[r], cols);
+  for k := First to Last do
+  begin
+    r := Paras[k].Cell.Row;
+    c := Paras[k].Cell.Col;
+    if (r < rows) and (c < cols) then
+    begin
+      SetLength(Grid[r][c], Length(Grid[r][c]) + 1);
+      Grid[r][c][High(Grid[r][c])] := Paras[k];
+    end;
+  end;
+end;
+
+{ the paragraphs of a grid, numbered, with the properties on the first }
+function WriteGrid(const Grid: TGrid; TableId: Integer; Props: TTableProps; const Blank: TPara): TParaArray;
+var
+  r, c, k, n: Integer;
+  P: TPara;
+begin
+  Result := nil;
+  Props.Cols := Copy(Props.Cols, 0, Length(Props.Cols));
+  for r := 0 to High(Grid) do
+    for c := 0 to High(Grid[r]) do
+    begin
+      n := Length(Grid[r][c]);
+      if n = 0 then
+      begin
+        SetLength(Grid[r][c], 1);
+        Grid[r][c][0] := Blank;
+        n := 1;
+      end;
+      for k := 0 to n - 1 do
+      begin
+        P := Grid[r][c][k];
+        P.Cell.Table := TableId;
+        P.Cell.Row := r;
+        P.Cell.Col := c;
+        P.Tbl := Default(TTableProps);
+        if (r = 0) and (c = 0) and (k = 0) then P.Tbl := Props;
+        SetLength(Result, Length(Result) + 1);
+        Result[High(Result)] := P;
+      end;
+    end;
+end;
+
+function TRichDoc.InsertTable(After, Rows, Cols: Integer): Integer;
+var
+  Grid: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+  Blank: TPara;
+  r, c, id, k, w: Integer;
+  ps: TPageSetup;
+begin
+  Result := -1;
+  if (Root <> Self) or (After < 0) or (After >= Length(FParas)) or InTable(After) or (Rows < 1) or (Cols < 1) then Exit;
+  id := 0;
+  for k := 0 to High(FParas) do
+    if FParas[k].Cell.Table > id then id := FParas[k].Cell.Table;
+  Inc(id);
+  ps := PageSetup;
+  w := (ps.Width - ps.MarginLeft - ps.MarginRight) div Cols;
+  Props := Default(TTableProps);
+  SetLength(Props.Cols, Cols);
+  for c := 0 to Cols - 1 do Props.Cols[c] := w;
+  Props.HeaderRows := 0;
+  Props.Borders := True;
+  Blank := NewEmptyPara('Normal', EmptyFormat);
+  SetLength(Grid, Rows);
+  for r := 0 to Rows - 1 do SetLength(Grid[r], Cols);
+  Res := WriteGrid(Grid, id, Props, Blank);
+  { a paragraph always follows a table, so there is a place to type after it }
+  if (After = High(FParas)) or InTable(After + 1) then
+  begin
+    SetLength(Res, Length(Res) + 1);
+    Res[High(Res)] := NewEmptyPara(FParas[After].StyleName, EmptyFormat);
+    Res[High(Res)].Direct := Default(TParaProps);
+  end;
+  ReplaceParas(After + 1, 0, Res);
+  Result := After + 1;
+end;
+
+function TRichDoc.ConvertToTable(First, Rows, Cols, HeaderRows: Integer): Integer;
+var
+  Grid: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+  r, c, k, id, w: Integer;
+  ps: TPageSetup;
+begin
+  Result := -1;
+  if (Root <> Self) or (Rows < 1) or (Cols < 1) or (First < 0) or (First + Rows * Cols > Length(FParas)) then Exit;
+  for k := First to First + Rows * Cols - 1 do
+    if InTable(k) then Exit;
+  id := 0;
+  for k := 0 to High(FParas) do
+    if FParas[k].Cell.Table > id then id := FParas[k].Cell.Table;
+  Inc(id);
+  ps := PageSetup;
+  w := (ps.Width - ps.MarginLeft - ps.MarginRight) div Cols;
+  Props := Default(TTableProps);
+  SetLength(Props.Cols, Cols);
+  for c := 0 to Cols - 1 do Props.Cols[c] := w;
+  Props.HeaderRows := HeaderRows;
+  Props.Borders := True;
+  SetLength(Grid, Rows);
+  for r := 0 to Rows - 1 do
+  begin
+    SetLength(Grid[r], Cols);
+    for c := 0 to Cols - 1 do
+    begin
+      SetLength(Grid[r][c], 1);
+      Grid[r][c][0] := FParas[First + r * Cols + c];
+    end;
+  end;
+  Res := WriteGrid(Grid, id, Props, NewEmptyPara('Normal', EmptyFormat));
+  k := First + Rows * Cols;
+  if (k > High(FParas)) or InTable(k) then
+  begin
+    SetLength(Res, Length(Res) + 1);
+    Res[High(Res)] := NewEmptyPara('Normal', EmptyFormat);
+    ReplaceParas(First, Rows * Cols, Res);
+  end
+  else ReplaceParas(First, Rows * Cols, Res);
+  Result := First;
+end;
+
+function TRichDoc.TableInsertRow(Para: Integer; Below: Boolean): Integer;
+var
+  f, l, r, c, k: Integer;
+  Grid, G2: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+  Blank: TPara;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  ReadGrid(FParas, f, l, Grid, Props);
+  r := FParas[Para].Cell.Row;
+  if Below then Inc(r);
+  SetLength(G2, Length(Grid) + 1);
+  for k := 0 to High(G2) do
+    if k < r then G2[k] := Grid[k]
+    else if k > r then G2[k] := Grid[k - 1]
+    else SetLength(G2[k], Length(Props.Cols));
+  if r < Props.HeaderRows then Inc(Props.HeaderRows);
+  Blank := NewEmptyPara('Normal', EmptyFormat);
+  Res := WriteGrid(G2, FParas[Para].Cell.Table, Props, Blank);
+  ReplaceParas(f, l - f + 1, Res);
+  { the new row's first paragraph }
+  for k := 0 to High(Res) do
+    if (Res[k].Cell.Row = r) and (Res[k].Cell.Col = 0) then Exit(f + k);
+  c := 0;
+  Result := f + c;
+end;
+
+function TRichDoc.TableInsertColumn(Para: Integer; Right: Boolean): Integer;
+var
+  f, l, r, c, k, w: Integer;
+  Grid, G2: TGrid;
+  Props, P2: TTableProps;
+  Res: TParaArray;
+  Blank: TPara;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  ReadGrid(FParas, f, l, Grid, Props);
+  c := FParas[Para].Cell.Col;
+  if Right then Inc(c);
+  { the new column takes half of the width of the one it is made next to }
+  P2 := Props;
+  SetLength(P2.Cols, Length(Props.Cols) + 1);
+  k := FParas[Para].Cell.Col;
+  w := Props.Cols[k] div 2;
+  for r := 0 to High(P2.Cols) do
+    if r < c then P2.Cols[r] := Props.Cols[r]
+    else if r > c then P2.Cols[r] := Props.Cols[r - 1]
+    else P2.Cols[r] := w;
+  if Right then P2.Cols[k] := Props.Cols[k] - w else P2.Cols[k + 1] := Props.Cols[k] - w;
+  SetLength(G2, Length(Grid));
+  for r := 0 to High(Grid) do
+  begin
+    SetLength(G2[r], Length(P2.Cols));
+    for k := 0 to High(G2[r]) do
+      if k < c then G2[r][k] := Grid[r][k]
+      else if k > c then G2[r][k] := Grid[r][k - 1];
+  end;
+  Blank := NewEmptyPara('Normal', EmptyFormat);
+  Res := WriteGrid(G2, FParas[Para].Cell.Table, P2, Blank);
+  k := FParas[Para].Cell.Row;
+  ReplaceParas(f, l - f + 1, Res);
+  for r := 0 to High(Res) do
+    if (Res[r].Cell.Row = k) and (Res[r].Cell.Col = c) then Exit(f + r);
+  Result := f;
+end;
+
+function TRichDoc.TableDelete(Para: Integer): Integer;
+var
+  f, l: Integer;
+  Res: TParaArray;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  Res := nil;
+  ReplaceParas(f, l - f + 1, Res);
+  { a table is always followed by a paragraph, which is the one that is left at its place }
+  Result := f;
+  if Result > High(FParas) then Result := High(FParas);
+end;
+
+function TRichDoc.TableDeleteRow(Para: Integer): Integer;
+var
+  f, l, r, k: Integer;
+  Grid, G2: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  ReadGrid(FParas, f, l, Grid, Props);
+  if Length(Grid) = 1 then Exit(TableDelete(Para));
+  r := FParas[Para].Cell.Row;
+  SetLength(G2, Length(Grid) - 1);
+  for k := 0 to High(G2) do
+    if k < r then G2[k] := Grid[k] else G2[k] := Grid[k + 1];
+  if (r < Props.HeaderRows) then Dec(Props.HeaderRows);
+  Res := WriteGrid(G2, FParas[Para].Cell.Table, Props, NewEmptyPara('Normal', EmptyFormat));
+  ReplaceParas(f, l - f + 1, Res);
+  if r > High(G2) then r := High(G2);
+  for k := 0 to High(Res) do
+    if (Res[k].Cell.Row = r) and (Res[k].Cell.Col = 0) then Exit(f + k);
+  Result := f;
+end;
+
+function TRichDoc.TableDeleteColumn(Para: Integer): Integer;
+var
+  f, l, r, c, k, row: Integer;
+  Grid, G2: TGrid;
+  Props, P2: TTableProps;
+  Res: TParaArray;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  ReadGrid(FParas, f, l, Grid, Props);
+  if Length(Props.Cols) = 1 then Exit(TableDelete(Para));
+  c := FParas[Para].Cell.Col;
+  row := FParas[Para].Cell.Row;
+  P2 := Props;
+  SetLength(P2.Cols, Length(Props.Cols) - 1);
+  for k := 0 to High(P2.Cols) do
+    if k < c then P2.Cols[k] := Props.Cols[k] else P2.Cols[k] := Props.Cols[k + 1];
+  { the width of the removed column goes to its neighbour }
+  if c > High(P2.Cols) then Inc(P2.Cols[High(P2.Cols)], Props.Cols[c]) else Inc(P2.Cols[c], Props.Cols[c]);
+  SetLength(G2, Length(Grid));
+  for r := 0 to High(Grid) do
+  begin
+    SetLength(G2[r], Length(P2.Cols));
+    for k := 0 to High(G2[r]) do
+      if k < c then G2[r][k] := Grid[r][k] else G2[r][k] := Grid[r][k + 1];
+  end;
+  Res := WriteGrid(G2, FParas[Para].Cell.Table, P2, NewEmptyPara('Normal', EmptyFormat));
+  ReplaceParas(f, l - f + 1, Res);
+  if c > High(P2.Cols) then c := High(P2.Cols);
+  for k := 0 to High(Res) do
+    if (Res[k].Cell.Row = row) and (Res[k].Cell.Col = c) then Exit(f + k);
+  Result := f;
+end;
+
+procedure TRichDoc.SetTableProps(Para: Integer; const Props: TTableProps);
+var
+  f, l: Integer;
+  Res: TParaArray;
+begin
+  if not TableExtent(Para, f, l) then Exit;
+  if Length(Props.Cols) <> Length(FParas[f].Tbl.Cols) then Exit;
+  Res := Copy(FParas, f, 1);
+  Res[0].Tbl := Props;
+  Res[0].Tbl.Cols := Copy(Props.Cols, 0, Length(Props.Cols));
+  ReplaceParas(f, 1, Res);
+end;
+
 procedure TRichDoc.DeleteRange(a, b: TDocPos);
 var
   L, R, Tmp: TRunArray;
   Res: TParaArray;
   First: TPara;
+  k, tf, tl: Integer;
 begin
   a := Clamp(a);
   b := Clamp(b);
   if Compare(a, b) > 0 then DeleteRange(b, a)
   else if Compare(a, b) < 0 then
   begin
+    { a deletion does not reach out of the cell it starts in, or into a table from outside; whole tables go with a
+      range that passes them }
+    if FParas[a.Para].Cell.Table <> 0 then
+    begin
+      k := a.Para;
+      while (k < High(FParas)) and SameCell(FParas[k + 1].Cell, FParas[a.Para].Cell) do Inc(k);
+      if b.Para > k then b := DocPos(k, ParaLength(k));
+    end
+    else
+      for k := a.Para + 1 to b.Para do
+        if FParas[k].Cell.Table <> 0 then
+        begin
+          TableExtent(k, tf, tl);
+          if b.Para <= tl then b := DocPos(tf - 1, ParaLength(tf - 1));
+          Break;
+        end;
+    if Compare(a, b) >= 0 then Exit;
     SplitRuns(FParas[a.Para], a.Offset, L, Tmp);
     SplitRuns(FParas[b.Para], b.Offset, Tmp, R);
     First := Default(TPara);
     First.StyleName := FParas[a.Para].StyleName;
     First.Direct := FParas[a.Para].Direct;
+    First.Cell := FParas[a.Para].Cell;
+    First.Tbl := FParas[a.Para].Tbl;
     AppendRuns(First.Runs, L);
     AppendRuns(First.Runs, R);
     Normalize(First, EmptyFormat);

@@ -24,6 +24,8 @@ begin
 end;
 
 var
+  tp, wsum: Integer;
+  pr_: TTableProps;
   pa, pb: TDocPos;
   before: array[0..9] of TCharAttrs;
   bstyle: TParaStyle;
@@ -430,6 +432,67 @@ begin
   d.InsertText(DocPos(0, 4), #10'next', EmptyFormat);
   Check((d.ParaCount = 2) and (d.ParaStyle(1).ListKind = lkBullet) and (d.ParaStyle(1).ListLevel = 2), 'Enter in an item makes another item');
   Check(not ParaPropsEqual(pm, Default(TParaProps)), 'list fields take part in comparisons');
+
+  { ---- tables ---- }
+  d.Clear;
+  d.SetPlainText('before'#10'after');
+  d.ClearUndo;
+  tp := d.InsertTable(0, 2, 3);
+  Check(tp = 1, 'the table starts after the paragraph');
+  Check(d.ParaCount = 8, 'six cells between the two paragraphs: ' + IntToStr(d.ParaCount));
+  Check((d.ParaText(0) = 'before') and (d.ParaText(7) = 'after') and not d.InTable(0) and not d.InTable(7), 'the text around it is untouched');
+  Check((d.ParaAt(1).Cell.Row = 0) and (d.ParaAt(1).Cell.Col = 0) and (d.ParaAt(6).Cell.Row = 1) and (d.ParaAt(6).Cell.Col = 2), 'cells are numbered row by row');
+  Check((Length(d.TableProps(3).Cols) = 3) and d.TableProps(3).Borders and (d.TableRows(5) = 2), 'properties');
+  Check(d.TableExtent(4, i, j) and (i = 1) and (j = 6), 'extent');
+  Check((d.NextCell(1, True) = 2) and (d.NextCell(6, True) = -1) and (d.NextCell(2, False) = 1) and (d.NextCell(1, False) = -1), 'cell neighbours');
+  d.InsertTable(7, 1, 1);
+  Check(d.ParaCount = 10, 'a table at the end gets a paragraph after it');
+  d.Undo; d.Undo;
+  Check(d.ParaCount = 2, 'undo takes the tables away');
+  d.Redo;
+  Check(d.ParaCount = 8, 'redo');
+  Check(d.InsertTable(2, 1, 1) = -1, 'no table inside a table');
+  { editing inside a cell }
+  d.InsertText(DocPos(2, 0), 'cell text', EmptyFormat);
+  d.InsertText(DocPos(2, 4), #10'second', EmptyFormat);
+  Check(d.ParaCount = 9, 'Enter in a cell adds a paragraph');
+  Check((d.ParaText(2) = 'cell') and (d.ParaText(3) = 'second text') and SameCell(d.ParaAt(2).Cell, d.ParaAt(3).Cell), 'the same cell');
+  Check(d.CellStart(3) = 2, 'start of a cell');
+  { deleting does not cross cells }
+  d.DeleteRange(DocPos(3, 3), DocPos(4, 0));
+  Check((d.ParaText(3) = 'sec') and (d.ParaCount = 9) and (d.ParaAt(4).Cell.Col = 2), 'delete stops at the end of the cell');
+  d.DeleteRange(DocPos(0, 3), DocPos(2, 2));
+  Check((d.ParaCount = 9) and (d.ParaText(0) = 'bef'), 'delete from outside stops at the table: ' + d.ParaText(0));
+  d.DeleteRange(DocPos(2, 1), DocPos(3, 3));
+  Check((d.ParaCount = 8) and (d.ParaText(2) = 'c'), 'paragraphs of one cell can be joined: ' + d.ParaText(2));
+  d.DeleteRange(DocPos(0, 1), DocPos(7, 2));
+  Check(not d.InTable(0) and (d.ParaCount = 1), 'a range that passes the whole table deletes it');
+  d.Undo;
+  Check(d.ParaCount = 8, 'and undo brings it back');
+  { rows and columns }
+  d.InsertText(DocPos(1, 0), 'a1', EmptyFormat);
+  d.InsertText(DocPos(2, 0), 'b1', EmptyFormat);
+  d.InsertText(DocPos(4, 0), 'a2', EmptyFormat);
+  tp := d.TableInsertRow(1, True);
+  Check((d.TableRows(1) = 3) and (d.ParaText(tp) = '') and (d.ParaAt(tp).Cell.Row = 1) and (d.ParaText(tp + 3) = 'a2'), 'a row below: ' + IntToStr(tp));
+  d.TableInsertRow(1, False);
+  Check((d.TableRows(1) = 4) and (d.ParaText(1) = '') and (d.ParaText(4) = 'a1') , 'a row above');
+  d.TableDeleteRow(1);
+  Check((d.TableRows(1) = 3) and (d.ParaText(1) = 'a1'), 'delete a row');
+  wsum := d.TableProps(1).Cols[0];
+  tp := d.TableInsertColumn(1, True);
+  Check((Length(d.TableProps(1).Cols) = 4) and (d.ParaText(1) = 'a1') and (d.ParaText(2) = '') and (d.ParaText(3) = 'b1c'), 'a column right of the first');
+  Check(d.TableProps(1).Cols[0] + d.TableProps(1).Cols[1] = wsum, 'the new column shares the width of its neighbour');
+  d.TableDeleteColumn(2);
+  Check((Length(d.TableProps(1).Cols) = 3) and (d.ParaText(2) = 'b1c'), 'delete a column');
+  pr_ := d.TableProps(1);
+  pr_.HeaderRows := 1; pr_.Borders := False;
+  d.SetTableProps(1, pr_);
+  Check((d.TableProps(1).HeaderRows = 1) and not d.TableProps(1).Borders, 'table properties');
+  d.TableDelete(2);
+  Check((d.ParaCount = 2) and (d.ParaText(0) = 'bef'), 'delete the table');
+  d.Undo;
+  Check(d.InTable(2), 'undo');
 
   { ---- links ---- }
   d.Clear;

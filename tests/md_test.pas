@@ -83,9 +83,20 @@ begin
 
   Imp('a \*literal\* star'#10#10'| a | b |'#10'|---|---|'#10'| 1 | 2 |'#10#10'---'#10'end');
   Check(d.ParaText(0) = 'a *literal* star', 'escapes');
-  Check((d.ParaText(1) = 'a | b') and (d.ParaText(2) = '1 | 2'), 'table rows: ' + d.ParaText(1));
-  Check(d.ParaText(3) = 'end', 'rule dropped');
-  Check(w.Count = 2, 'warns about the table and the rule');
+  Check(d.InTable(1) and (d.TableRows(1) = 2) and (Length(d.TableProps(1).Cols) = 2) and (d.TableProps(1).HeaderRows = 1), 'a real table with a header row');
+  Check((d.ParaText(1) = 'a') and (d.ParaText(2) = 'b') and (d.ParaText(3) = '1') and (d.ParaText(4) = '2'), 'its cells');
+  Check((d.ParaAt(3).Cell.Row = 1) and (d.ParaAt(3).Cell.Col = 0), 'row by row');
+  Check(not d.InTable(5) and (d.ParaText(5) = 'end'), 'the rule is dropped and a paragraph follows the table: ' + d.ParaText(5));
+  Check(w.Count = 1, 'warns only about the rule: ' + w.Text);
+  Imp('| x | y | z |'#10'|---|---|---|'#10'| only one |'#10'| **b** | [l](http://a.org) | q | extra |');
+  Check((d.TableRows(0) = 3) and (Length(d.TableProps(0).Cols) = 3), 'ragged rows are made even');
+  Check((d.ParaText(3) = 'only one') and (d.ParaText(4) = '') and (d.ParaText(6) = 'b') and (d.ParaText(8) = 'q'), 'short rows are filled, long ones cut');
+  Check(d.LinkAt(DocPos(7, 0)) = 'http://a.org', 'inline formatting in cells');
+  Check(d.ParaCount = 10, 'with a paragraph at the end: ' + IntToStr(d.ParaCount));
+  Imp('| a |'#10'|---|'#10'| 1 |'#10#10'| b |'#10'|---|'#10'| 2 |');
+  Check(d.ParaCount = 6, 'two tables are told apart by a paragraph: ' + IntToStr(d.ParaCount));
+  Imp('> | a | b |'#10'> |---|---|'#10'> | 1 | 2 |');
+  Check(not d.InTable(0) and (d.ParaText(0) = 'a | b'), 'in a quote a table stays rows');
 
   Imp('Empty'#13#10#13#10'CRLF text');
   Check(d.ParaCount = 2, 'CRLF');

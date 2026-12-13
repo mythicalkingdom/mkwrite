@@ -412,6 +412,7 @@ begin
   Result.SetAttribute('xmlns:text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
   Result.SetAttribute('xmlns:fo', 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0');
   Result.SetAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  Result.SetAttribute('xmlns:table', 'urn:oasis:names:tc:opendocument:xmlns:table:1.0');
   Result.SetAttribute('xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0');
   Result.SetAttribute('xmlns:mkw', NS_MKW);
   Result.SetAttribute('office:version', '1.2');
@@ -497,6 +498,7 @@ var
   i, j, k: Integer;
   autoP: array of TAutoPara;
   autoT: array of TAutoText;
+  colWidths: array of Integer;     { the table columns widths in use: each gets a style }
   ms, mc, mm, mmime: TMemoryStream;
   z: TZipper;
   P: TPara;
@@ -549,6 +551,7 @@ var
     lists, items: array of TDOMElement;     { the open lists, and the current item of each }
     kinds: array of TListKind;
     depth, lvl: Integer;
+    cur: TDOMElement;                        { where paragraphs go: the body, or the table cell being written }
 
     procedure CloseTo(n: Integer);       { keep n open lists }
     begin
@@ -567,7 +570,7 @@ var
       n: Integer;
     begin
       n := Length(lists);
-      if n = 0 then host := parent else host := items[n - 1];
+      if n = 0 then host := cur else host := items[n - 1];
       SetLength(lists, n + 1);
       SetLength(items, n + 1);
       SetLength(kinds, n + 1);
@@ -577,11 +580,9 @@ var
       items[n] := NewEl(cd, lists[n], 'text:list-item');
     end;
 
-  begin
-    lists := nil;
-    items := nil;
-    kinds := nil;
-    for i := 0 to d.ParaCount - 1 do
+    procedure WriteOne(i: Integer);
+    var
+      j: Integer;
     begin
       P := d.ParaAt(i);
       st := d.ParaStyle(i);
@@ -590,7 +591,7 @@ var
       if (pfList in dp.Has) and (dp.V.ListKind <> lkNone) then Exclude(dp.Has, pfList);
       if dp.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), dp)
       else pname := EncName(P.StyleName);
-      container := parent;
+      container := cur;
       if st.ListKind = lkNone then CloseTo(0)
       else
       begin
@@ -649,6 +650,86 @@ var
         else AddText(cd, target, R.Text, prevSpace);
       end;
     end;
+
+    function ColStyle(tw: Integer): string;
+    var
+      n: Integer;
+    begin
+      for n := 0 to High(colWidths) do
+        if colWidths[n] = tw then Exit('MkwCol' + IntToStr(tw));
+      SetLength(colWidths, Length(colWidths) + 1);
+      colWidths[High(colWidths)] := tw;
+      Result := 'MkwCol' + IntToStr(tw);
+    end;
+
+    { a table: its first and last paragraph; the rows are written as the cells go by }
+    procedure WriteTable(f, l: Integer);
+    var
+      tp: TTableProps;
+      tel, rows, row, cell, hdrEl: TDOMElement;
+      n, r, c, k, nrows: Integer;
+      cellStyle: string;
+    begin
+      tp := d.ParaAt(f).Tbl;
+      nrows := d.ParaAt(l).Cell.Row + 1;
+      tel := NewEl(cd, cur, 'table:table');
+      tel.SetAttribute('table:name', W('Table' + IntToStr(d.ParaAt(f).Cell.Table)));
+      tel.SetAttribute('table:style-name', 'MkwTable');
+      for n := 0 to High(tp.Cols) do
+      begin
+        e := NewEl(cd, tel, 'table:table-column');
+        e.SetAttribute('table:style-name', W(ColStyle(tp.Cols[n])));
+      end;
+      if tp.Borders then cellStyle := 'MkwCellB' else cellStyle := 'MkwCell';
+      hdrEl := nil;
+      if (tp.HeaderRows > 0) and (tp.HeaderRows < nrows) then hdrEl := NewEl(cd, tel, 'table:table-header-rows');
+      k := f;
+      for r := 0 to nrows - 1 do
+      begin
+        if r < tp.HeaderRows then rows := hdrEl else rows := tel;
+        if (hdrEl <> nil) and (r = tp.HeaderRows) then rows := tel;
+        row := NewEl(cd, rows, 'table:table-row');
+        for c := 0 to High(tp.Cols) do
+        begin
+          cell := NewEl(cd, row, 'table:table-cell');
+          cell.SetAttribute('table:style-name', cellStyle);
+          cell.SetAttribute('office:value-type', 'string');
+          cur := cell;
+          lists := nil; items := nil; kinds := nil;
+          while (k <= l) and (d.ParaAt(k).Cell.Row = r) and (d.ParaAt(k).Cell.Col = c) do
+          begin
+            WriteOne(k);
+            Inc(k);
+          end;
+          lists := nil; items := nil; kinds := nil;
+        end;
+      end;
+    end;
+
+  var
+    f, l: Integer;
+  begin
+    lists := nil;
+    items := nil;
+    kinds := nil;
+    cur := parent;
+    i := 0;
+    while i < d.ParaCount do
+    begin
+      if d.TableExtent(i, f, l) then
+      begin
+        CloseTo(0);
+        cur := parent;
+        WriteTable(f, l);
+        cur := parent;
+        i := l + 1;
+      end
+      else
+      begin
+        WriteOne(i);
+        Inc(i);
+      end;
+    end;
   end;
 
 begin
@@ -702,6 +783,31 @@ begin
       e.SetAttribute('style:family', 'text');
       if autoT[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoT[k].Parent));
       WriteCharProps(cdoc, e, autoT[k].Props);
+    end;
+    { table styles: the table itself, the cells with and without borders, a style for the width of each column }
+    if Length(colWidths) > 0 then
+    begin
+      e := NewEl(cdoc, auto, 'style:style');
+      e.SetAttribute('style:name', 'MkwTable');
+      e.SetAttribute('style:family', 'table');
+      NewEl(cdoc, e, 'style:table-properties').SetAttribute('table:align', 'margins');
+      for k := 0 to 1 do
+      begin
+        e := NewEl(cdoc, auto, 'style:style');
+        if k = 0 then e.SetAttribute('style:name', 'MkwCell') else e.SetAttribute('style:name', 'MkwCellB');
+        e.SetAttribute('style:family', 'table-cell');
+        ds := NewEl(cdoc, e, 'style:table-cell-properties');
+        ds.SetAttribute('fo:padding', '0.0556in');
+        if k = 1 then ds.SetAttribute('fo:border', '0.5pt solid #000000') else ds.SetAttribute('fo:border', 'none');
+      end;
+      for k := 0 to High(colWidths) do
+      begin
+        e := NewEl(cdoc, auto, 'style:style');
+        e.SetAttribute('style:name', W('MkwCol' + IntToStr(colWidths[k])));
+        e.SetAttribute('style:family', 'table-column');
+        NewEl(cdoc, e, 'style:table-column-properties').SetAttribute('style:column-width',
+          W(FormatFloat('0.####', colWidths[k] / 1440, FS) + 'in'));
+      end;
     end;
     { styles.xml gets a copy, for the header and footer paragraphs }
     for k := 0 to High(autoP) do
@@ -763,6 +869,9 @@ begin
 end;
 
 { ===================================================================== reading }
+
+const
+  CellBorderAttrs: array[0..4] of string = ('fo:border', 'fo:border-top', 'fo:border-bottom', 'fo:border-left', 'fo:border-right');
 
 type
   TStyleInfo = class
@@ -863,6 +972,12 @@ var
   sink: TZipSink;
   uz: TUnZipper;
   sdoc, cdoc: TXMLDocument;
+  colStyles: TStringList;                    { table-column style name = width in twips }
+  borderedCells: TStringList;                { names of cell styles that have a border }
+  tableSeq: Integer;                         { tables so far in the body }
+  needPara: Boolean;                         { a table was just read: a paragraph has to follow it }
+  inStory: Boolean;                          { reading a header or footer, which cannot hold tables }
+  cell: TCellRef;                            { the table cell being read; Table = 0 outside }
   infos, fonts, listStyles: TStringList;     { list style name -> kinds of its levels: b(ullet) or n(umber), level 1 first }
   curLevel: Integer;                         { while reading a list item: its level (0-based) and kind, else -1 }
   curKind: TListKind;
@@ -1031,6 +1146,23 @@ var
     k: Integer;
   begin
     fam := Attr(el, 'style:family');
+    if fam = 'table-column' then
+    begin
+      x := ChildEl(el, 'style:table-column-properties');
+      if (x <> nil) and ParseLen(Attr(TDOMElement(x), 'style:column-width'), k) then
+        colStyles.Values[Attr(el, 'style:name')] := IntToStr(k);
+      Exit;
+    end;
+    if fam = 'table-cell' then
+    begin
+      x := ChildEl(el, 'style:table-cell-properties');
+      if x <> nil then
+        for k := 0 to 4 do
+          if (Attr(TDOMElement(x), CellBorderAttrs[k]) <> '') and (Attr(TDOMElement(x), CellBorderAttrs[k]) <> 'none') and
+             (Attr(TDOMElement(x), CellBorderAttrs[k]) <> '0pt') then
+            borderedCells.Add(Attr(el, 'style:name'));
+      Exit;
+    end;
     if (fam <> 'paragraph') and (fam <> 'text') then Exit;
     info := TStyleInfo.Create;
     info.Auto := IsAuto;
@@ -1384,8 +1516,182 @@ var
       SetLength(P.Runs, 1);
       if haveEmpty then P.Runs[0].Fmt := emptyFmt else P.Runs[0].Fmt := f0;
     end;
+    P.Cell := cell;
+    needPara := False;
     SetLength(paras, Length(paras) + 1);
     paras[High(paras)] := P;
+  end;
+
+  procedure WalkBlocks(node: TDOMNode); forward;
+
+  { ---- a table: read into a grid of cells, each with its paragraphs }
+  procedure ReadTable(el: TDOMElement);
+  var
+    tp: TTableProps;
+    c, rc, cc, hc: TDOMNode;
+    nameStr: string;
+    rep, w, nrows, ncol, k, r, firstP, lastP, rr, n, spans: Integer;
+    bordered, hadParas: Boolean;
+    savedLevel: Integer;
+    savedKind: TListKind;
+    first: TPara;
+    rowIdx: Integer;
+    headerCount: Integer;
+
+    procedure DoRow(rowEl: TDOMElement; IsHeader: Boolean);
+    var
+      cEl: TDOMNode;
+      col, i2, times, t, before: Integer;
+      cs: string;
+      isCell: Boolean;
+    begin
+      times := StrToIntDef(Attr(rowEl, 'table:number-rows-repeated'), 1);
+      if times > 50 then times := 1;
+      for t := 1 to times do
+      begin
+        col := 0;
+        cEl := rowEl.FirstChild;
+        while cEl <> nil do
+        begin
+          if cEl.NodeType = ELEMENT_NODE then
+          begin
+            isCell := TagOf(cEl) = 'table:table-cell';
+            if isCell or (TagOf(cEl) = 'table:covered-table-cell') then
+            begin
+              rep := StrToIntDef(Attr(TDOMElement(cEl), 'table:number-columns-repeated'), 1);
+              if rep > 50 then rep := 1;
+              if StrToIntDef(Attr(TDOMElement(cEl), 'table:number-columns-spanned'), 1) > 1 then spans := 1;
+              if StrToIntDef(Attr(TDOMElement(cEl), 'table:number-rows-spanned'), 1) > 1 then spans := 1;
+              for i2 := 1 to rep do
+              begin
+                if col < ncol then
+                begin
+                  cell.Row := rowIdx;
+                  cell.Col := col;
+                  before := Length(paras);
+                  if isCell then WalkBlocks(cEl);
+                  if Length(paras) = before then
+                  begin
+                    { an empty cell still holds a paragraph }
+                    first := Default(TPara);
+                    first.StyleName := 'Normal';
+                    SetLength(first.Runs, 1);
+                    first.Runs[0].Fmt := EmptyFormat;
+                    first.Cell := cell;
+                    SetLength(paras, Length(paras) + 1);
+                    paras[High(paras)] := first;
+                  end;
+                  if isCell then
+                  begin
+                    cs := Attr(TDOMElement(cEl), 'table:style-name');
+                    if (cs <> '') and (borderedCells.IndexOf(cs) >= 0) then bordered := True;
+                  end;
+                end;
+                Inc(col);
+              end;
+            end;
+          end;
+          cEl := cEl.NextSibling;
+        end;
+        { a short row is filled up with empty cells }
+        while col < ncol do
+        begin
+          cell.Row := rowIdx;
+          cell.Col := col;
+          first := Default(TPara);
+          first.StyleName := 'Normal';
+          SetLength(first.Runs, 1);
+          first.Runs[0].Fmt := EmptyFormat;
+          first.Cell := cell;
+          SetLength(paras, Length(paras) + 1);
+          paras[High(paras)] := first;
+          Inc(col);
+        end;
+        if IsHeader then Inc(headerCount);
+        Inc(rowIdx);
+      end;
+    end;
+
+    procedure DoRows(parent: TDOMNode; IsHeader: Boolean);
+    var
+      x: TDOMNode;
+    begin
+      x := parent.FirstChild;
+      while x <> nil do
+      begin
+        if x.NodeType = ELEMENT_NODE then
+        begin
+          if TagOf(x) = 'table:table-row' then DoRow(TDOMElement(x), IsHeader)
+          else if (TagOf(x) = 'table:table-header-rows') then DoRows(x, True)
+          else if (TagOf(x) = 'table:table-row-group') or (TagOf(x) = 'table:table-rows') then DoRows(x, IsHeader);
+        end;
+        x := x.NextSibling;
+      end;
+    end;
+
+  begin
+    { count the columns and their widths }
+    tp := Default(TTableProps);
+    ncol := 0;
+    c := el.FirstChild;
+    while c <> nil do
+    begin
+      if (c.NodeType = ELEMENT_NODE) and ((TagOf(c) = 'table:table-column') or (TagOf(c) = 'table:table-columns')) then
+      begin
+        if TagOf(c) = 'table:table-columns' then cc := c.FirstChild else cc := c;
+        while cc <> nil do
+        begin
+          if (cc.NodeType = ELEMENT_NODE) and (TagOf(cc) = 'table:table-column') then
+          begin
+            rep := StrToIntDef(Attr(TDOMElement(cc), 'table:number-columns-repeated'), 1);
+            if rep > 50 then rep := 1;
+            nameStr := colStyles.Values[Attr(TDOMElement(cc), 'table:style-name')];
+            w := StrToIntDef(nameStr, 0);
+            if w < 400 then w := 2400;
+            for k := 1 to rep do
+            begin
+              SetLength(tp.Cols, Length(tp.Cols) + 1);
+              tp.Cols[High(tp.Cols)] := w;
+            end;
+          end;
+          if TagOf(c) = 'table:table-columns' then cc := cc.NextSibling else cc := nil;
+        end;
+      end;
+      c := c.NextSibling;
+    end;
+    ncol := Length(tp.Cols);
+    if ncol = 0 then begin Warn('a table without columns was skipped'); Exit; end;
+    { a table never follows another table directly }
+    if needPara then
+    begin
+      first := Default(TPara);
+      first.StyleName := 'Normal';
+      SetLength(first.Runs, 1);
+      first.Runs[0].Fmt := EmptyFormat;
+      SetLength(paras, Length(paras) + 1);
+      paras[High(paras)] := first;
+    end;
+    Inc(tableSeq);
+    firstP := Length(paras);
+    cell.Table := tableSeq;
+    rowIdx := 0;
+    headerCount := 0;
+    bordered := False;
+    spans := 0;
+    savedLevel := curLevel;
+    savedKind := curKind;
+    curLevel := -1;
+    curKind := lkNone;
+    DoRows(el, False);
+    curLevel := savedLevel;
+    curKind := savedKind;
+    cell := Default(TCellRef);
+    if Length(paras) = firstP then begin Dec(tableSeq); Exit; end;
+    tp.Borders := bordered;
+    tp.HeaderRows := headerCount;
+    paras[firstP].Tbl := tp;
+    if spans > 0 then Warn('merged table cells were split into single cells');
+    needPara := True;
   end;
 
   procedure WalkBlocks(node: TDOMNode);
@@ -1416,7 +1722,8 @@ var
           curKind := savedKind;
           curListStyle := savedStyle;
         end
-        else if Copy(tag, 1, 6) = 'table:' then begin Warn('tables were turned into plain paragraphs'); WalkBlocks(c); end
+        else if (tag = 'table:table') and (not inStory) and (cell.Table = 0) then ReadTable(TDOMElement(c))
+        else if Copy(tag, 1, 6) = 'table:' then begin Warn('tables in this place were turned into plain paragraphs'); WalkBlocks(c); end
         else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
         else if (Copy(tag, 1, 5) = 'text:') and ((Copy(tag, Length(tag) - 5, 6) = '-decls') or (tag = 'text:tracked-changes')) then
         else if tag = 'office:forms' then
@@ -1433,6 +1740,12 @@ begin
   infos.CaseSensitive := True;
   fonts := TStringList.Create;
   listStyles := TStringList.Create;
+  colStyles := TStringList.Create;
+  borderedCells := TStringList.Create;
+  tableSeq := 0;
+  needPara := False;
+  inStory := False;
+  cell := Default(TCellRef);
   curLevel := -1;
   curKind := lkNone;
   curListStyle := '';
@@ -1476,6 +1789,16 @@ begin
       DefineNamedStyles;
       root := ChildEl(ChildEl(cdoc.DocumentElement, 'office:body'), 'office:text');
       if root <> nil then WalkBlocks(root);
+      if needPara then
+      begin
+        SetLength(paras, Length(paras) + 1);
+        paras[High(paras)] := Default(TPara);
+        paras[High(paras)].StyleName := 'Normal';
+        SetLength(paras[High(paras)].Runs, 1);
+        paras[High(paras)].Runs[0].Fmt := EmptyFormat;
+        needPara := False;
+      end;
+      inStory := True;
       { header and footer of the first master page }
       if Doc.HasHeader then Doc.Header.Clear;
       if Doc.HasFooter then Doc.Footer.Clear;
@@ -1503,6 +1826,8 @@ begin
     infos.Free;
     fonts.Free;
     listStyles.Free;
+    colStyles.Free;
+    borderedCells.Free;
     sdoc.Free;
     cdoc.Free;
     uz.Free;

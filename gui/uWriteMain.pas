@@ -6,12 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
-    cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200);
+    cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders);
 
   TMainForm = class(TForm)
   private
@@ -52,6 +53,7 @@ type
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
     procedure EditLink;
+    procedure InsertTable;
     procedure LinkClicked(Sender: TObject; const URL: string);
     procedure DoClose(Sender: TObject; var CanClose: Boolean);
     procedure LoadDemo;
@@ -191,6 +193,20 @@ begin
   FMenu.AddSep;
   Item('Styles...', cmStyles);
   Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
+  FMenu.AddMenu('Table');
+  Item('Insert Table...', cmInsertTable);
+  FMenu.AddSep;
+  Item('Insert Row Above', cmRowAbove);
+  Item('Insert Row Below', cmRowBelow);
+  Item('Insert Column Left', cmColLeft);
+  Item('Insert Column Right', cmColRight);
+  FMenu.AddSep;
+  Item('Delete Row', cmDelRow);
+  Item('Delete Column', cmDelCol);
+  Item('Delete Table', cmDelTable);
+  FMenu.AddSep;
+  Item('First Row is a Header', cmTableHeader);
+  Item('Cell Borders', cmTableBorders);
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
 end;
@@ -229,6 +245,7 @@ end;
 procedure TMainForm.Run(Cmd: TCommand);
 var
   ps: TPageSetup;
+  tp: TTableProps;
 begin
   case Cmd of
     cmNew: if ConfirmDiscard then begin FView.NewDocument; FFileName := ''; FModified := False; UpdateTitle; end;
@@ -292,6 +309,26 @@ begin
     cmSpace150: FView.SetLineSpacing(150);
     cmSpace200: FView.SetLineSpacing(200);
     cmUnlink: FView.SetLinkTarget('', '');
+    cmInsertTable: InsertTable;
+    cmRowAbove: FView.TableCommand(toRowAbove);
+    cmRowBelow: FView.TableCommand(toRowBelow);
+    cmColLeft: FView.TableCommand(toColLeft);
+    cmColRight: FView.TableCommand(toColRight);
+    cmDelRow: FView.TableCommand(toDelRow);
+    cmDelCol: FView.TableCommand(toDelCol);
+    cmDelTable: FView.TableCommand(toDelTable);
+    cmTableHeader:
+      if FView.CurrentTableProps(tp) then
+      begin
+        if tp.HeaderRows > 0 then tp.HeaderRows := 0 else tp.HeaderRows := 1;
+        FView.SetCurrentTableProps(tp);
+      end;
+    cmTableBorders:
+      if FView.CurrentTableProps(tp) then
+      begin
+        tp.Borders := not tp.Borders;
+        FView.SetCurrentTableProps(tp);
+      end;
     cmLink: EditLink;
     cmStyles:
       begin
@@ -590,6 +627,17 @@ begin
   FModified := False;
   UpdateTitle;
   Result := True;
+end;
+
+procedure TMainForm.InsertTable;
+var
+  r, c: Integer;
+begin
+  CloseFlatPopups;
+  if FView.InTable then begin FNotice := 'A table cannot be inserted inside a table'; Exit; end;
+  r := 3;
+  c := 3;
+  if TableDialog(Self, r, c) then FView.InsertTable(r, c);
 end;
 
 procedure TMainForm.EditLink;

@@ -57,7 +57,18 @@ begin
   end;
   for i := 0 to d.ParaCount - 1 do
   begin
-    Result += 'para ' + d.ParaStyleName(i) + ' direct:' + PP(d.ParaDirect(i)) + LineEnding;
+    Result += 'para ' + d.ParaStyleName(i) + ' direct:' + PP(d.ParaDirect(i));
+    if d.InTable(i) then
+    begin
+      Result += ' cell=' + IntToStr(d.ParaAt(i).Cell.Table) + '.' + IntToStr(d.ParaAt(i).Cell.Row) + '.' + IntToStr(d.ParaAt(i).Cell.Col);
+      if Length(d.ParaAt(i).Tbl.Cols) > 0 then
+      begin
+        Result += ' table(hdr=' + IntToStr(d.ParaAt(i).Tbl.HeaderRows) + ' borders=' + BoolToStr(d.ParaAt(i).Tbl.Borders, True);
+        for j := 0 to High(d.ParaAt(i).Tbl.Cols) do Result += ' ' + IntToStr(d.ParaAt(i).Tbl.Cols[j]);
+        Result += ')';
+      end;
+    end;
+    Result += LineEnding;
     for j := 0 to d.RunCount(i) - 1 do
     begin
       r := d.Run(i, j);
@@ -86,6 +97,7 @@ var
   s: TStyleDef;
   at: TDocPos;
   fn, a, b: string;
+  tpr: TTableProps;
   warns: TStringList;
   pg: TPageSetup;
   pr: TParaProps;
@@ -262,7 +274,38 @@ begin
   Check(warns.Count = 0, 'no warnings for links: ' + warns.Text);
   DeleteFile(fn + 'K.odt');
 
-  d.Free; e.Free; warns.Free;
+  { ---- tables ---- }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('before'#10'between'#10'after');
+  d.InsertTable(0, 3, 2);
+  d.InsertText(DocPos(1, 0), 'head one', EmptyFormat);
+  d.InsertText(DocPos(2, 0), 'head two', EmptyFormat);
+  d.InsertText(DocPos(3, 0), 'cell A', EmptyFormat);
+  d.InsertText(DocPos(3, 6), #10'second paragraph, bold', EmptyFormat);
+  d.ApplyChar(DocPos(4, 18), DocPos(4, 22), PropsFlag(ffBold, True));
+  d.InsertText(DocPos(5, 0), 'caf'#$E9' & <b>', EmptyFormat);
+  d.SetParaStyle(6, 6, 'List Bullet');
+  d.InsertText(DocPos(6, 0), 'a list in a cell', EmptyFormat);
+  d.InsertText(DocPos(8, 0), 'last cell', EmptyFormat);
+  tpr := d.TableProps(1);
+  tpr.HeaderRows := 1;
+  tpr.Cols[0] := 3000;
+  tpr.Cols[1] := 6360;
+  d.SetTableProps(1, tpr);
+  d.InsertTable(d.ParaCount - 1, 1, 1);
+  SaveOdt(d, fn + 'T.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'T.odt', warns);
+  Check(Dump(e) = Dump(d), 'tables survive a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check(warns.Count = 0, 'no warnings for tables: ' + warns.Text);
+  Check(e.InTable(1) and (e.TableRows(1) = 3) and (e.TableProps(1).HeaderRows = 1) and e.TableProps(1).Borders and (e.TableProps(1).Cols[0] = 3000), 'its shape');
+  e.Free;
+  if ParamStr(1) = 'keep' then WriteLn('(table sample kept: ', fn, 'T.odt)') else DeleteFile(fn + 'T.odt');
+
+  d.Free; warns.Free;
 
   if ParamStr(1) = 'keep' then WriteLn('(saved sample kept: ', fn, ')') else DeleteFile(fn);
   if fails = 0 then WriteLn('all odt tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

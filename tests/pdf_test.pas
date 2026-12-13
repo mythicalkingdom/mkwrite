@@ -89,5 +89,24 @@ begin
     Check(Pos('Page 2 of 2', txt) > 0, 'footer of page 2');
   end;
   d.Free;
+  { a table }
+  d := TRichDoc.Create;
+  d.SetPlainText('Above');
+  d.InsertTable(0, 2, 2);
+  d.InsertText(DocPos(1, 0), 'cellone', EmptyFormat);
+  d.InsertText(DocPos(2, 0), 'celltwo', EmptyFormat);
+  d.InsertText(DocPos(3, 0), 'cellthree', EmptyFormat);
+  d.InsertText(DocPos(4, 0), 'cellfour', EmptyFormat);
+  d.InsertText(DocPos(5, 0), 'Below', EmptyFormat);
+  fn := 'build/test/table.pdf';
+  ExportPdf(d, fn);
+  if Sh('pdfinfo ' + fn, 'build/test/info2.txt') <> '' then
+  begin
+    txt := Sh('pdftotext -layout ' + fn + ' -', 'build/test/out2.txt');
+    Check((Pos('cellone', txt) > 0) and (Pos('cellfour', txt) > 0) and (Pos('Below', txt) > 0), 'table text is in the PDF: ' + txt);
+    Check((Pos('cellone', txt) < Pos('celltwo', txt)) and (Pos('celltwo', txt) < Pos('cellfour', txt)), 'in reading order');
+    Check(Pos('cellone', txt) < Pos('cellthree', txt), 'row by row');
+  end;
+  d.Free;
   if fails = 0 then WriteLn('all pdf tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

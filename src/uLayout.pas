@@ -36,9 +36,19 @@ type
     Marker: UnicodeString;       { first line of a list item: the bullet or number, drawn at MarkerX }
     MarkerAttrs: TCharAttrs;
     MarkerX: Integer;            { from the left edge of the page }
+    BoxL, BoxR: Integer;         { the horizontal room of the line from the page's left edge: the text area, or a table cell }
+    InCell: Boolean;             { the line is in a table cell: CellBox is its index in Boxes }
+    CellBox: Integer;
+    Repeated: Boolean;           { a copy of a header row at the top of a page the table continues on; the lines of the real row come first }
     Segs: array of TSeg;
   end;
   TLineArray = array of TLine;
+
+  { a table cell as drawn on a page }
+  TBox = record
+    Page, X, Y, W, H: Integer;
+    Border: Boolean;
+  end;
 
   TLayout = class
   private
@@ -46,6 +56,7 @@ type
     FMeasure: TTextMeasurer;
     FPage, FCurY: Integer;      { pagination state while running }
     FHasContent: Boolean;       { the current page already has a line }
+    FOrgX, FColW: Integer;      { where the lines being laid out start and how wide they may be: the text area or a table cell }
     FCount: array[0..MaxListLevel] of Integer;      { list numbering: items so far at each level }
     FKind: array[0..MaxListLevel] of TListKind;     { and what kind of list they are in }
     function FieldText(k: TFieldKind): UnicodeString;
@@ -53,8 +64,10 @@ type
     procedure NewPage;
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
     procedure Place(i: Integer; var Lines: TLineArray);
+    procedure PlaceTable(First, Last: Integer);
   public
     Lines: TLineArray;
+    Boxes: array of TBox;         { the cells of tables }
     ParaFirst: array of Integer;  { index of each paragraph's first line }
     PageCount: Integer;
     PageW, PageH: Integer;
@@ -71,6 +84,7 @@ type
     function LineEndCaret(const L: TLine): Integer;           { the caret position for End on this line }
     function OffsetAtX(const L: TLine; rel: Integer): Integer; { paragraph offset nearest to rel (from the content start) }
     function LineAtY(Page, y: Integer): Integer;              { the line at y on a page, or the nearest }
+    function LineAtXY(Page, x, y: Integer): Integer;          { the same with tables: the line of the cell that is at x, y }
     { the header or footer for a given page: its lines (Y from the top of the story, X0 from the text area's left edge)
       and its height }
     procedure HeaderLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
@@ -189,7 +203,9 @@ var
       L.MarkerAttrs := mAttrs;
       L.MarkerX := markerX;
     end;
-    if firstLine then L.X0 := MarginL + indentL + firstL else L.X0 := MarginL + indentL;
+    L.BoxL := FOrgX;
+    L.BoxR := FOrgX + FColW;
+    if firstLine then L.X0 := FOrgX + indentL + firstL else L.X0 := FOrgX + indentL;
     case st.Align of
       pgCenter: Inc(L.X0, (avail - contentW) div 2);
       pgRight: Inc(L.X0, avail - contentW);
@@ -229,11 +245,11 @@ begin
     marker := ListMarkerText(st.ListKind, lvl, FCount[lvl]);
     mAttrs := FDoc.ResolveRun(i, 0);
     mAttrs.Flags := mAttrs.Flags - [ffUnderline, ffStrike];
-    markerX := MarginL + indentL - TwipsToPx(ListIndent);
+    markerX := FOrgX + indentL - TwipsToPx(ListIndent);
     k := FMeasure.Width(mAttrs, marker);
-    if k + 4 > TwipsToPx(ListIndent) then markerX := MarginL + indentL - k - 4;
+    if k + 4 > TwipsToPx(ListIndent) then markerX := FOrgX + indentL - k - 4;
   end;
-  avail := PageW - MarginL - MarginR - indentL - TwipsToPx(st.RightIndent);
+  avail := FColW - indentL - TwipsToPx(st.RightIndent);
   if avail < 40 then avail := 40;
   firstLine := True;
   cur := nil;
@@ -362,7 +378,7 @@ end;
 
 procedure TLayout.Run;
 var
-  i: Integer;
+  i, tf, tl: Integer;
   pl, tmp: TLineArray;
   ps: TPageSetup;
 begin
@@ -402,10 +418,24 @@ begin
   FPage := 0;
   FCurY := MarginT;
   FHasContent := False;
-  for i := 0 to FDoc.ParaCount - 1 do
+  Boxes := nil;
+  FOrgX := MarginL;
+  FColW := PageW - MarginL - MarginR;
+  i := 0;
+  while i < FDoc.ParaCount do
   begin
-    LayoutPara(i, pl);
-    Place(i, pl);
+    if FDoc.InTable(i) then
+    begin
+      FDoc.TableExtent(i, tf, tl);
+      PlaceTable(tf, tl);
+      i := tl + 1;
+    end
+    else
+    begin
+      LayoutPara(i, pl);
+      Place(i, pl);
+      Inc(i);
+    end;
   end;
   PageCount := FPage + 1;
   if Flat then
@@ -526,6 +556,171 @@ begin
         Exit(EndOff);
       end;
   Result := LineEndCaret(L);
+end;
+
+{ A table: each cell's paragraphs are laid out in the width of the cell and stacked; a row is as tall as its tallest
+  cell; rows go on pages whole, and the header rows are repeated at the top of every page the table continues on. }
+procedure TLayout.PlaceTable(First, Last: Integer);
+const
+  CellPad = 80;       { twips between a cell's border and its text }
+  TableGap = 4;       { pixels above a table, and below it }
+var
+  tp: TTableProps;
+  ncols, nrows, r, c, k, h, pad, avail, sum, y, hdr, bottom, tableLeft: Integer;
+  widths, colX, rowH: array of Integer;
+  cells: array of array of TLineArray;
+  seen: array of Boolean;
+  pl: TLineArray;
+  st: TParaStyle;
+  q: Integer;
+
+  procedure EmitRow(row: Integer; Rep: Boolean);
+  var
+    cc, bi, t: Integer;
+    L: TLine;
+  begin
+    for cc := 0 to ncols - 1 do
+    begin
+      SetLength(Boxes, Length(Boxes) + 1);
+      bi := High(Boxes);
+      Boxes[bi].Page := FPage;
+      Boxes[bi].X := tableLeft + colX[cc];
+      Boxes[bi].Y := FCurY;
+      Boxes[bi].W := widths[cc];
+      Boxes[bi].H := rowH[row];
+      Boxes[bi].Border := tp.Borders;
+      for t := 0 to High(cells[row][cc]) do
+      begin
+        L := cells[row][cc][t];
+        L.Page := FPage;
+        L.Y := FCurY + pad + L.Y;
+        L.InCell := True;
+        L.CellBox := bi;
+        L.BoxL := Boxes[bi].X + pad;
+        L.BoxR := Boxes[bi].X + Boxes[bi].W - pad;
+        L.Repeated := Rep;
+        if (not Rep) and not seen[L.Para - First] then
+        begin
+          seen[L.Para - First] := True;
+          ParaFirst[L.Para] := Length(Self.Lines);
+        end;
+        SetLength(Self.Lines, Length(Self.Lines) + 1);
+        Self.Lines[High(Self.Lines)] := L;
+      end;
+    end;
+    Inc(FCurY, rowH[row]);
+    FHasContent := True;
+  end;
+
+begin
+  tp := FDoc.ParaAt(First).Tbl;
+  ncols := Length(tp.Cols);
+  nrows := FDoc.ParaAt(Last).Cell.Row + 1;
+  if ncols < 1 then Exit;
+  pad := TwipsToPx(CellPad);
+  tableLeft := FOrgX;
+  avail := FColW;
+  SetLength(widths, ncols);
+  SetLength(colX, ncols);
+  sum := 0;
+  for c := 0 to ncols - 1 do
+  begin
+    widths[c] := TwipsToPx(tp.Cols[c]);
+    Inc(sum, widths[c]);
+  end;
+  if sum > avail then
+    for c := 0 to ncols - 1 do widths[c] := widths[c] * avail div sum;
+  sum := 0;
+  for c := 0 to ncols - 1 do
+  begin
+    if widths[c] < 2 * pad + 8 then widths[c] := 2 * pad + 8;
+    colX[c] := sum;
+    Inc(sum, widths[c]);
+  end;
+  SetLength(seen, Last - First + 1);
+  SetLength(cells, nrows);
+  SetLength(rowH, nrows);
+  k := First;
+  for r := 0 to nrows - 1 do
+  begin
+    SetLength(cells[r], ncols);
+    rowH[r] := 0;
+    for c := 0 to ncols - 1 do
+    begin
+      FOrgX := tableLeft + colX[c] + pad;
+      FColW := widths[c] - 2 * pad;
+      FillChar(FCount, SizeOf(FCount), 0);
+      FillChar(FKind, SizeOf(FKind), 0);
+      y := 0;
+      cells[r][c] := nil;
+      while (k <= Last) and (FDoc.ParaAt(k).Cell.Row = r) and (FDoc.ParaAt(k).Cell.Col = c) do
+      begin
+        st := FDoc.ParaStyle(k);
+        LayoutPara(k, pl);
+        Inc(y, TwipsToPx(st.SpaceBefore));
+        for q := 0 to High(pl) do
+        begin
+          pl[q].Y := y;
+          Inc(y, pl[q].H);
+          SetLength(cells[r][c], Length(cells[r][c]) + 1);
+          cells[r][c][High(cells[r][c])] := pl[q];
+        end;
+        Inc(y, TwipsToPx(st.SpaceAfter));
+        Inc(k);
+      end;
+      if y + 2 * pad > rowH[r] then rowH[r] := y + 2 * pad;
+    end;
+  end;
+  FOrgX := tableLeft;
+  FColW := avail;
+  FillChar(FCount, SizeOf(FCount), 0);
+  FillChar(FKind, SizeOf(FKind), 0);
+  bottom := PageH - MarginB;
+  hdr := tp.HeaderRows;
+  if (hdr < 0) or (hdr >= nrows) then hdr := 0;
+  if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPage;
+  if FHasContent then Inc(FCurY, TableGap);      { air between the text above and the table }
+  for r := 0 to nrows - 1 do
+  begin
+    if (FCurY + rowH[r] > bottom) and FHasContent then
+    begin
+      NewPage;
+      if (hdr > 0) and (r >= hdr) then
+        for h := 0 to hdr - 1 do EmitRow(h, True);
+    end;
+    EmitRow(r, False);
+  end;
+  Inc(FCurY, TableGap + 2);
+end;
+
+{ a point in a table cell goes to the line of that cell nearest to it; elsewhere it is the usual line at y }
+function TLayout.LineAtXY(Page, x, y: Integer): Integer;
+var
+  i, b, best, bd, d: Integer;
+begin
+  b := -1;
+  for i := 0 to High(Boxes) do
+    if (Boxes[i].Page = Page) and (x >= Boxes[i].X) and (x < Boxes[i].X + Boxes[i].W) and
+       (y >= Boxes[i].Y) and (y < Boxes[i].Y + Boxes[i].H) then
+    begin
+      b := i;
+      Break;
+    end;
+  if b >= 0 then
+  begin
+    best := -1;
+    bd := MaxInt;
+    for i := 0 to High(Lines) do
+      if Lines[i].InCell and (Lines[i].CellBox = b) then
+      begin
+        if y < Lines[i].Y then d := Lines[i].Y - y
+        else if y >= Lines[i].Y + Lines[i].H then d := y - (Lines[i].Y + Lines[i].H) + 1
+        else d := 0;
+        if d < bd then begin bd := d; best := i; end;
+      end;
+    if best >= 0 then Exit(best);
+  end;
+  Result := LineAtY(Page, y);
 end;
 
 function TLayout.LineAtY(Page, y: Integer): Integer;
