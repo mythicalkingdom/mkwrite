@@ -39,7 +39,8 @@ See `docs/TODO.md` for what is planned.
 
 ## WordStar-style keys
 
-On by default (View menu, "WordStar Keys", turns them off, which gives Ctrl+K = Link, Ctrl+Y = Redo, Ctrl+Q = Quit back).
+On by default (View menu, "WordStar Keys", turns them off, which gives Ctrl+K = Link, Ctrl+Y = Redo back).
+The `^Q` prefix is **off by default** so Ctrl+Q stays Quit; View > "WordStar ^Q Prefix" turns it on (Quit is then `^KQ`).
 The second key of a pair may be typed with or without Ctrl; Esc cancels. The status bar lists the choices after a prefix.
 
 | Keys | Does |
@@ -48,10 +49,11 @@ The second key of a pair may be typed with or without Ctrl; Esc cancels. The sta
 | `^KC` `^KV` (`^KM`) | copy / move the block to the caret; `^KY` delete it |
 | `^KR` `^KW` | insert a text file at the caret / write the block to a text file |
 | `^KS` `^KD` `^KX` `^KQ` | save / save and new / save and exit / quit |
-| `^KU` `^QR` | start of document; `^QC` end of document |
-| `^QS` `^QD` | start / end of line; `^QB` `^QK` block begin / end; `^QP` `^K-` previous position |
+| `^KU` `^KE` | start / end of document (also `^QR` `^QC` with the `^Q` prefix on) |
+| `^K-` | previous position |
+| `^QS` `^QD` `^QB` `^QK` `^QP` | (^Q prefix on) start / end of line, block begin / end, previous position |
 | `^KL` `^J` | go to paragraph |
-| `^Y` `^T` `^QY` | delete paragraph / word / to end of line |
+| `^Y` `^T` `^QY` | delete paragraph / word / to end of line (`^QY` needs the `^Q` prefix) |
 | `^KA` `^K,` `^K.` | centre paragraph, outdent, indent |
 | `^K0`..`^K3` `^KT` | Normal, Heading 1-3, Title |
 | `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |

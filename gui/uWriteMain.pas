@@ -12,7 +12,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ);
 
   TMainForm = class(TForm)
   private
@@ -27,6 +27,7 @@ type
     FBtn: array[TCommand] of TFlatTool;
     FFileName: string;
     FModified: Boolean;
+    FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
     FWs: Boolean;                 { the WordStar-style keys are on }
     FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
     FSyncing: Boolean;
@@ -81,6 +82,7 @@ begin
   InitScale;
   ApplyThemeColors(GetSetting('dark', '0') = '1');
   FWs := GetSetting('wskeys', '1') = '1';
+  FWsQ := GetSetting('wsq', '0') = '1';
   FPrefix := #0;
   Caption := 'mkwrite';
   Width := S_(1100);
@@ -161,7 +163,7 @@ begin
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
-  Item('Quit', cmQuit);
+  Item('Quit', cmQuit, VK_Q, [ssCtrl]);
   FMenu.AddMenu('Edit');
   Item('Undo', cmUndo, VK_Z, [ssCtrl]);
   Item('Redo', cmRedo, VK_Z, [ssCtrl, ssShift]);
@@ -230,6 +232,7 @@ begin
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
   Item('WordStar Keys', cmWsKeys);
+  Item('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', cmWsQ);
 end;
 
 procedure TMainForm.MenuCommand(Cmd: Integer);
@@ -341,6 +344,14 @@ begin
         PutSetting('wskeys', IntToStr(Ord(FWs)));
         if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word, ^J go to'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
+      end;
+    cmWsQ:
+      begin
+        FWsQ := not FWsQ;
+        FPrefix := #0;
+        PutSetting('wsq', IntToStr(Ord(FWsQ)));
+        if FWsQ then FNotice := '^Q is now a prefix (^QC end, ^QS ^QD line, ^QY...); quit with ^KQ or the menu'
+        else FNotice := '^Q quits again; the ^Q commands are off (^KE is the end of the document)';
       end;
     cmInsertTable: InsertTable;
     cmInsertPicture: InsertPicture;
@@ -747,12 +758,12 @@ begin
   end;
   plain := (ssCtrl in Shift) and not (ssAlt in Shift) and not (ssShift in Shift);
   if not plain then Exit;
+  if (Key = VK_Q) and not FWsQ then Exit;          { Ctrl+Q is Quit from the menu shortcut }
   if not FWs then
   begin
     case Key of
       VK_K: Run(cmLink);
       VK_Y: Run(cmRedo);
-      VK_Q: Run(cmQuit);
     else
       Exit;
     end;
@@ -764,7 +775,7 @@ begin
       begin
         FPrefix := Char(Key);
         case FPrefix of
-          'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  L go to  A center  , . indent  0-3 styles  T title';
+          'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  E end  L go to  A center  , . indent  0-3 styles  T title';
           'Q': FStatus.LeftText := '^Q   R top  C end  S line start  D line end  B block begin  K block end  P previous position  Y delete to end of line';
           'P': FStatus.LeftText := '^P   B bold  Y italic  S underline  X strike';
         end;
@@ -804,6 +815,7 @@ begin
           end;
         'Q': Run(cmQuit);
         'U': FView.JumpTo('R');
+        'E': FView.JumpTo('C');
         'L': WsGoto;
         '-': FView.JumpTo('P');
         'A': FView.SetAlign(pgCenter);
