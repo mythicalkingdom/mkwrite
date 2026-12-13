@@ -12,7 +12,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -106,6 +106,7 @@ begin
   FView := TRichView.Create(Self);
   FView.Parent := Self;
   FView.Align := alClient;
+  FView.Zoom := StrToIntDef(GetSetting('zoom', '100'), 100);
   FView.OnState := @ViewState;
   FView.OnModified := @ViewModified;
   FView.OnHeaderFooter := @HeaderFooterRequest;
@@ -240,6 +241,13 @@ begin
   Item('Cell Borders', cmTableBorders);
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
+  FMenu.AddSep;
+  Item('Zoom In', cmZoomIn, VK_OEM_PLUS, [ssCtrl]);
+  Item('Zoom Out', cmZoomOut, VK_OEM_MINUS, [ssCtrl]);
+  Item('Actual Size', cmZoom100, VK_0, [ssCtrl]);
+  Item('Fit Page Width', cmFitWidth);
+  Item('Fit Whole Page', cmFitPage);
+  FMenu.AddSep;
   Item('WordStar Keys', cmWsKeys);
   Item('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', cmWsQ);
 end;
@@ -250,6 +258,26 @@ begin
   FView.SetFocus;
 end;
 
+{ the zoom steps of Zoom In and Zoom Out }
+function NextZoom(Cur, Dir: Integer): Integer;
+const
+  Steps: array[0..10] of Integer = (25, 50, 75, 90, 100, 110, 125, 150, 175, 200, 300);
+var
+  i: Integer;
+begin
+  Result := Cur;
+  if Dir > 0 then
+  begin
+    for i := 0 to High(Steps) do if Steps[i] > Cur then Exit(Steps[i]);
+    Result := 400;
+  end
+  else
+  begin
+    for i := High(Steps) downto 0 do if Steps[i] < Cur then Exit(Steps[i]);
+    Result := 25;
+  end;
+end;
+
 procedure TMainForm.FormKey(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   cmd: Integer;
@@ -257,6 +285,12 @@ begin
   if (Key = VK_ESCAPE) and FlatPopupOpen then begin CloseFlatPopups; Key := 0; Exit; end;
   if (ActiveControl is TEdit) then Exit;           { typing in the size or font box: leave the keys to it }
   if WsKey(Key, Shift) then begin Key := 0; Exit; end;
+  if (ssCtrl in Shift) and not (ssAlt in Shift) then
+    case Key of
+      VK_ADD: begin Key := 0; Run(cmZoomIn); Exit; end;          { Ctrl + the keypad's plus and minus }
+      VK_SUBTRACT: begin Key := 0; Run(cmZoomOut); Exit; end;
+      VK_NUMPAD0: begin Key := 0; Run(cmZoom100); Exit; end;
+    end;
   if FMenu.FindShortcut(Key, Shift, cmd) then
   begin
     Key := 0;
@@ -355,6 +389,11 @@ begin
         if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
       end;
+    cmZoomIn: FView.Zoom := NextZoom(FView.Zoom, 1);
+    cmZoomOut: FView.Zoom := NextZoom(FView.Zoom, -1);
+    cmZoom100: FView.Zoom := 100;
+    cmFitWidth: FView.ZoomFit(False);
+    cmFitPage: FView.ZoomFit(True);
     cmFind: OpenFind(False);
     cmReplace: OpenFind(True);
     cmFindNext, cmFindPrev:
@@ -573,7 +612,8 @@ begin
     FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
   if (FView.LinkAtSelection <> '') and not noticeShown then
     FStatus.LeftText := FStatus.LeftText + '     Link: ' + FView.LinkAtSelection + '  (Ctrl+click opens it)';
-  FStatus.RightText := Format('%d words', [words]);
+  FStatus.RightText := Format('%d words     %d%%', [words, FView.Zoom]);
+  if IntToStr(FView.Zoom) <> GetSetting('zoom', '100') then PutSetting('zoom', IntToStr(FView.Zoom));
   missing := FView.Doc.ParaMissingParts(c.Para);
   if (Length(missing) > 0) and not noticeShown then
   begin

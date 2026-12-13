@@ -60,3 +60,5 @@ The second key of a pair may be typed with or without Ctrl; Esc cancels. The sta
 | `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |
 
 Find and Replace: Ctrl+F, Ctrl+H, F3 next, Shift+F3 previous (Edit menu). The window stays open beside the document.
+
+Zoom: View menu, Ctrl+= / Ctrl+- (or the keypad's + and -), Ctrl+0 for actual size, Ctrl+mouse wheel; Fit Page Width and Fit Whole Page. When the page is wider than the window, Shift+wheel or the bottom bar scrolls sideways. The zoom is remembered, and 100% is real size on HiDPI screens too.

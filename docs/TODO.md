@@ -39,7 +39,9 @@
 
 ## View
 - Line spacing: a toolbar control and "before / after paragraph" spacing commands (Format has 1.0, 1.15, 1.5 and 2.0).
-- Zoom for the page view (HiDPI: the page is drawn 1:1 at 96 dpi).
+- Zoom (done: View menu, Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+wheel; fit width / whole page; remembered; scaled for HiDPI screens).
+  Still open: a zoom box in the status bar, pinch / touch, keeping the caret's place on screen while zooming, text
+  laid out at the zoomed size (it is laid out at 100% and scaled, so glyph widths differ by a pixel or so).
 - Filter the font list in the font combo.
 
 ## Formats

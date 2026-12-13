@@ -44,6 +44,10 @@ type
     FColX0: Integer;
     FColProps: TTableProps;             { the table as the drag began }
     FDragOff: Integer;
+    FZoom: Integer;               { percent; 100 = real size (96 dpi, scaled for the screen) }
+    FZ: Double;                   { screen pixels per layout pixel }
+    FScrollX: Integer;            { in layout pixels, like FScrollY }
+    FDragBarH: Boolean;
     FLayout: TLayout;
     FMeasure: TCanvasMeasurer;
     FPics: array of TBGRABitmap;      { decoded pictures of the document, by number }
@@ -66,7 +70,14 @@ type
     FLastX, FLastY: Integer;
     procedure Redraw;
     procedure RenderBitmap;
-    procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs);
+    procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs; Scale: Double = 1.0);
+    function Zs(v: Integer): Integer;           { a layout length on the screen }
+    function VW: Integer;                       { the view's size in layout pixels }
+    function VH: Integer;
+    procedure SetZoom(v: Integer);
+    procedure UpdateZ;
+    function ThumbRectH(out R: TRect): Boolean;
+    procedure DragBarHTo(X: Integer);
     function ThumbRect(out R: TRect): Boolean;
     procedure DragBarTo(Y: Integer);
     procedure DrawPicture(B: TBGRABitmap; Id, x, y, w, h: Integer);
@@ -126,6 +137,8 @@ type
     destructor Destroy; override;
 
     property Doc: TRichDoc read FDoc;
+    property Zoom: Integer read FZoom write SetZoom;      { percent }
+    procedure ZoomFit(WholePage: Boolean);
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
     property OnMouseDown;
@@ -263,6 +276,8 @@ begin
   FCaretOn := True;
   FGoalX := -1;
   FDirty := True;
+  FZoom := 100;
+  FZ := 1.0;
 end;
 
 destructor TRichView.Destroy;
@@ -288,12 +303,14 @@ begin
   FDoc := ADoc;
   FDoc.OnChange := @DocChanged;
   FFlat := AFlat;
+  UpdateZ;
   if AFlat then Color := clWhite;
   FLayout := TLayout.Create(FDoc, FMeasure);
   FLayout.Flat := AFlat;
   FAnchor := DocPos(0, 0);
   FCaret := FAnchor;
   FScrollY := 0;
+  FScrollX := 0;
   FDirty := True;
   Redraw;
 end;
@@ -360,22 +377,22 @@ begin
   begin
     if Arr[i].Marker <> '' then
     begin
-      BmpFont(B, Arr[i].MarkerAttrs);
+      BmpFont(B, Arr[i].MarkerAttrs, FZ);
       c := Arr[i].MarkerAttrs.Color;
       FMeasure.Metrics(Arr[i].MarkerAttrs, asc, dsc);
-      B.TextOut(ox + Arr[i].MarkerX, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+      B.TextOut(Zs(ox + Arr[i].MarkerX), Zs(oy + Arr[i].Y + Arr[i].Asc - asc), UTF8Encode(Arr[i].Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     for n := 0 to High(Arr[i].Segs) do
     begin
       if Arr[i].Segs[n].Image <> 0 then
       begin
-        DrawPicture(B, Arr[i].Segs[n].Image, ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - Arr[i].Segs[n].ImgH,
-          Arr[i].Segs[n].W, Arr[i].Segs[n].ImgH);
+        DrawPicture(B, Arr[i].Segs[n].Image, Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - Arr[i].Segs[n].ImgH),
+          Zs(Arr[i].Segs[n].W), Zs(Arr[i].Segs[n].ImgH));
         Continue;
       end;
-      BmpFont(B, Arr[i].Segs[n].Attrs);
+      BmpFont(B, Arr[i].Segs[n].Attrs, FZ);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
-      B.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Segs[n].Text),
+      B.TextOut(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - asc), UTF8Encode(Arr[i].Segs[n].Text),
         BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
   end;
@@ -463,13 +480,58 @@ begin
   end;
 end;
 
-procedure TRichView.BmpFont(B: TBGRABitmap; const a: TCharAttrs);
+procedure TRichView.UpdateZ;
+begin
+  if FFlat then FZ := 1.0 else FZ := FZoom / 100 * Sc;
+end;
+
+function TRichView.Zs(v: Integer): Integer;
+begin
+  if FZ = 1.0 then Result := v else Result := Round(v * FZ);
+end;
+
+function TRichView.VW: Integer;
+begin
+  Result := Max(1, Round(ClientWidth / FZ));
+end;
+
+function TRichView.VH: Integer;
+begin
+  Result := Max(1, Round(ClientHeight / FZ));
+end;
+
+procedure TRichView.SetZoom(v: Integer);
+begin
+  if v < 25 then v := 25;
+  if v > 400 then v := 400;
+  if v = FZoom then Exit;
+  FZoom := v;
+  UpdateZ;
+  UpdateBar;
+  Redraw;
+  StateChanged;
+end;
+
+{ fit the page to the window's width, or all of it into the window }
+procedure TRichView.ZoomFit(WholePage: Boolean);
+var
+  z: Double;
+begin
+  EnsureLayout;
+  z := (ClientWidth - S_(16)) / (FLayout.PageW + 2 * PAGE_GAP);
+  if WholePage then z := Min(z, ClientHeight / (FLayout.PageH + 2 * PAGE_GAP));
+  SetZoom(Round(z / Sc * 100));
+  FScrollX := 0;
+  if WholePage then ScrollToCaret;
+end;
+
+procedure TRichView.BmpFont(B: TBGRABitmap; const a: TCharAttrs; Scale: Double);
 var
   st: TFontStyles;
 begin
   B.FontQuality := fqFineAntialiasing;
   B.FontName := a.FontName;
-  B.FontHeight := Round(a.SizeHalfPt / 2 * 96 / 72);
+  B.FontHeight := Max(1, Round(a.SizeHalfPt / 2 * 96 / 72 * Scale));
   st := [];
   if ffBold in a.Flags then Include(st, fsBold);
   if ffItalic in a.Flags then Include(st, fsItalic);
@@ -558,21 +620,25 @@ procedure TRichView.UpdateBar;
 var
   mx: Integer;
 begin
-  mx := Max(0, TotalH - ClientHeight);
+  mx := Max(0, TotalH - VH);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
+  mx := Max(0, FLayout.PageW + 2 * PAGE_GAP - VW);
+  if FFlat or (VW >= FLayout.PageW + 2 * PAGE_GAP) then FScrollX := 0
+  else if FScrollX > mx then FScrollX := mx;
+  if FScrollX < 0 then FScrollX := 0;
 end;
 
-{ the scroll thumb, drawn over the right edge of the view }
+{ the scroll thumbs, drawn over the right and bottom edges of the view (in screen pixels) }
 function TRichView.ThumbRect(out R: TRect): Boolean;
 var
   total, th, ty: Integer;
 begin
-  total := TotalH;
+  total := Zs(TotalH);
   Result := (not FFlat) and (total > ClientHeight);
   if not Result then Exit;
   th := Max(S_(36), ClientHeight * ClientHeight div total);
-  ty := FScrollY * (ClientHeight - th) div Max(1, total - ClientHeight);
+  ty := Zs(FScrollY) * (ClientHeight - th) div Max(1, total - ClientHeight);
   R := Rect(ClientWidth - S_(12), ty, ClientWidth - S_(3), ty + th);
 end;
 
@@ -582,15 +648,41 @@ var
   th, total: Integer;
 begin
   if not ThumbRect(r) then Exit;
-  total := TotalH;
+  total := Zs(TotalH);
   th := r.Bottom - r.Top;
-  FScrollY := Max(0, Min(total - ClientHeight, (Y - FDragOff) * (total - ClientHeight) div Max(1, ClientHeight - th)));
+  FScrollY := Max(0, Min(TotalH - VH, Round(Max(0, Min(total - ClientHeight, (Y - FDragOff) * (total - ClientHeight) div Max(1, ClientHeight - th))) / FZ)));
+  Redraw;
+end;
+
+function TRichView.ThumbRectH(out R: TRect): Boolean;
+var
+  total, tw, tx: Integer;
+begin
+  total := Zs(FLayout.PageW + 2 * PAGE_GAP);
+  Result := (not FFlat) and (total > ClientWidth);
+  if not Result then Exit;
+  tw := Max(S_(36), ClientWidth * ClientWidth div total);
+  tx := Zs(FScrollX) * (ClientWidth - tw) div Max(1, total - ClientWidth);
+  R := Rect(tx, ClientHeight - S_(12), tx + tw, ClientHeight - S_(3));
+end;
+
+procedure TRichView.DragBarHTo(X: Integer);
+var
+  r: TRect;
+  tw, total: Integer;
+begin
+  if not ThumbRectH(r) then Exit;
+  total := Zs(FLayout.PageW + 2 * PAGE_GAP);
+  tw := r.Right - r.Left;
+  FScrollX := Round(Max(0, Min(total - ClientWidth, (X - FDragOff) * (total - ClientWidth) div Max(1, ClientWidth - tw))) / FZ);
   Redraw;
 end;
 
 function TRichView.PageLeft: Integer;
 begin
-  if FFlat then Result := 8 else Result := Max(PAGE_GAP, (ClientWidth - FLayout.PageW) div 2);
+  if FFlat then Result := 8
+  else if VW >= FLayout.PageW + 2 * PAGE_GAP then Result := (VW - FLayout.PageW) div 2
+  else Result := PAGE_GAP - FScrollX;
 end;
 
 procedure TRichView.Resize;
@@ -633,7 +725,7 @@ end;
 
 procedure TRichView.RenderBitmap;
 var
-  pl, i, n, sy, x1, x2, ly, pg, k, asc, dsc: Integer;
+  pl, i, n, sy, x1, x2, ly, pg, k, asc, dsc, x, y: Integer;
   L: TLine;
   sa, sb: TDocPos;
   sel: Boolean;
@@ -654,11 +746,11 @@ begin
     for pg := 0 to FLayout.PageCount - 1 do
     begin
       sy := PageTop(pg) - FScrollY;
-      if (sy + FLayout.PageH < 0) or (sy > ClientHeight) then Continue;
+      if (sy + FLayout.PageH < 0) or (sy > VH) then Continue;
       for k := 1 to 5 do      { a soft shadow }
-        FBmp.FillRoundRectAntialias(pl - k + 1, sy - k + 3, pl + FLayout.PageW + k, sy + FLayout.PageH + k + 2, k + 1, k + 1, PixA(Theme.Shadow, 16));
-      FBmp.FillRect(pl, sy, pl + FLayout.PageW, sy + FLayout.PageH, BGRAWhite, dmSet);
-      FBmp.RectangleAntialias(pl - 0.5, sy - 0.5, pl + FLayout.PageW + 0.5, sy + FLayout.PageH + 0.5, Pix(Theme.Line), 1);
+        FBmp.FillRoundRectAntialias(Zs(pl) - k + 1, Zs(sy) - k + 3, Zs(pl + FLayout.PageW) + k, Zs(sy + FLayout.PageH) + k + 2, k + 1, k + 1, PixA(Theme.Shadow, 16));
+      FBmp.FillRect(Zs(pl), Zs(sy), Zs(pl + FLayout.PageW), Zs(sy + FLayout.PageH), BGRAWhite, dmSet);
+      FBmp.RectangleAntialias(Zs(pl) - 0.5, Zs(sy) - 0.5, Zs(pl + FLayout.PageW) + 0.5, Zs(sy + FLayout.PageH) + 0.5, Pix(Theme.Line), 1);
       DrawStories(FBmp, pg, pl, sy);
     end;
   { table cells: a thin line around each, a fainter one for a table without borders so its cells can be seen }
@@ -666,9 +758,9 @@ begin
     for i := 0 to High(FLayout.Boxes) do
     begin
       sy := PageTop(FLayout.Boxes[i].Page) - FScrollY + FLayout.Boxes[i].Y;
-      if (sy + FLayout.Boxes[i].H < 0) or (sy > ClientHeight) then Continue;
+      if (sy + FLayout.Boxes[i].H < 0) or (sy > VH) then Continue;
       if FLayout.Boxes[i].Border then c := $FF202020 else c := $FFD0D0D0;
-      FBmp.Rectangle(pl + FLayout.Boxes[i].X, sy, pl + FLayout.Boxes[i].X + FLayout.Boxes[i].W + 1, sy + FLayout.Boxes[i].H + 1,
+      FBmp.Rectangle(Zs(pl + FLayout.Boxes[i].X), Zs(sy), Zs(pl + FLayout.Boxes[i].X + FLayout.Boxes[i].W + 1), Zs(sy + FLayout.Boxes[i].H + 1),
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF), dmSet);
     end;
   sel := HasSel;
@@ -678,7 +770,7 @@ begin
     L := FLayout.Lines[i];
     ly := LineTop(L) - FScrollY;
     if ly + L.H < 0 then Continue;
-    if ly > ClientHeight then Break;
+    if ly > VH then Break;
     if sel and not L.Repeated and (FDoc.Compare(DocPos(L.Para, L.EndOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.StartOff), sb) <= 0)
        and not ((FDoc.Compare(DocPos(L.Para, L.EndOff), sa) = 0) and (L.EndOff > L.StartOff)) then
     begin
@@ -689,47 +781,51 @@ begin
       x1 := pl + L.X0 + XOfPos(L, lo);
       x2 := pl + L.X0 + XOfPos(L, hi);
       if L.Last and (L.Para < sb.Para) then Inc(x2, 6);   { the paragraph mark is selected }
-      if x2 > x1 then FBmp.FillRect(x1, ly, x2, ly + L.H, PixA(Theme.Accent, 70), dmDrawWithTransparency);
+      if x2 > x1 then FBmp.FillRect(Zs(x1), Zs(ly), Zs(x2), Zs(ly + L.H), PixA(Theme.Accent, 70), dmDrawWithTransparency);
     end;
     if L.Marker <> '' then
     begin
-      BmpFont(FBmp, L.MarkerAttrs);
+      BmpFont(FBmp, L.MarkerAttrs, FZ);
       c := L.MarkerAttrs.Color;
       FMeasure.Metrics(L.MarkerAttrs, asc, dsc);
-      FBmp.TextOut(pl + L.MarkerX, ly + L.Asc - asc, UTF8Encode(L.Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+      FBmp.TextOut(Zs(pl + L.MarkerX), Zs(ly + L.Asc - asc), UTF8Encode(L.Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     for n := 0 to High(L.Segs) do
     begin
+      x := pl + L.X0 + L.Segs[n].X;
       if L.Segs[n].Image <> 0 then
       begin
-        DrawPicture(FBmp, L.Segs[n].Image, pl + L.X0 + L.Segs[n].X, ly + L.Asc - L.Segs[n].ImgH, L.Segs[n].W, L.Segs[n].ImgH);
+        DrawPicture(FBmp, L.Segs[n].Image, Zs(x), Zs(ly + L.Asc - L.Segs[n].ImgH), Zs(x + L.Segs[n].W) - Zs(x), Zs(ly + L.Asc) - Zs(ly + L.Asc - L.Segs[n].ImgH));
         { a selected picture is tinted, so it can be seen to be selected }
         if sel and (FDoc.Compare(DocPos(L.Para, L.Segs[n].StartOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.Segs[n].EndOff), sb) <= 0) then
-          FBmp.FillRect(pl + L.X0 + L.Segs[n].X, ly + L.Asc - L.Segs[n].ImgH, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.Asc, PixA(Theme.Accent, 90), dmDrawWithTransparency);
+          FBmp.FillRect(Zs(x), Zs(ly + L.Asc - L.Segs[n].ImgH), Zs(x + L.Segs[n].W), Zs(ly + L.Asc), PixA(Theme.Accent, 90), dmDrawWithTransparency);
         Continue;
       end;
       if L.Segs[n].IsField then      { shade fields so they read as fields }
-        FBmp.FillRect(pl + L.X0 + L.Segs[n].X, ly, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.H, BGRA(0, 0, 0, 28), dmDrawWithTransparency);
-      BmpFont(FBmp, L.Segs[n].Attrs);
+        FBmp.FillRect(Zs(x), Zs(ly), Zs(x + L.Segs[n].W), Zs(ly + L.H), BGRA(0, 0, 0, 28), dmDrawWithTransparency);
+      BmpFont(FBmp, L.Segs[n].Attrs, FZ);
       c := L.Segs[n].Attrs.Color;
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
-      FBmp.TextOut(pl + L.X0 + L.Segs[n].X, ly + L.Asc - asc, UTF8Encode(L.Segs[n].Text),
+      FBmp.TextOut(Zs(x), Zs(ly + L.Asc - asc), UTF8Encode(L.Segs[n].Text),
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
   end;
   if (not FFlat) and PictureRect(tr) then
   begin
     { the selected picture: an outline and a handle on each corner to drag }
+    tr := Rect(Zs(tr.Left), Zs(tr.Top), Zs(tr.Right), Zs(tr.Bottom));
     FBmp.Rectangle(tr.Left, tr.Top, tr.Right, tr.Bottom, Pix(Theme.Accent), dmSet);
     for k := 0 to 3 do
     begin
       if k in [0, 2] then x1 := tr.Left else x1 := tr.Right;
-      if k in [0, 1] then ly := tr.Top else ly := tr.Bottom;
-      FBmp.FillRect(x1 - S_(4), ly - S_(4), x1 + S_(4), ly + S_(4), BGRAWhite, dmSet);
-      FBmp.Rectangle(x1 - S_(4), ly - S_(4), x1 + S_(4), ly + S_(4), Pix(Theme.Accent), dmSet);
+      if k in [0, 1] then y := tr.Top else y := tr.Bottom;
+      FBmp.FillRect(x1 - S_(4), y - S_(4), x1 + S_(4), y + S_(4), BGRAWhite, dmSet);
+      FBmp.Rectangle(x1 - S_(4), y - S_(4), x1 + S_(4), y + S_(4), Pix(Theme.Accent), dmSet);
     end;
   end;
   if ThumbRect(tr) then
+    FBmp.FillRoundRectAntialias(tr.Left, tr.Top, tr.Right, tr.Bottom, S_(4), S_(4), PixA(Theme.Muted, 150));
+  if ThumbRectH(tr) then
     FBmp.FillRoundRectAntialias(tr.Left, tr.Top, tr.Right, tr.Bottom, S_(4), S_(4), PixA(Theme.Muted, 150));
   FBmpValid := True;
 end;
@@ -745,11 +841,11 @@ begin
   if Focused and FCaretOn and (not HasSel) and (not FReadOnly) then
   begin
     cl := CaretLine;
-    cx := PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset);
-    sy := LineTop(cl) - FScrollY;
+    cx := Zs(PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset));
+    sy := Zs(LineTop(cl) - FScrollY);
     Canvas.Pen.Color := clBlack;
     Canvas.Pen.Width := 1;
-    Canvas.Line(cx, sy, cx, sy + cl.H);
+    Canvas.Line(cx, sy, cx, sy + Zs(cl.H));
   end;
 end;
 
@@ -814,11 +910,19 @@ begin
   ltop := LineTop(L);
   bot := ltop + L.H;
   if ltop < FScrollY + 8 then FScrollY := Max(0, ltop - 8)
-  else if bot > FScrollY + ClientHeight - 8 then FScrollY := bot - ClientHeight + 8;
+  else if bot > FScrollY + VH - 8 then FScrollY := bot - VH + 8;
   if ltop < FLayout.MarginT + PAGE_GAP + 8 then FScrollY := 0;      { the first line: show the top of the page }
-  mx := Max(0, TotalH - ClientHeight);
+  mx := Max(0, TotalH - VH);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
+  { sideways, when the page is wider than the window: keep the caret in view }
+  if (not FFlat) and (VW < FLayout.PageW + 2 * PAGE_GAP) then
+  begin
+    mx := PAGE_GAP + L.X0 + XOfPos(L, FCaret.Offset);          { the caret from the left edge of the scrolled area }
+    if mx < FScrollX + 16 then FScrollX := Max(0, mx - 16)
+    else if mx > FScrollX + VW - 16 then FScrollX := mx - VW + 16;
+  end;
+  UpdateBar;
   Redraw;
 end;
 
@@ -1518,7 +1622,7 @@ begin
   for i := 0 to High(FLayout.Boxes) do
   begin
     b := FLayout.Boxes[i];
-    if (b.Page = pg) and (py >= b.Y) and (py < b.Y + b.H) and (Abs(px - (b.X + b.W)) <= S_(3)) then
+    if (b.Page = pg) and (py >= b.Y) and (py < b.Y + b.H) and (Abs(px - (b.X + b.W)) <= Max(2, Round(S_(3) / FZ))) then
     begin
       TableFirst := b.First;
       Col := b.Col;
@@ -1571,7 +1675,7 @@ var
 begin
   Result := -1;
   if FReadOnly or not PictureRect(R) then Exit;
-  hs := S_(HandleSize);
+  hs := Max(2, Round(S_(HandleSize) / FZ));
   for k := 0 to 3 do
   begin
     if k in [0, 2] then cx := R.Left else cx := R.Right;
@@ -1932,8 +2036,6 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
   if (Button <> mbLeft) or FReadOnly then Exit;
-  FLastX := X;
-  FLastY := Y;
   if ThumbRect(tr) and (X >= tr.Left - S_(4)) then
   begin
     FDragBar := True;
@@ -1941,6 +2043,18 @@ begin
     DragBarTo(Y);
     Exit;
   end;
+  if ThumbRectH(tr) and (Y >= tr.Top - S_(4)) then
+  begin
+    FDragBarH := True;
+    if (X < tr.Left) or (X >= tr.Right) then FDragOff := (tr.Right - tr.Left) div 2 else FDragOff := X - tr.Left;
+    DragBarHTo(X);
+    Exit;
+  end;
+  { from here on the position is in layout pixels }
+  X := Round(X / FZ);
+  Y := Round(Y / FZ);
+  FLastX := X;
+  FLastY := Y;
   if (HandleAt(X, Y) < 0) and ColumnBorderAt(X, Y, FColTable, FColIndex) then
   begin
     FColProps := FDoc.TableProps(FColTable);
@@ -2022,6 +2136,9 @@ var
 begin
   inherited MouseMove(Shift, X, Y);
   if FDragBar then begin DragBarTo(Y); Exit; end;
+  if FDragBarH then begin DragBarHTo(X); Exit; end;
+  X := Round(X / FZ);
+  Y := Round(Y / FZ);
   if FResizing then
   begin
     ResizeDrag(X);
@@ -2050,6 +2167,7 @@ begin
   inherited MouseUp(Button, Shift, X, Y);
   FDragging := False;
   FDragBar := False;
+  FDragBarH := False;
   if FColDrag then
   begin
     FColDrag := False;
@@ -2088,11 +2206,29 @@ begin
 end;
 
 function TRichView.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
+var
+  z: Integer;
 begin
   EnsureLayout;
-  FScrollY := Max(0, Min(FScrollY - WheelDelta div 2, Max(0, TotalH - ClientHeight)));
-  Redraw;
+  if (ssCtrl in Shift) and not FFlat then
+  begin
+    { Ctrl + wheel zooms }
+    z := FZoom + (WheelDelta div 120) * 10;
+    if WheelDelta <> 0 then SetZoom(z);
+  end
+  else if ssShift in Shift then
+  begin
+    FScrollX := FScrollX - Round(WheelDelta / 2 / FZ);
+    UpdateBar;
+    Redraw;
+  end
+  else
+  begin
+    FScrollY := Max(0, Min(FScrollY - Round(WheelDelta / 2 / FZ), Max(0, TotalH - VH)));
+    Redraw;
+  end;
   Result := True;
 end;
+
 
 end.
