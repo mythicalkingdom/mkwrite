@@ -5,13 +5,13 @@ unit uWriteMain;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
+  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
-    cmDark, cmStyles, cmUpdateStyle);
+    cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200);
 
   TMainForm = class(TForm)
   private
@@ -51,6 +51,8 @@ type
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
+    procedure EditLink;
+    procedure LinkClicked(Sender: TObject; const URL: string);
     procedure DoClose(Sender: TObject; var CanClose: Boolean);
     procedure LoadDemo;
   public
@@ -89,6 +91,7 @@ begin
   FView.OnState := @ViewState;
   FView.OnModified := @ViewModified;
   FView.OnHeaderFooter := @HeaderFooterRequest;
+  FView.OnLinkClick := @LinkClicked;
   FView.OnMouseDown := @ViewMouse;
   { the default font of a new document: a serif face that this system has }
   da := FView.Doc.DefaultAttrs;
@@ -170,6 +173,14 @@ begin
   FMenu.AddSep;
   Item('Bulleted List', cmBullets, VK_L, [ssCtrl, ssShift]);
   Item('Numbered List', cmNumbers, VK_N, [ssCtrl, ssShift]);
+  FMenu.AddSep;
+  Item('Single Line Spacing', cmSpace100);
+  Item('Line Spacing 1.15', cmSpace115);
+  Item('Line Spacing 1.5', cmSpace150);
+  Item('Double Line Spacing', cmSpace200);
+  FMenu.AddSep;
+  Item('Link...', cmLink, VK_K, [ssCtrl]);
+  Item('Remove Link', cmUnlink);
   FMenu.AddSep;
   Item('Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
   Item('Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
@@ -276,6 +287,12 @@ begin
     cmH3: FView.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
     cmUpdateStyle: FNotice := FView.UpdateStyleFromSelection;
+    cmSpace100: FView.SetLineSpacing(100);
+    cmSpace115: FView.SetLineSpacing(115);
+    cmSpace150: FView.SetLineSpacing(150);
+    cmSpace200: FView.SetLineSpacing(200);
+    cmUnlink: FView.SetLinkTarget('', '');
+    cmLink: EditLink;
     cmStyles:
       begin
         CloseFlatPopups;
@@ -452,6 +469,8 @@ begin
   end
   else
     FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
+  if (FView.LinkAtSelection <> '') and not noticeShown then
+    FStatus.LeftText := FStatus.LeftText + '     Link: ' + FView.LinkAtSelection + '  (Ctrl+click opens it)';
   FStatus.RightText := Format('%d words', [words]);
   missing := FView.Doc.ParaMissingParts(c.Para);
   if (Length(missing) > 0) and not noticeShown then
@@ -573,6 +592,34 @@ begin
   Result := True;
 end;
 
+procedure TMainForm.EditLink;
+var
+  url, linkText: string;
+  cur: string;
+begin
+  cur := FView.LinkAtSelection;
+  url := cur;
+  linkText := '';
+  case LinkDialog(Self, url, linkText, not FView.HasSelection and (cur = ''), cur <> '') of
+    lrOk: FView.SetLinkTarget(url, linkText);
+    lrRemove: FView.SetLinkTarget('', '');
+  end;
+end;
+
+{ Ctrl+click: only web and mail addresses are handed to the system; anything else (file:, a program) is not opened }
+procedure TMainForm.LinkClicked(Sender: TObject; const URL: string);
+var
+  u: string;
+begin
+  u := LowerCase(URL);
+  if (Copy(u, 1, 7) = 'http://') or (Copy(u, 1, 8) = 'https://') or (Copy(u, 1, 7) = 'mailto:') then
+  begin
+    if not OpenURL(URL) then FNotice := 'Could not open ' + URL;
+  end
+  else FNotice := 'Only web and mail links can be opened: ' + URL;
+  ViewState(nil);
+end;
+
 procedure TMainForm.DoExportPdf;
 begin
   with TSaveDialog.Create(Self) do
@@ -635,7 +682,7 @@ begin
   e := d.InsertText(e, ', directly underlined text', f);
   f := a; f.Props := OverlayChar(PropsSize(32), PropsColor($0000C0), []);
   e := d.InsertText(e, ', and big red text', f);
-  e := d.InsertText(e, ' all wrapped onto the lines of the page. Every paragraph here knows its style, so changing Heading 1 or Quote restyles all of it.'#10, a);
+  e := d.InsertText(e, ' all wrapped onto the lines of the page. Every paragraph here knows its style, so changing Heading 1 or Quote restyles all of it. Read more on the example site.'#10, a);
   e := d.InsertText(e, 'Seek ye first the kingdom of God, and his righteousness; and all these things shall be added unto you. Matthew 6:33 KJV'#10, a);
   { a dictionary entry: headword, pronunciation, part of speech, then the definition }
   f := a; f.Style := 'Headword';
@@ -652,6 +699,8 @@ begin
   { a list: bullets with a nested numbered list }
   e := d.InsertText(e, 'Lists are real: the markers are not text.'#10'Bullets and numbers'#10'Nested items'#10'Numbered one'#10'Numbered two'#10, a);
   e := d.InsertText(e, 'A centered line', a);
+  q := Pos('the example site', d.ParaText(2));
+  d.SetLink(DocPos(2, q - 1), DocPos(2, q - 1 + Length('the example site')), 'https://example.org/');
   d.SetParaStyle(0, 0, 'Title');
   d.SetParaStyle(1, 1, 'Heading 1');
   d.SetParaStyle(3, 3, 'Bible Quote');

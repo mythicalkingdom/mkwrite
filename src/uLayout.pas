@@ -24,6 +24,7 @@ type
     Text: UnicodeString;         { for a field: the value shown, which stands for one source character }
     Attrs: TCharAttrs;           { resolved }
     IsField: Boolean;
+    Link: string;                { the hyperlink the text belongs to, '' = none }
   end;
 
   TLine = record
@@ -100,6 +101,7 @@ type
     Start, SrcLen: Integer;      { the source characters it stands for }
     Attrs: TCharAttrs;
     IsField: Boolean;
+    Link: string;
   end;
 var
   st: TParaStyle;
@@ -130,7 +132,7 @@ var
       merged := False;
       m := Length(L.Segs) - 1;
       if (m >= 0) and (L.Segs[m].EndOff = cur[n].Start) and AttrsEqual(L.Segs[m].Attrs, cur[n].Attrs) and
-         not cur[n].IsField and not L.Segs[m].IsField then
+         (L.Segs[m].Link = cur[n].Link) and not cur[n].IsField and not L.Segs[m].IsField then
       begin
         L.Segs[m].Text := L.Segs[m].Text + cur[n].Text;
         L.Segs[m].EndOff := cur[n].Start + cur[n].SrcLen;
@@ -144,6 +146,7 @@ var
         L.Segs[m + 1].Text := cur[n].Text;
         L.Segs[m + 1].Attrs := cur[n].Attrs;
         L.Segs[m + 1].IsField := cur[n].IsField;
+        L.Segs[m + 1].Link := cur[n].Link;
       end;
     end;
     maxAsc := 0;
@@ -250,6 +253,7 @@ begin
         Start := base;
         SrcLen := Length(R.Text);
         IsField := True;
+        Link := R.Fmt.Link;
         Attrs := FDoc.ResolveRun(i, j);
       end;
       Inc(base, Length(R.Text));
@@ -268,6 +272,7 @@ begin
         Start := base + ws - 1;
         SrcLen := k - ws;
         IsField := False;
+        Link := R.Fmt.Link;
         Attrs := FDoc.ResolveRun(i, j);
       end;
     end;
@@ -298,6 +303,7 @@ begin
       cur[0].Start := a.Start;
       cur[0].SrcLen := k;
       cur[0].IsField := False;
+      cur[0].Link := a.Link;
       cur[0].Attrs := a.Attrs;
       atoms[ai].Text := Copy(a.Text, k + 1, Length(a.Text));
       atoms[ai].Start := a.Start + k;

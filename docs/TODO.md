@@ -7,8 +7,8 @@
   in `FormKey` / `TFlatMenuBar.FindShortcut`, and should be switchable so it does not clash with the CUA keys.
 - Real tables (model, layout across pages, cell editing, ODT, PDF, Markdown import). Cells will hold paragraphs, so
   lists inside cells must keep working.
-- Links (hyperlinks as a run property: model, ODT `text:a`, PDF link annotations, Markdown `[text](url)` import,
-  open on Ctrl+click). Today they are reduced to their text.
+- Links: bookmarks and links inside the document (`#name`), a hand cursor when hovering with Ctrl, and
+  link checking. (Links to web and mail addresses work: Format > Link, Ctrl+K; Ctrl+click opens them.)
 - Images in the model, layout, ODT and PDF.
 - Lists: choose the numbering format and bullet characters, restart or continue numbering, start at a number
   (Markdown `3.` starts at 1 for now), list styles as a separate style kind.
@@ -21,6 +21,7 @@
 - A flat colour picker (the Styles dialog uses the native colour dialog).
 
 ## View
+- Line spacing: a toolbar control and "before / after paragraph" spacing commands (Format has 1.0, 1.15, 1.5 and 2.0).
 - Zoom for the page view (HiDPI: the page is drawn 1:1 at 96 dpi).
 - Filter the font list in the font combo.
 

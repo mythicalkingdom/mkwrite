@@ -411,6 +411,7 @@ begin
   Result.SetAttribute('xmlns:style', 'urn:oasis:names:tc:opendocument:xmlns:style:1.0');
   Result.SetAttribute('xmlns:text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
   Result.SetAttribute('xmlns:fo', 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0');
+  Result.SetAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
   Result.SetAttribute('xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0');
   Result.SetAttribute('xmlns:mkw', NS_MKW);
   Result.SetAttribute('office:version', '1.2');
@@ -539,7 +540,8 @@ var
     i, j: Integer;
     P: TPara;
     R: TRun;
-    pel, e, target, fe, container: TDOMElement;
+    pel, e, target, fe, container, linkEl, host: TDOMElement;
+    linkURL: string;
     pname, tname, ftag: string;
     prevSpace: Boolean;
     dp: TParaProps;
@@ -611,17 +613,29 @@ var
       else pel := NewEl(cd, container, 'text:p');
       pel.SetAttribute('text:style-name', W(pname));
       prevSpace := True;
+      linkEl := nil;
+      linkURL := '';
       for j := 0 to High(P.Runs) do
       begin
         R := P.Runs[j];
         if (R.Text = '') and not ((d.ParaLength(i) = 0) and not FormatEqual(R.Fmt, EmptyFormat)) then Continue;
-        if (R.Fmt.Style = '') and (R.Fmt.Props.Has = []) then target := pel
+        { runs of one link share one text:a }
+        if R.Fmt.Link = '' then linkEl := nil
+        else if (linkEl = nil) or (linkURL <> R.Fmt.Link) then
+        begin
+          linkEl := NewEl(cd, pel, 'text:a');
+          linkEl.SetAttribute('xlink:type', 'simple');
+          linkEl.SetAttribute('xlink:href', W(R.Fmt.Link));
+          linkURL := R.Fmt.Link;
+        end;
+        if linkEl <> nil then host := linkEl else host := pel;
+        if (R.Fmt.Style = '') and (R.Fmt.Props.Has = []) then target := host
         else
         begin
           if R.Fmt.Props.Has = [] then tname := EncName(R.Fmt.Style)
           else if R.Fmt.Style = '' then tname := TextAutoName('', R.Fmt.Props)
           else tname := TextAutoName(EncName(R.Fmt.Style), R.Fmt.Props);
-          target := NewEl(cd, pel, 'text:span');
+          target := NewEl(cd, host, 'text:span');
           target.SetAttribute('text:style-name', W(tname));
         end;
         if R.Fmt.Field <> fkNone then
@@ -1306,8 +1320,13 @@ var
                       (tag = 'text:soft-page-break') then
               else
               begin
-                if tag = 'text:a' then Warn('links were turned into plain text');
-                Walk(c, f);
+                if tag = 'text:a' then
+                begin
+                  ff := SpanFormat(TDOMElement(c), f);
+                  ff.Link := Attr(TDOMElement(c), 'xlink:href');
+                  Walk(c, ff);
+                end
+                else Walk(c, f);
               end;
             end;
         end;

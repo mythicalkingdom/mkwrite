@@ -129,6 +129,7 @@ type
     Style: string;           { character style name, '' = none }
     Props: TCharProps;
     Field: TFieldKind;       { fkNone for ordinary text; a field run is always exactly one character, FieldChar }
+    Link: string;            { target of a hyperlink (an address, UTF-8), '' = not a link; looks come from the character style Hyperlink }
   end;
 
   TRun = record
@@ -282,6 +283,11 @@ type
     { overlay direct character properties on a range; Drop removes direct properties of those fields }
     procedure ApplyChar(a, b: TDocPos; const Props: TCharProps; Drop: TCharFields = []);
     procedure SetCharStyle(a, b: TDocPos; const Name: string);
+    { make the text from a to b a hyperlink to URL (it gets the character style Hyperlink), or with '' not a link }
+    procedure SetLink(a, b: TDocPos; const URL: string);
+    function LinkAt(p: TDocPos): string;                     { the link the caret at p is in or at the edge of }
+    function LinkInside(p: TDocPos): Boolean;                { p is between two characters of one link }
+    function LinkRange(p: TDocPos; out a, b: TDocPos): Boolean;   { the whole link at p }
     procedure ApplyPara(FirstPara, LastPara: Integer; const Props: TParaProps; Drop: TParaFields = []);
     procedure SetParaStyle(FirstPara, LastPara: Integer; const Name: string; ClearDirect: Boolean = True);
 
@@ -319,6 +325,7 @@ procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
 implementation
 
 const
+  HyperlinkStyle = 'Hyperlink';
   FlagFields: array[TFontFlag] of TCharField = (cfBold, cfItalic, cfUnderline, cfStrike);
   MaxChain = 16;
 
@@ -412,7 +419,7 @@ end;
 
 function FormatEqual(const a, b: TRunFormat): Boolean;
 begin
-  Result := (a.Style = b.Style) and (a.Field = b.Field) and PropsEqual(a.Props, b.Props);
+  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
 end;
 
 function EmptyFormat: TRunFormat;
@@ -608,12 +615,19 @@ end;
 
 { change the format of Lo..Hi of a paragraph: overlay properties, and/or set the character style }
 procedure ChangeRange(var P: TPara; Lo, Hi: Integer; const Props: TCharProps; Drop: TCharFields;
-  SetStyle: Boolean; const StyleName: string);
+  SetStyle: Boolean; const StyleName: string; SetLink: Boolean = False; const LinkURL: string = '');
 
   procedure Change(var f: TRunFormat);
   begin
     f.Props := OverlayChar(f.Props, Props, Drop);
     if SetStyle then f.Style := StyleName;
+    if SetLink then
+    begin
+      f.Link := LinkURL;
+      { a link looks like the Hyperlink style; taking the link away takes that look away }
+      if LinkURL <> '' then f.Style := HyperlinkStyle
+      else if f.Style = HyperlinkStyle then f.Style := '';
+    end;
   end;
 
 var
@@ -661,7 +675,7 @@ begin
   FDefault.FontName := 'Liberation Serif';
   FDefault.SizeHalfPt := 24;      { 12 pt }
   FDefaultStyle := Default(TParaStyle);
-  FDefaultStyle.LinePercent := 100;
+  FDefaultStyle.LinePercent := 115;
   FPage := LetterPage;
   Clear;
 end;
@@ -859,6 +873,15 @@ begin
   s.Role := 'strong';
   s.Char.Has := [cfBold];
   s.Char.Flags := [ffBold];
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := HyperlinkStyle;
+  s.Kind := skCharacter;
+  s.Role := 'hyperlink';
+  s.Char.Has := [cfColor, cfUnderline];
+  s.Char.Color := $0563C1;
+  s.Char.Flags := [ffUnderline];
   DefineStyle(s);
 
   s := Default(TStyleDef);
@@ -1720,6 +1743,90 @@ begin
     ChangeRange(Res[i], Lo, Hi, Props, Drop, False, '');
   end;
   ReplaceParas(a.Para, Length(Res), Res);
+end;
+
+procedure TRichDoc.SetLink(a, b: TDocPos; const URL: string);
+var
+  i, Lo, Hi: Integer;
+  Res: TParaArray;
+  s: TStyleDef;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then begin SetLink(b, a, URL); Exit; end;
+  if Compare(a, b) = 0 then Exit;
+  if (URL <> '') and not FindStyle(HyperlinkStyle, i) then
+  begin
+    s := Default(TStyleDef);
+    s.Name := HyperlinkStyle; s.Kind := skCharacter; s.Role := 'hyperlink';
+    s.Char.Has := [cfColor, cfUnderline];
+    s.Char.Color := $0563C1;
+    s.Char.Flags := [ffUnderline];
+    DefineStyle(s);
+  end;
+  Res := Copy(FParas, a.Para, b.Para - a.Para + 1);
+  for i := 0 to High(Res) do
+  begin
+    Lo := 0;
+    Hi := RunsLength(Res[i].Runs);
+    if i = 0 then Lo := a.Offset;
+    if a.Para + i = b.Para then Hi := b.Offset;
+    ChangeRange(Res[i], Lo, Hi, Default(TCharProps), [], False, '', True, URL);
+  end;
+  ReplaceParas(a.Para, Length(Res), Res);
+end;
+
+{ the format of the character at offset o (0-based) of paragraph i }
+function CharFormatAt(const P: TPara; o: Integer): TRunFormat;
+var
+  j, rs: Integer;
+begin
+  rs := 0;
+  for j := 0 to High(P.Runs) do
+  begin
+    if o < rs + Length(P.Runs[j].Text) then Exit(P.Runs[j].Fmt);
+    Inc(rs, Length(P.Runs[j].Text));
+  end;
+  Result := EmptyFormat;
+end;
+
+function TRichDoc.LinkInside(p: TDocPos): Boolean;
+begin
+  p := Clamp(p);
+  Result := False;
+  if (p.Offset <= 0) or (p.Offset >= ParaLength(p.Para)) then Exit;
+  Result := (CharFormatAt(FParas[p.Para], p.Offset - 1).Link <> '') and
+    (CharFormatAt(FParas[p.Para], p.Offset - 1).Link = CharFormatAt(FParas[p.Para], p.Offset).Link);
+end;
+
+function TRichDoc.LinkAt(p: TDocPos): string;
+begin
+  p := Clamp(p);
+  Result := '';
+  if p.Offset < ParaLength(p.Para) then Result := CharFormatAt(FParas[p.Para], p.Offset).Link;
+  if (Result = '') and (p.Offset > 0) then Result := CharFormatAt(FParas[p.Para], p.Offset - 1).Link;
+end;
+
+function TRichDoc.LinkRange(p: TDocPos; out a, b: TDocPos): Boolean;
+var
+  url: string;
+  lo, hi, n: Integer;
+begin
+  p := Clamp(p);
+  url := LinkAt(p);
+  Result := url <> '';
+  a := p;
+  b := p;
+  if not Result then Exit;
+  n := ParaLength(p.Para);
+  { start from a character that is in the link }
+  lo := p.Offset;
+  if (lo >= n) or (CharFormatAt(FParas[p.Para], lo).Link <> url) then Dec(lo);
+  hi := lo;
+  while (lo > 0) and (CharFormatAt(FParas[p.Para], lo - 1).Link = url) do Dec(lo);
+  while (hi < n) and (CharFormatAt(FParas[p.Para], hi).Link = url) do Inc(hi);
+  a := DocPos(p.Para, lo);
+  b := DocPos(p.Para, hi);
 end;
 
 procedure TRichDoc.SetCharStyle(a, b: TDocPos; const Name: string);

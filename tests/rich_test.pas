@@ -24,6 +24,7 @@ begin
 end;
 
 var
+  pa, pb: TDocPos;
   before: array[0..9] of TCharAttrs;
   bstyle: TParaStyle;
   quoteParas: TParaProps;
@@ -219,7 +220,7 @@ begin
   s.Name := 'Loop A'; s.BasedOn := 'Loop B'; d.DefineStyle(s);
   s.Name := 'Loop B'; s.BasedOn := 'Loop A'; d.DefineStyle(s);
   d.SetParaStyle(0, 0, 'Loop A');
-  Check(d.ParaStyle(0).LinePercent = 100, 'cycle does not hang');
+  Check(d.ParaStyle(0).LinePercent = d.DefaultStyle.LinePercent, 'cycle does not hang');
 
   { GetText of a range }
   d.SetPlainText('abc'#10'def'#10'ghi');
@@ -429,6 +430,30 @@ begin
   d.InsertText(DocPos(0, 4), #10'next', EmptyFormat);
   Check((d.ParaCount = 2) and (d.ParaStyle(1).ListKind = lkBullet) and (d.ParaStyle(1).ListLevel = 2), 'Enter in an item makes another item');
   Check(not ParaPropsEqual(pm, Default(TParaProps)), 'list fields take part in comparisons');
+
+  { ---- links ---- }
+  d.Clear;
+  d.SetPlainText('see the site now');
+  d.ClearUndo;
+  d.SetLink(DocPos(0, 4), DocPos(0, 12), 'http://example.org/');
+  Check((d.LinkAt(DocPos(0, 6)) = 'http://example.org/') and (d.LinkAt(DocPos(0, 1)) = ''), 'text becomes a link');
+  Check((d.Run(0, 1).Text = 'the site') and (d.Run(0, 1).Fmt.Style = 'Hyperlink'), 'it gets the Hyperlink style');
+  Check(ffUnderline in d.ResolveRun(0, 1).Flags, 'which makes it look like a link');
+  Check(d.LinkRange(DocPos(0, 7), pa, pb) and (pa.Offset = 4) and (pb.Offset = 12), 'the extent of the link');
+  Check(d.LinkInside(DocPos(0, 7)) and not d.LinkInside(DocPos(0, 4)) and not d.LinkInside(DocPos(0, 12)), 'inside a link, not at its edges');
+  d.SetLink(DocPos(0, 8), DocPos(0, 10), 'http://other/');
+  Check((d.LinkAt(DocPos(0, 9)) = 'http://other/') and (d.LinkAt(DocPos(0, 5)) = 'http://example.org/'), 'a link can be split');
+  d.SetLink(DocPos(0, 8), DocPos(0, 10), 'http://example.org/');
+  Check(d.RunCount(0) = 3, 'equal neighbours merge again');
+  d.SetLink(DocPos(0, 0), DocPos(0, 16), '');
+  Check((d.LinkAt(DocPos(0, 6)) = '') and (d.RunCount(0) = 1) and (d.Run(0, 0).Fmt.Style = ''), 'removing the link removes its look');
+  d.Undo;
+  Check(d.LinkAt(DocPos(0, 6)) <> '', 'undo');
+  d.Undo; d.Undo; d.Undo;
+  Check(d.LinkAt(DocPos(0, 6)) = '', 'undo all');
+  d.SetLink(DocPos(0, 4), DocPos(0, 12), 'x');
+  d.SetCharStyle(DocPos(0, 5), DocPos(0, 7), 'Strong');
+  Check(d.LinkAt(DocPos(0, 6)) = 'x', 'a character style leaves the link alone');
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');

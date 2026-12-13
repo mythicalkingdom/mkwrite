@@ -45,8 +45,13 @@ var
   pr: TParaProps;
   fl: TLineArray;
   fh: Integer;
+  dst: TParaStyle;
 begin
   d := TRichDoc.Create;
+  { the tests count lines of the font's own height }
+  dst := d.DefaultStyle;
+  dst.LinePercent := 100;
+  d.DefaultStyle := dst;
   m := TFake.Create;
   L := TLayout.Create(d, m);
 

@@ -61,7 +61,7 @@ begin
     for j := 0 to d.RunCount(i) - 1 do
     begin
       r := d.Run(i, j);
-      Result += '  run [' + string(UTF8Encode(r.Text)) + '] cs=' + r.Fmt.Style + ' props:' + CP(r.Fmt.Props) + LineEnding;
+      Result += '  run [' + string(UTF8Encode(r.Text)) + '] cs=' + r.Fmt.Style + ' link=' + r.Fmt.Link + ' props:' + CP(r.Fmt.Props) + LineEnding;
     end;
   end;
 end;
@@ -243,6 +243,24 @@ begin
   Check(e.ParaStyle(11).ListKind = lkNone, 'a list style paragraph with the bullet removed');
   Check(warns.Count = 0, 'no warnings: ' + warns.Text);
   DeleteFile(fn + 'L.odt');
+
+  { ---- links ---- }
+  d.Free; e.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('go to the site and the other site now'#10'a plain paragraph');
+  d.SetLink(DocPos(0, 6), DocPos(0, 18), 'http://example.org/a?b=1&c=2');
+  d.ApplyChar(DocPos(0, 10), DocPos(0, 13), PropsFlag(ffBold, True));
+  d.SetLink(DocPos(0, 27), DocPos(0, 32), 'mailto:me@example.org');
+  SaveOdt(d, fn + 'K.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'K.odt', warns);
+  Check(Dump(e) = Dump(d), 'links survive a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check((e.LinkAt(DocPos(0, 8)) = 'http://example.org/a?b=1&c=2') and (e.LinkAt(DocPos(0, 12)) = 'http://example.org/a?b=1&c=2'), 'the address, also across a bold part');
+  Check((e.LinkAt(DocPos(0, 29)) = 'mailto:me@example.org') and (e.LinkAt(DocPos(0, 20)) = ''), 'a second link');
+  Check(warns.Count = 0, 'no warnings for links: ' + warns.Text);
+  DeleteFile(fn + 'K.odt');
 
   d.Free; e.Free; warns.Free;
 

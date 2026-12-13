@@ -11,6 +11,8 @@ uses
   BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout;
 
 type
+  TLinkEvent = procedure(Sender: TObject; const URL: string) of object;
+
   TRichView = class;
 
   { measures text with the view's canvas, for the layout }
@@ -45,6 +47,7 @@ type
     FOnState: TNotifyEvent;
     FOnModified: TNotifyEvent;
     FOnHeaderFooter: TNotifyEvent;
+    FOnLink: TLinkEvent;
     FOwnsDoc, FFlat, FReadOnly: Boolean;
     FLastX, FLastY: Integer;
     procedure Redraw;
@@ -104,6 +107,7 @@ type
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
     property OnMouseDown;
+    property OnLinkClick: TLinkEvent read FOnLink write FOnLink;                          { Ctrl+click on a link }
     property OnHeaderFooter: TNotifyEvent read FOnHeaderFooter write FOnHeaderFooter;   { double click in a page's header or footer area }
 
     procedure NewDocument;
@@ -133,7 +137,13 @@ type
     procedure SetParaStyleName(const StyleName: string);
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
+    procedure SetLineSpacing(Percent: Integer);     { of the paragraphs of the selection }
     procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
+    function HasSelection: Boolean;
+    function LinkAtSelection: string;               { the link at the caret, or at the start of the selection }
+    { make the selection (or the link at the caret) a link to URL, '' = no link; Text: the text of a new link when
+      nothing is selected and the caret is not in a link }
+    procedure SetLinkTarget(const URL, LinkText: string);
     function ListLevelBy(Para, Delta: Integer): Boolean;   { move a list item to another level; False if it is no item or cannot }
     function EndListItem(Para: Integer): Boolean;           { an empty item: one level out, or no longer an item }
     procedure TogglePageBreakBefore;
@@ -797,7 +807,16 @@ begin
     else Result := FDoc.FormatAt(a);
   end
   else if FPendingValid then Result := FPending
-  else Result := FDoc.FormatAt(FCaret);
+  else
+  begin
+    Result := FDoc.FormatAt(FCaret);
+    { text typed at the edge of a link is not part of the link }
+    if (Result.Link <> '') and not FDoc.LinkInside(FCaret) then
+    begin
+      Result.Link := '';
+      if Result.Style = 'Hyperlink' then Result.Style := '';
+    end;
+  end;
 end;
 
 function TRichView.CurrentStyleName: string;
@@ -979,6 +998,18 @@ begin
   StateChanged;
 end;
 
+procedure TRichView.SetLineSpacing(Percent: Integer);
+var
+  m: TParaProps;
+begin
+  FTyping := False;
+  m := Default(TParaProps);
+  m.Has := [pfLine];
+  m.V.LinePercent := Percent;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
 procedure TRichView.ToggleList(Kind: TListKind);
 var
   m: TParaProps;
@@ -1004,6 +1035,45 @@ begin
       if st.ListKind <> lkNone then m.V.ListLevel := st.ListLevel;
     end;
     FDoc.ApplyPara(i, i, m);
+  end;
+  StateChanged;
+end;
+
+function TRichView.HasSelection: Boolean;
+begin
+  Result := HasSel;
+end;
+
+function TRichView.LinkAtSelection: string;
+var
+  a, b: TDocPos;
+begin
+  SelBounds(a, b);
+  if HasSel then Result := FDoc.LinkAt(DocPos(a.Para, Min(a.Offset + 1, FDoc.ParaLength(a.Para))))
+  else Result := FDoc.LinkAt(FCaret);
+end;
+
+procedure TRichView.SetLinkTarget(const URL, LinkText: string);
+var
+  a, b: TDocPos;
+  f: TRunFormat;
+begin
+  FTyping := False;
+  FPendingValid := False;
+  if HasSel then
+  begin
+    SelBounds(a, b);
+    FDoc.SetLink(a, b, URL);
+  end
+  else if FDoc.LinkRange(FCaret, a, b) then FDoc.SetLink(a, b, URL)
+  else if (URL <> '') and (LinkText <> '') then
+  begin
+    f := FDoc.FormatAt(FCaret);
+    f.Link := URL;
+    f.Style := 'Hyperlink';
+    FCaret := FDoc.InsertText(FCaret, UTF8Decode(LinkText), f);
+    FAnchor := FCaret;
+    CaretMoved;
   end;
   StateChanged;
 end;
@@ -1167,6 +1237,7 @@ end;
 procedure TRichView.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   tr: TRect;
+  pos: TDocPos;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
@@ -1179,6 +1250,16 @@ begin
     if (Y < tr.Top) or (Y >= tr.Bottom) then FDragOff := (tr.Bottom - tr.Top) div 2 else FDragOff := Y - tr.Top;
     DragBarTo(Y);
     Exit;
+  end;
+  if (ssCtrl in Shift) and Assigned(FOnLink) then
+  begin
+    { Ctrl+click on a link follows it }
+    pos := PosFromXY(X, Y);
+    if FDoc.LinkAt(pos) <> '' then
+    begin
+      FOnLink(Self, FDoc.LinkAt(pos));
+      Exit;
+    end;
   end;
   SetCaret(PosFromXY(X, Y), ssShift in Shift);
   FDragging := True;

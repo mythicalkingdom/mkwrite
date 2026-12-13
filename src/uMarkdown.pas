@@ -12,7 +12,7 @@ unit uMarkdown;
     *italic* _italic_               character style Emphasis (both: Strong plus direct italic)
     `code`                          character style Code
     ~~strike~~                      direct strike-through
-    [text](url)                     the text (links are not supported by the model)
+    [text](url), <url>              a hyperlink (character style Hyperlink)
     ![alt](url)                     the alt text (there are no images yet)
     tables                          one paragraph per row, cells separated by |
     horizontal rules                dropped
@@ -31,6 +31,7 @@ type
   TSpan = record
     Text: UnicodeString;
     Strong, Emph, Strike, Code: Boolean;
+    Link: string;                { UTF-8 }
   end;
   TSpanArray = array of TSpan;
 
@@ -45,8 +46,8 @@ type
   TImporter = class
   private
     FParas: array of TMdPara;
-    FTables, FRules, FImages, FLinks: Boolean;
-    procedure Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; var Spans: TSpanArray);
+    FTables, FRules, FImages: Boolean;
+    procedure Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; const Link: string; var Spans: TSpanArray);
     procedure Emit(const AStyle: string; ALevel: Integer; const AText: UnicodeString; Raw: Boolean);
     procedure Blocks(const L: TLines; Quote: Boolean);
   public
@@ -220,7 +221,7 @@ end;
 
 { ---- inline ---- }
 
-procedure AddSpan(var Spans: TSpanArray; const AText: UnicodeString; AStrong, AEmph, AStrike, ACode: Boolean);
+procedure AddSpan(var Spans: TSpanArray; const AText: UnicodeString; AStrong, AEmph, AStrike, ACode: Boolean; const ALink: string);
 begin
   if AText = '' then Exit;
   SetLength(Spans, Length(Spans) + 1);
@@ -231,20 +232,21 @@ begin
     Emph := AEmph;
     Strike := AStrike;
     Code := ACode;
+    Link := ALink;
   end;
 end;
 
-procedure TImporter.Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; var Spans: TSpanArray);
+procedure TImporter.Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; const Link: string; var Spans: TSpanArray);
 var
   buf: UnicodeString;
   i, n, j, r, depth: Integer;
   c: WideChar;
-  inner: UnicodeString;
+  inner, url: UnicodeString;
   found: Boolean;
 
   procedure Flush;
   begin
-    if buf <> '' then AddSpan(Spans, buf, Strong, Emph, Strike, False);
+    if buf <> '' then AddSpan(Spans, buf, Strong, Emph, Strike, False, Link);
     buf := '';
   end;
 
@@ -311,7 +313,7 @@ begin
         inner := Copy(s, i + n, j - i - n);
         if (Length(inner) > 1) and (inner[1] = ' ') and (inner[Length(inner)] = ' ') then
           inner := Copy(inner, 2, Length(inner) - 2);
-        AddSpan(Spans, inner, Strong, Emph, Strike, True);
+        AddSpan(Spans, inner, Strong, Emph, Strike, True, Link);
         i := j + n;
       end
       else
@@ -331,7 +333,7 @@ begin
         if j > 0 then
         begin
           Flush;
-          Inline(Copy(s, i + n, j - i - n), Strong or (n >= 2), Emph or (n = 1) or (n = 3), Strike, Spans);
+          Inline(Copy(s, i + n, j - i - n), Strong or (n >= 2), Emph or (n = 1) or (n = 3), Strike, Link, Spans);
           i := j + n;
           found := True;
         end;
@@ -346,7 +348,7 @@ begin
     begin
       j := FindClose(i + 2, '~', 2);
       Flush;
-      Inline(Copy(s, i + 2, j - i - 2), Strong, Emph, True, Spans);
+      Inline(Copy(s, i + 2, j - i - 2), Strong, Emph, True, Link, Spans);
       i := j + 2;
     end
     else if (c = '[') or ((c = '!') and (i < Length(s)) and (s[i + 1] = '[')) then
@@ -378,8 +380,21 @@ begin
         begin
           Flush;
           inner := Copy(s, n + 1, j - n - 1);
-          if c = '!' then FImages := True else FLinks := True;
-          Inline(inner, Strong, Emph, Strike, Spans);
+          url := Copy(s, j + 2, r - j - 2);
+          if c = '!' then
+          begin
+            FImages := True;
+            Inline(inner, Strong, Emph, Strike, Link, Spans);
+          end
+          else
+          begin
+            { the address, without an optional title after a space and without <> }
+            url := Trim(url);
+            if Pos(' ', url) > 0 then url := Copy(url, 1, Pos(' ', url) - 1);
+            if (Length(url) > 1) and (url[1] = '<') and (url[Length(url)] = '>') then url := Copy(url, 2, Length(url) - 2);
+            if url = '' then Inline(inner, Strong, Emph, Strike, Link, Spans)
+            else Inline(inner, Strong, Emph, Strike, UTF8Encode(url), Spans);
+          end;
           i := r + 1;
           found := True;
         end;
@@ -396,7 +411,8 @@ begin
       while (j <= Length(s)) and (s[j] <> '>') and not IsSpace(s[j]) do Inc(j);
       if (j <= Length(s)) and (s[j] = '>') and ((Pos('://', Copy(s, i, j - i)) > 0) or (Pos('@', Copy(s, i, j - i)) > 0)) then
       begin
-        buf := buf + Copy(s, i + 1, j - i - 1);
+        Flush;
+        AddSpan(Spans, Copy(s, i + 1, j - i - 1), Strong, Emph, Strike, False, UTF8Encode(Copy(s, i + 1, j - i - 1)));
         i := j + 1;
       end
       else
@@ -421,8 +437,8 @@ begin
   P.Style := AStyle;
   P.Level := ALevel;
   P.Spans := nil;
-  if Raw then AddSpan(P.Spans, AText, False, False, False, False)
-  else Inline(AText, False, False, False, P.Spans);
+  if Raw then AddSpan(P.Spans, AText, False, False, False, False, '')
+  else Inline(AText, False, False, False, '', P.Spans);
   SetLength(FParas, Length(FParas) + 1);
   FParas[High(FParas)] := P;
 end;
@@ -677,12 +693,20 @@ begin
       begin
         f := EmptyFormat;
         if Code then f.Style := 'Code'
+        else if Link <> '' then
+        begin
+          { a link looks like Hyperlink; bold and italic inside it are direct formatting }
+          f.Style := 'Hyperlink';
+          if Strong then f.Props := PropsFlag(ffBold, True);
+          if Emph then f.Props := OverlayChar(f.Props, PropsFlag(ffItalic, True), []);
+        end
         else if Strong then
         begin
           f.Style := 'Strong';
           if Emph then f.Props := PropsFlag(ffItalic, True);
         end
         else if Emph then f.Style := 'Emphasis';
+        f.Link := Link;
         if Strike then f.Props := OverlayChar(f.Props, PropsFlag(ffStrike, True), []);
         e := Doc.InsertText(e, Text, f);
       end;
@@ -703,7 +727,6 @@ begin
     if FTables then Warnings.Add('Tables were imported as plain rows of text.');
     if FRules then Warnings.Add('Horizontal rules were dropped.');
     if FImages then Warnings.Add('Images were replaced by their description.');
-    if FLinks then Warnings.Add('Links were replaced by their text.');
   end;
 end;
 

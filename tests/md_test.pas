@@ -75,7 +75,11 @@ begin
   Imp('See [the site](http://x.org/a_b_c) and ![logo](l.png) and <http://y.org>.'#10#10'snake_case_name and a*b*c.');
   Check(d.ParaText(0) = 'See the site and logo and http://y.org.', 'links, images, autolinks: ' + d.ParaText(0));
   Check(d.ParaText(1) = 'snake_case_name and abc.', 'underscores inside words are text, * inside words is emphasis: ' + d.ParaText(1));
-  Check(w.Count = 2, 'warns about links and images');
+  Check((d.LinkAt(DocPos(0, 6)) = 'http://x.org/a_b_c') and (d.LinkAt(DocPos(0, 0)) = ''), 'a link has its address');
+  Check((d.ParaAt(0).Runs[1].Text = 'the site') and (d.ParaAt(0).Runs[1].Fmt.Style = 'Hyperlink'), 'and the Hyperlink style');
+  Check(d.LinkAt(DocPos(0, Pos('logo', d.ParaText(0)))) = '', 'an image is no link');
+  Check(d.LinkAt(DocPos(0, Length(d.ParaText(0)) - 3)) = 'http://y.org', 'an autolink');
+  Check(w.Count = 1, 'warns only about the image: ' + w.Text);
 
   Imp('a \*literal\* star'#10#10'| a | b |'#10'|---|---|'#10'| 1 | 2 |'#10#10'---'#10'end');
   Check(d.ParaText(0) = 'a *literal* star', 'escapes');
