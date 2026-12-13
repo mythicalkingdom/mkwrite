@@ -60,14 +60,21 @@ type
     LeftIndent, FirstIndent, RightIndent: Integer;   { twips; FirstIndent is relative to LeftIndent }
     SpaceBefore, SpaceAfter: Integer;                { twips }
     LinePercent: Integer;                            { 100 = single }
+    BreakBefore: Boolean;                            { start a new page }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak);
   TParaFields = set of TParaField;
 
   TParaProps = record
     Has: TParaFields;
     V: TParaStyle;
+  end;
+
+  { page size and margins of the document, in twips }
+  TPageSetup = record
+    Width, Height: Integer;
+    MarginTop, MarginBottom, MarginLeft, MarginRight: Integer;
   end;
 
   TStyleKind = (skParagraph, skCharacter);
@@ -137,6 +144,8 @@ type
     FDefaultStyle: TParaStyle;
     FOnChange: TNotifyEvent;
     FCoalesce: Boolean;
+    FPage: TPageSetup;
+    procedure SetPage(const v: TPageSetup);
     procedure RawSplice(First, Count: Integer; const NewParas: TParaArray);
     procedure ReplaceParas(First, OldCount: Integer; const NewParas: TParaArray);
     procedure Swap(var From, ToStack: TUndoStack);
@@ -153,6 +162,7 @@ type
     { while True, an edit that replaces exactly the paragraphs the previous edit produced is merged into it, so a run
       of typed characters undoes as one step }
     property Coalesce: Boolean read FCoalesce write FCoalesce;
+    property PageSetup: TPageSetup read FPage write SetPage;
 
     { style sheet }
     procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
@@ -219,6 +229,8 @@ function PropsColor(Color: Cardinal): TCharProps;
 function PropsFlag(f: TFontFlag; On: Boolean): TCharProps;
 function ParaAlign(a: TParaAlign): TParaProps;
 function FlagField(f: TFontFlag): TCharField;
+function LetterPage: TPageSetup;
+function A4Page: TPageSetup;
 function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
 procedure ResolveCharInto(var a: TCharAttrs; const p: TCharProps);
 procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
@@ -273,6 +285,7 @@ begin
   if (pfBefore in a.Has) and (a.V.SpaceBefore <> b.V.SpaceBefore) then Exit;
   if (pfAfter in a.Has) and (a.V.SpaceAfter <> b.V.SpaceAfter) then Exit;
   if (pfLine in a.Has) and (a.V.LinePercent <> b.V.LinePercent) then Exit;
+  if (pfBreak in a.Has) and (a.V.BreakBefore <> b.V.BreakBefore) then Exit;
   Result := True;
 end;
 
@@ -312,6 +325,18 @@ begin
   Result := Default(TCharProps);
   Result.Has := [FlagFields[f]];
   if On then Result.Flags := [f];
+end;
+
+function LetterPage: TPageSetup;
+begin
+  Result.Width := 12240; Result.Height := 15840;
+  Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
+end;
+
+function A4Page: TPageSetup;
+begin
+  Result.Width := 11906; Result.Height := 16838;
+  Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
 end;
 
 function ParaAlign(a: TParaAlign): TParaProps;
@@ -354,6 +379,7 @@ begin
   if pfBefore in over.Has then Result.V.SpaceBefore := over.V.SpaceBefore;
   if pfAfter in over.Has then Result.V.SpaceAfter := over.V.SpaceAfter;
   if pfLine in over.Has then Result.V.LinePercent := over.V.LinePercent;
+  if pfBreak in over.Has then Result.V.BreakBefore := over.V.BreakBefore;
   Result.Has := Result.Has + over.Has;
 end;
 
@@ -377,6 +403,7 @@ begin
   if pfBefore in p.Has then s.SpaceBefore := p.V.SpaceBefore;
   if pfAfter in p.Has then s.SpaceAfter := p.V.SpaceAfter;
   if pfLine in p.Has then s.LinePercent := p.V.LinePercent;
+  if pfBreak in p.Has then s.BreakBefore := p.V.BreakBefore;
 end;
 
 procedure AddRun(var Runs: TRunArray; const Text: UnicodeString; const Fmt: TRunFormat);
@@ -509,6 +536,7 @@ begin
   FDefault.SizeHalfPt := 24;      { 12 pt }
   FDefaultStyle := Default(TParaStyle);
   FDefaultStyle.LinePercent := 100;
+  FPage := LetterPage;
   Clear;
 end;
 
@@ -521,11 +549,18 @@ end;
 
 procedure TRichDoc.Clear;
 begin
+  FPage := LetterPage;
   ResetStyles;
   SetLength(FParas, 1);
   FParas[0] := NewEmptyPara('Normal', EmptyFormat);
   FUndo := nil;
   FRedo := nil;
+  Changed;
+end;
+
+procedure TRichDoc.SetPage(const v: TPageSetup);
+begin
+  FPage := v;
   Changed;
 end;
 

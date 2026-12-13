@@ -30,6 +30,7 @@ begin
   if pfBefore in p.Has then Result += ' before=' + IntToStr(p.V.SpaceBefore);
   if pfAfter in p.Has then Result += ' after=' + IntToStr(p.V.SpaceAfter);
   if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
+  if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
 end;
 
 { everything the model holds, as text, to compare two documents }
@@ -40,6 +41,8 @@ var
   r: TRun;
 begin
   Result := 'default: ' + d.DefaultAttrs.FontName + ' ' + IntToStr(d.DefaultAttrs.SizeHalfPt) + LineEnding;
+  with d.PageSetup do
+    Result += 'page ' + IntToStr(Width) + 'x' + IntToStr(Height) + ' margins ' + IntToStr(MarginTop) + ',' + IntToStr(MarginBottom) + ',' + IntToStr(MarginLeft) + ',' + IntToStr(MarginRight) + LineEnding;
   for i := 0 to d.StyleCount - 1 do
   begin
     s := d.StyleAt(i);
@@ -83,6 +86,8 @@ var
   at: TDocPos;
   fn, a, b: string;
   warns: TStringList;
+  pg: TPageSetup;
+  pr: TParaProps;
 begin
   fn := GetTempDir(False) + 'mkwrite_odt_test.odt';
   d := TRichDoc.Create;
@@ -135,6 +140,13 @@ begin
   d.SetParaStyle(6, 6, '2nd Style: odd/name');
   d.ApplyPara(7, 7, ParaAlign(pgRight));
   d.ApplyPara(40, 41, ParaAlign(pgRight));   { out of range is ignored }
+  begin
+    pg := A4Page;
+    pg.MarginLeft := 1134; pg.MarginTop := 720;
+    d.PageSetup := pg;
+    pr := Default(TParaProps); pr.Has := [pfBreak]; pr.V.BreakBefore := True;
+    d.ApplyPara(3, 3, pr);
+  end;
   fmt := EmptyFormat;
   d.ApplyChar(DocPos(1, 0), DocPos(1, 3), PropsFont('DejaVu Sans'));
   d.DefaultAttrs := d.DefaultAttrs;
@@ -155,6 +167,7 @@ begin
   Check(Length(e.ParaMissingParts(4)) = 0, 'parts survive and are satisfied');
   Check(e.StyleRole('Bible Quote') = 'bible-quote', 'custom role survives');
   Check(e.ParaStyle(4).FirstIndent = -360, 'hanging indent survives');
+  Check((e.PageSetup.Width = 11906) and (e.PageSetup.MarginLeft = 1134) and (e.ParaStyle(3).BreakBefore), 'page setup and page break survive');
   e.Free;
 
   { save again from the loaded copy is stable }

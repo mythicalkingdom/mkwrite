@@ -15,3 +15,5 @@ test:
 	build/test/rich_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/odt_test tests/odt_test.pas
 	build/test/odt_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/layout_test tests/layout_test.pas
+	build/test/layout_test

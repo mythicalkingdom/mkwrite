@@ -7,32 +7,28 @@ unit uRichView;
 interface
 
 uses
-  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math, uRich;
+  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math, uRich, uLayout;
 
 type
-  TSeg = record
-    StartOff, EndOff: Integer;   { paragraph offsets }
-    X, W: Integer;               { relative to the line's content start }
-    Text: UnicodeString;
-    Attrs: TCharAttrs;           { effective: heading size and weight applied }
-  end;
+  TRichView = class;
 
-  TLine = record
-    Para, StartOff, EndOff: Integer;
-    Y, H, Asc: Integer;          { document space, Y includes the top margin }
-    X0: Integer;                 { content start relative to the page's left edge }
-    Last: Boolean;               { last line of its paragraph }
-    Segs: array of TSeg;
+  { measures text with the view's canvas, for the layout }
+  TCanvasMeasurer = class(TTextMeasurer)
+  private
+    FView: TRichView;
+  public
+    constructor Create(AView: TRichView);
+    function Width(const a: TCharAttrs; const s: UnicodeString): Integer; override;
+    procedure Metrics(const a: TCharAttrs; out Asc, Desc: Integer); override;
   end;
 
   TRichView = class(TCustomControl)
   private
     FDoc: TRichDoc;
     FBar: TScrollBar;
-    FLines: array of TLine;
-    FParaFirst: array of Integer;
+    FLayout: TLayout;
+    FMeasure: TCanvasMeasurer;
     FDirty: Boolean;
-    FTotalH: Integer;
     FScrollY: Integer;
     FAnchor, FCaret: TDocPos;
     FGoalX: Integer;             { x kept while moving up and down, -1 = take from the caret }
@@ -49,13 +45,16 @@ type
     procedure BlinkTick(Sender: TObject);
     procedure SetFontFor(const a: TCharAttrs);
     function TextW(const a: TCharAttrs; const s: UnicodeString): Integer;
-    procedure LayoutPara(i: Integer; var y: Integer);
+    function PageTop(pg: Integer): Integer;
+    function TotalH: Integer;
+    function LineTop(const L: TLine): Integer;       { document y of a line }
     procedure EnsureLayout;
     procedure UpdateBar;
     function PageLeft: Integer;
     function LineIndexOf(p: TDocPos): Integer;
     function XOfPos(const L: TLine; off: Integer): Integer;
     function PosFromXY(x, y: Integer): TDocPos;
+    function PageAtY(dy: Integer): Integer;
     function LineEndCaret(const L: TLine): Integer;
     procedure SetCaret(p: TDocPos; Extend: Boolean; KeepGoal: Boolean = False);
     procedure CaretMoved;
@@ -92,6 +91,9 @@ type
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
 
     procedure NewDocument;
+    procedure PageSetupChanged;
+    function CaretPage: Integer;
+    function PageCount: Integer;
     procedure LoadText(const s: UnicodeString);
     procedure DocumentReplaced;             { call after the document was loaded into Doc from a file }
     function CurrentAttrs: TCharAttrs;      { of the selection's first character, or what typing would get }
@@ -113,12 +115,10 @@ type
     procedure SetParaStyleName(const StyleName: string);
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);
+    procedure TogglePageBreakBefore;
   end;
 
 const
-  PAGE_W = 816;          { 8.5 in at 96 dpi }
-  MARGIN_X = 96;
-  MARGIN_Y = 96;
   PAGE_GAP = 12;
 
 implementation
@@ -133,6 +133,29 @@ begin
   Result := (c <> ' ') and (c <> #9) and (c <> #0);
 end;
 
+{ ===================================================================== measuring }
+
+constructor TCanvasMeasurer.Create(AView: TRichView);
+begin
+  inherited Create;
+  FView := AView;
+end;
+
+function TCanvasMeasurer.Width(const a: TCharAttrs; const s: UnicodeString): Integer;
+begin
+  Result := FView.TextW(a, s);
+end;
+
+procedure TCanvasMeasurer.Metrics(const a: TCharAttrs; out Asc, Desc: Integer);
+var
+  tm: TTextMetric;
+begin
+  FView.SetFontFor(a);
+  GetTextMetrics(FView.Canvas.Handle, tm);
+  Asc := tm.tmAscent;
+  Desc := tm.tmDescent;
+end;
+
 { ===================================================================== create }
 
 constructor TRichView.Create(AOwner: TComponent);
@@ -140,6 +163,8 @@ begin
   inherited Create(AOwner);
   FDoc := TRichDoc.Create;
   FDoc.OnChange := @DocChanged;
+  FMeasure := TCanvasMeasurer.Create(Self);
+  FLayout := TLayout.Create(FDoc, FMeasure);
   ControlStyle := ControlStyle + [csOpaque];
   DoubleBuffered := True;
   TabStop := True;
@@ -162,6 +187,8 @@ end;
 destructor TRichView.Destroy;
 begin
   FDoc.OnChange := nil;
+  FLayout.Free;
+  FMeasure.Free;
   FDoc.Free;
   inherited Destroy;
 end;
@@ -223,211 +250,60 @@ begin
   Result := Canvas.TextWidth(UTF8Encode(s));
 end;
 
-procedure TRichView.LayoutPara(i: Integer; var y: Integer);
-type
-  TAtom = record
-    Text: UnicodeString;
-    Start: Integer;
-    RunIdx: Integer;
-    Attrs: TCharAttrs;
-  end;
-var
-  st: TParaStyle;
-  avail, indentL, firstL: Integer;
-  atoms: array of TAtom;
-  cur: array of TAtom;       { the atoms of the line being built }
-  curW: Integer;
-  firstLine: Boolean;
-  pt: UnicodeString;
-  nAtoms, ai, j, k, base, rs, re, ws, we: Integer;
-  a: TAtom;
-  R: TRun;
-  wFull, wTrim, pct: Integer;
-
-  procedure Flush(IsLast: Boolean);
-  var
-    L: TLine;
-    n, m, x, maxAsc, maxDesc, contentW, tw, extra, tm_asc, tm_desc: Integer;
-    sg: TSeg;
-    tmx: TTextMetric;
-    merged: Boolean;
-  begin
-    L := Default(TLine);
-    L.Para := i;
-    L.Last := IsLast;
-    { merge atoms of the same run into segments }
-    for n := 0 to High(cur) do
-    begin
-      merged := False;
-      m := Length(L.Segs) - 1;
-      if (m >= 0) and (L.Segs[m].EndOff = cur[n].Start) and AttrsEqual(L.Segs[m].Attrs, cur[n].Attrs) then
-      begin
-        L.Segs[m].Text := L.Segs[m].Text + cur[n].Text;
-        L.Segs[m].EndOff := cur[n].Start + Length(cur[n].Text);
-        merged := True;
-      end;
-      if not merged then
-      begin
-        SetLength(L.Segs, m + 2);
-        L.Segs[m + 1].StartOff := cur[n].Start;
-        L.Segs[m + 1].EndOff := cur[n].Start + Length(cur[n].Text);
-        L.Segs[m + 1].Text := cur[n].Text;
-        L.Segs[m + 1].Attrs := cur[n].Attrs;
-      end;
-    end;
-    maxAsc := 0;
-    maxDesc := 0;
-    x := 0;
-    for n := 0 to High(L.Segs) do
-    begin
-      sg := L.Segs[n];
-      SetFontFor(sg.Attrs);
-      GetTextMetrics(Canvas.Handle, tmx);
-      tm_asc := tmx.tmAscent;
-      tm_desc := tmx.tmDescent;
-      if tm_asc > maxAsc then maxAsc := tm_asc;
-      if tm_desc > maxDesc then maxDesc := tm_desc;
-      L.Segs[n].X := x;
-      L.Segs[n].W := TextW(sg.Attrs, sg.Text);
-      Inc(x, L.Segs[n].W);
-    end;
-    if Length(L.Segs) = 0 then
-    begin
-      { empty paragraph: the height of its remembered attributes }
-      R := FDoc.Run(i, 0);
-      sg.Attrs := FDoc.ResolveRun(i, 0);
-      SetFontFor(sg.Attrs);
-      GetTextMetrics(Canvas.Handle, tmx);
-      maxAsc := tmx.tmAscent;
-      maxDesc := tmx.tmDescent;
-    end;
-    contentW := x;
-    if (Length(L.Segs) > 0) then
-    begin
-      sg := L.Segs[High(L.Segs)];
-      k := Length(sg.Text);
-      tw := 0;
-      while (k > 0) and (sg.Text[k] = ' ') do begin Inc(tw); Dec(k); end;
-      if tw > 0 then Dec(contentW, sg.W - TextW(sg.Attrs, Copy(sg.Text, 1, k)));
-    end;
-    extra := (maxAsc + maxDesc) * (pct - 100) div 100;
-    L.Asc := maxAsc + extra;
-    L.H := maxAsc + maxDesc + extra;
-    L.StartOff := 0;
-    if Length(L.Segs) > 0 then begin L.StartOff := L.Segs[0].StartOff; L.EndOff := L.Segs[High(L.Segs)].EndOff; end
-    else begin L.StartOff := 0; L.EndOff := 0; end;
-    if firstLine then L.X0 := MARGIN_X + indentL + firstL else L.X0 := MARGIN_X + indentL;
-    case st.Align of
-      pgCenter: Inc(L.X0, (avail - contentW) div 2);
-      pgRight: Inc(L.X0, avail - contentW);
-    end;
-    if firstLine then
-    begin
-      Inc(y, st.SpaceBefore div 15);
-      FParaFirst[i] := Length(FLines);
-    end;
-    L.Y := y;
-    Inc(y, L.H);
-    if IsLast then Inc(y, st.SpaceAfter div 15);
-    SetLength(FLines, Length(FLines) + 1);
-    FLines[High(FLines)] := L;
-    firstLine := False;
-    cur := nil;
-    curW := 0;
-  end;
-
-begin
-  st := FDoc.ParaStyle(i);
-  pct := st.LinePercent;
-  if pct < 50 then pct := 100;
-  indentL := st.LeftIndent div 15;
-  firstL := st.FirstIndent div 15;
-  avail := PAGE_W - 2 * MARGIN_X - indentL - st.RightIndent div 15;
-  if avail < 40 then avail := 40;
-  firstLine := True;
-  cur := nil;
-  curW := 0;
-  atoms := nil;
-  { build atoms: a word plus the spaces after it, never crossing a run }
-  base := 0;
-  for j := 0 to FDoc.RunCount(i) - 1 do
-  begin
-    R := FDoc.Run(i, j);
-    k := 1;
-    while k <= Length(R.Text) do
-    begin
-      ws := k;
-      while (k <= Length(R.Text)) and (R.Text[k] <> ' ') do Inc(k);
-      while (k <= Length(R.Text)) and (R.Text[k] = ' ') do Inc(k);
-      SetLength(atoms, Length(atoms) + 1);
-      with atoms[High(atoms)] do
-      begin
-        Text := Copy(R.Text, ws, k - ws);
-        Start := base + ws - 1;
-        RunIdx := j;
-        Attrs := FDoc.ResolveRun(i, j);
-      end;
-    end;
-    Inc(base, Length(R.Text));
-  end;
-  ai := 0;
-  nAtoms := Length(atoms);
-  while ai < nAtoms do
-  begin
-    a := atoms[ai];
-    wFull := TextW(a.Attrs, a.Text);
-    k := Length(a.Text);
-    while (k > 0) and (a.Text[k] = ' ') do Dec(k);
-    wTrim := TextW(a.Attrs, Copy(a.Text, 1, k));
-    { available width of this line }
-    if firstLine then we := avail - firstL else we := avail;
-    if (curW + wTrim > we) and (Length(cur) > 0) then
-    begin
-      Flush(False);
-      Continue;               { retry the atom on the new line }
-    end;
-    if (curW + wTrim > we) and (Length(cur) = 0) and (Length(a.Text) > 1) then
-    begin
-      { a word wider than a line: cut it at the last character that fits }
-      k := 1;
-      while (k < Length(a.Text)) and (TextW(a.Attrs, Copy(a.Text, 1, k + 1)) <= we) do Inc(k);
-      SetLength(cur, 1);
-      cur[0].Text := Copy(a.Text, 1, k);
-      cur[0].Start := a.Start;
-      cur[0].RunIdx := a.RunIdx;
-      cur[0].Attrs := a.Attrs;
-      atoms[ai].Text := Copy(a.Text, k + 1, Length(a.Text));
-      atoms[ai].Start := a.Start + k;
-      Flush(False);
-      Continue;
-    end;
-    SetLength(cur, Length(cur) + 1);
-    cur[High(cur)] := a;
-    Inc(curW, wFull);
-    Inc(ai);
-  end;
-  Flush(True);
-end;
-
 procedure TRichView.EnsureLayout;
-var
-  i, y: Integer;
 begin
   if not FDirty then Exit;
   FDirty := False;
-  FLines := nil;
-  SetLength(FParaFirst, FDoc.ParaCount);
-  y := MARGIN_Y;
-  for i := 0 to FDoc.ParaCount - 1 do LayoutPara(i, y);
-  FTotalH := y + MARGIN_Y;
+  FLayout.Run;
   UpdateBar;
+end;
+
+function TRichView.PageTop(pg: Integer): Integer;
+begin
+  Result := PAGE_GAP + pg * (FLayout.PageH + PAGE_GAP);
+end;
+
+function TRichView.TotalH: Integer;
+begin
+  Result := PageTop(FLayout.PageCount);
+end;
+
+function TRichView.LineTop(const L: TLine): Integer;
+begin
+  Result := PageTop(L.Page) + L.Y;
+end;
+
+function TRichView.PageAtY(dy: Integer): Integer;
+begin
+  Result := dy div (FLayout.PageH + PAGE_GAP);
+  if Result < 0 then Result := 0;
+  if Result >= FLayout.PageCount then Result := FLayout.PageCount - 1;
+end;
+
+procedure TRichView.PageSetupChanged;
+begin
+  FDirty := True;
+  Invalidate;
+  StateChanged;
+end;
+
+function TRichView.PageCount: Integer;
+begin
+  EnsureLayout;
+  Result := FLayout.PageCount;
+end;
+
+function TRichView.CaretPage: Integer;
+begin
+  EnsureLayout;
+  Result := FLayout.Lines[LineIndexOf(FCaret)].Page + 1;
 end;
 
 procedure TRichView.UpdateBar;
 var
   total, mx: Integer;
 begin
-  total := FTotalH + 2 * PAGE_GAP;
+  total := TotalH;
   mx := Max(0, total - ClientHeight);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
@@ -449,7 +325,7 @@ end;
 
 function TRichView.PageLeft: Integer;
 begin
-  Result := Max(PAGE_GAP, (ClientWidth - FBar.Width - PAGE_W) div 2);
+  Result := Max(PAGE_GAP, (ClientWidth - FBar.Width - FLayout.PageW) div 2);
 end;
 
 procedure TRichView.Resize;
@@ -462,76 +338,43 @@ end;
 { ===================================================================== position <-> pixels }
 
 function TRichView.LineIndexOf(p: TDocPos): Integer;
-var
-  i: Integer;
 begin
   EnsureLayout;
-  i := FParaFirst[p.Para];
-  while (i < High(FLines)) and (not FLines[i].Last) and (p.Offset >= FLines[i].EndOff) do Inc(i);
-  Result := i;
+  Result := FLayout.LineIndexOf(p);
 end;
 
 function TRichView.XOfPos(const L: TLine; off: Integer): Integer;
-var
-  n: Integer;
 begin
-  Result := 0;
-  for n := 0 to High(L.Segs) do
-    if off <= L.Segs[n].EndOff then
-    begin
-      if off <= L.Segs[n].StartOff then Exit(L.Segs[n].X);
-      Exit(L.Segs[n].X + TextW(L.Segs[n].Attrs, Copy(L.Segs[n].Text, 1, off - L.Segs[n].StartOff)));
-    end;
-  if Length(L.Segs) > 0 then Result := L.Segs[High(L.Segs)].X + L.Segs[High(L.Segs)].W;
+  Result := FLayout.XOfPos(L, off);
 end;
 
 function TRichView.LineEndCaret(const L: TLine): Integer;
 begin
-  Result := L.EndOff;
-  if (not L.Last) and (Result > L.StartOff) then Dec(Result);
+  Result := FLayout.LineEndCaret(L);
 end;
 
 function TRichView.PosFromXY(x, y: Integer): TDocPos;
 var
-  i, n, k, rel: Integer;
-  w0, w1: Integer;
-  dy: Integer;
+  dy, pg, i: Integer;
 begin
   EnsureLayout;
-  dy := y + FScrollY - PAGE_GAP;
-  i := 0;
-  while (i < High(FLines)) and (FLines[i].Y + FLines[i].H <= dy) do Inc(i);
-  rel := x - PageLeft - FLines[i].X0;
-  Result := DocPos(FLines[i].Para, FLines[i].StartOff);
-  if rel <= 0 then Exit;
-  for n := 0 to High(FLines[i].Segs) do
-    with FLines[i].Segs[n] do
-      if rel < X + W then
-      begin
-        w0 := 0;
-        for k := 1 to Length(Text) do
-        begin
-          w1 := TextW(Attrs, Copy(Text, 1, k));
-          if X + (w0 + w1) div 2 > rel then Exit(DocPos(FLines[i].Para, StartOff + k - 1));
-          w0 := w1;
-        end;
-        Exit(DocPos(FLines[i].Para, EndOff));
-      end;
-  Result := DocPos(FLines[i].Para, LineEndCaret(FLines[i]));
+  dy := y + FScrollY;
+  pg := PageAtY(dy);
+  i := FLayout.LineAtY(pg, dy - PageTop(pg));
+  Result := DocPos(FLayout.Lines[i].Para, FLayout.OffsetAtX(FLayout.Lines[i], x - PageLeft - FLayout.Lines[i].X0));
 end;
 
 { ===================================================================== painting }
 
 procedure TRichView.Paint;
 var
-  pl, i, n, sy, x1, x2, ly, bot: Integer;
+  pl, i, n, sy, x1, x2, ly, pg: Integer;
   L: TLine;
   sa, sb: TDocPos;
   sel: Boolean;
   lo, hi: Integer;
   cl: TLine;
   cx: Integer;
-  pageR: TRect;
   tm: TTextMetric;
 begin
   EnsureLayout;
@@ -539,16 +382,20 @@ begin
   Canvas.Brush.Color := Color;
   Canvas.FillRect(0, 0, ClientWidth, ClientHeight);
   pl := PageLeft;
-  pageR := Rect(pl, PAGE_GAP - FScrollY, pl + PAGE_W, PAGE_GAP - FScrollY + FTotalH);
   Canvas.Pen.Color := TColor($00404040);
   Canvas.Brush.Color := clWhite;
-  Canvas.Rectangle(pageR.Left, pageR.Top, pageR.Right + 1, pageR.Bottom + 1);
+  for pg := 0 to FLayout.PageCount - 1 do
+  begin
+    sy := PageTop(pg) - FScrollY;
+    if (sy + FLayout.PageH < 0) or (sy > ClientHeight) then Continue;
+    Canvas.Rectangle(pl, sy, pl + FLayout.PageW + 1, sy + FLayout.PageH + 1);
+  end;
   sel := HasSel;
   SelBounds(sa, sb);
-  for i := 0 to High(FLines) do
+  for i := 0 to High(FLayout.Lines) do
   begin
-    L := FLines[i];
-    ly := L.Y - FScrollY + PAGE_GAP;
+    L := FLayout.Lines[i];
+    ly := LineTop(L) - FScrollY;
     if ly + L.H < 0 then Continue;
     if ly > ClientHeight then Break;
     if sel and (FDoc.Compare(DocPos(L.Para, L.EndOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.StartOff), sb) <= 0)
@@ -576,12 +423,11 @@ begin
     end;
     Canvas.Brush.Style := bsSolid;
   end;
-  { caret }
   if Focused and FCaretOn and (not HasSel) then
   begin
-    cl := FLines[LineIndexOf(FCaret)];
+    cl := FLayout.Lines[LineIndexOf(FCaret)];
     cx := pl + cl.X0 + XOfPos(cl, FCaret.Offset);
-    sy := cl.Y - FScrollY + PAGE_GAP;
+    sy := LineTop(cl) - FScrollY;
     Canvas.Pen.Color := clBlack;
     Canvas.Pen.Width := 1;
     Canvas.Line(cx, sy, cx, sy + cl.H);
@@ -645,12 +491,13 @@ var
   ltop, bot, mx: Integer;
 begin
   EnsureLayout;
-  L := FLines[LineIndexOf(FCaret)];
-  ltop := L.Y + PAGE_GAP;
+  L := FLayout.Lines[LineIndexOf(FCaret)];
+  ltop := LineTop(L);
   bot := ltop + L.H;
   if ltop < FScrollY + 8 then FScrollY := Max(0, ltop - 8)
   else if bot > FScrollY + ClientHeight - 8 then FScrollY := bot - ClientHeight + 8;
-  mx := Max(0, FTotalH + 2 * PAGE_GAP - ClientHeight);
+  if ltop < FLayout.MarginT + PAGE_GAP + 8 then FScrollY := 0;      { the first line: show the top of the page }
+  mx := Max(0, TotalH - ClientHeight);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
   if FBar.Position <> FScrollY then
@@ -729,16 +576,16 @@ procedure TRichView.MoveVertical(Lines: Integer; Extend: Boolean);
 var
   li, ni: Integer;
   L: TLine;
-  rel: Integer;
 begin
   EnsureLayout;
   li := LineIndexOf(FCaret);
-  if FGoalX < 0 then FGoalX := FLines[li].X0 + XOfPos(FLines[li], FCaret.Offset);
+  if FGoalX < 0 then FGoalX := FLayout.Lines[li].X0 + XOfPos(FLayout.Lines[li], FCaret.Offset);
   ni := li + Lines;
   if ni < 0 then begin SetCaret(DocPos(0, 0), Extend, True); Exit; end;
-  if ni > High(FLines) then begin SetCaret(FDoc.DocEnd, Extend, True); Exit; end;
-  L := FLines[ni];
-  SetCaret(PosFromXY(PageLeft + FGoalX, L.Y - FScrollY + PAGE_GAP + L.H div 2), Extend, True);
+  if ni > High(FLayout.Lines) then begin SetCaret(FDoc.DocEnd, Extend, True); Exit; end;
+  L := FLayout.Lines[ni];
+  { aim at the middle of that line, wherever it is on the page }
+  SetCaret(DocPos(L.Para, FLayout.OffsetAtX(L, FGoalX - L.X0)), Extend, True);
 end;
 
 { ===================================================================== editing }
@@ -929,6 +776,20 @@ begin
   StateChanged;
 end;
 
+procedure TRichView.TogglePageBreakBefore;
+var
+  m: TParaProps;
+  on: Boolean;
+begin
+  FTyping := False;
+  on := not FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para)).BreakBefore;
+  m := Default(TParaProps);
+  m.Has := [pfBreak];
+  m.V.BreakBefore := on;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
 procedure TRichView.ChangeIndent(Delta: Integer);
 var
   m: TParaProps;
@@ -981,10 +842,10 @@ begin
     VK_NEXT: MoveVertical(Max(1, ClientHeight div 20), ext);
     VK_HOME:
       if ctrl then SetCaret(DocPos(0, 0), ext)
-      else begin L := FLines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, L.StartOff), ext); end;
+      else begin L := FLayout.Lines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, L.StartOff), ext); end;
     VK_END:
       if ctrl then SetCaret(FDoc.DocEnd, ext)
-      else begin L := FLines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
+      else begin L := FLayout.Lines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
     VK_RETURN:
       begin
         InsertString(#10, False);
@@ -1073,7 +934,8 @@ end;
 
 function TRichView.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
 begin
-  FScrollY := Max(0, Min(FScrollY - WheelDelta div 2, Max(0, FTotalH + 2 * PAGE_GAP - ClientHeight)));
+  EnsureLayout;
+  FScrollY := Max(0, Min(FScrollY - WheelDelta div 2, Max(0, TotalH - ClientHeight)));
   FBar.OnChange := nil;
   FBar.Position := FScrollY;
   FBar.OnChange := @BarChange;

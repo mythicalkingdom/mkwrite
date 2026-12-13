@@ -6,11 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, Menus, ExtCtrls, StdCtrls, Buttons, ComCtrls, LCLType,
-  Math, uRich, uOdt, uRichView;
+  Math, uRich, uOdt, uRichView, uPageDlg;
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
-    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3);
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak);
 
   TMainForm = class(TForm)
   private
@@ -123,6 +123,8 @@ begin
   AddMenu(m, '&Save', cmSave, VK_S, [ssCtrl]);
   AddMenu(m, 'Save &As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
   Sep(m);
+  AddMenu(m, 'Page Se&tup...', cmPageSetup, 0, []);
+  Sep(m);
   AddMenu(m, '&Quit', cmQuit, VK_Q, [ssCtrl]);
   m := Top('&Edit');
   AddMenu(m, '&Undo', cmUndo, VK_Z, [ssCtrl]);
@@ -150,6 +152,8 @@ begin
   AddMenu(m, 'Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
   AddMenu(m, 'Heading 2', cmH2, VK_2, [ssCtrl, ssAlt]);
   AddMenu(m, 'Heading 3', cmH3, VK_3, [ssCtrl, ssAlt]);
+  Sep(m);
+  AddMenu(m, 'Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
 end;
 
 procedure TMainForm.MenuClick(Sender: TObject);
@@ -164,6 +168,8 @@ begin
 end;
 
 procedure TMainForm.Run(Cmd: TCommand);
+var
+  ps: TPageSetup;
 begin
   case Cmd of
     cmNew: if ConfirmDiscard then begin FView.NewDocument; FFileName := ''; FModified := False; UpdateTitle; end;
@@ -178,6 +184,15 @@ begin
         end;
     cmSave: DoSave(False);
     cmSaveAs: DoSave(True);
+    cmPageSetup:
+      begin
+        ps := FView.Doc.PageSetup;
+        if PageSetupDialog(Self, ps) then
+        begin
+          FView.Doc.PageSetup := ps;
+          FView.PageSetupChanged;
+        end;
+      end;
     cmQuit: Close;
     cmUndo: FView.Undo;
     cmRedo: FView.Redo;
@@ -198,6 +213,7 @@ begin
     cmH1: FView.SetParaStyleName('Heading 1');
     cmH2: FView.SetParaStyleName('Heading 2');
     cmH3: FView.SetParaStyleName('Heading 3');
+    cmPageBreak: FView.TogglePageBreakBefore;
   end;
   ViewState(nil);
 end;
@@ -365,7 +381,7 @@ begin
   for i := 1 to Length(t) do
     if (t[i] = ' ') or (t[i] = #10) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
-  FStatus.SimpleText := Format('Paragraph %d, column %d    %d words', [c.Para + 1, c.Offset + 1, words]);
+  FStatus.SimpleText := Format('Page %d of %d    Paragraph %d, column %d    %d words', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1, words]);
 end;
 
 procedure TMainForm.ViewModified(Sender: TObject);
@@ -479,6 +495,7 @@ var
   a, f: TRunFormat;
   e: TDocPos;
   s: TStyleDef;
+  m: TParaProps;
   q: Integer;
 begin
   d := FView.Doc;
@@ -523,6 +540,10 @@ begin
   d.SetParaStyle(4, 4, 'Dictionary Entry');
   d.SetCharStyle(DocPos(4, 0), DocPos(4, 11), 'Headword');
   d.ApplyPara(5, 5, ParaAlign(pgCenter));
+  m := Default(TParaProps);
+  m.Has := [pfBreak];
+  m.V.BreakBefore := True;
+  d.ApplyPara(5, 5, m);
   d.ClearUndo;
 end;
 

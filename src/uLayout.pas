@@ -1,0 +1,396 @@
+unit uLayout;
+{$mode objfpc}{$H+}
+{ Line breaking and pagination of a TRichDoc. No GUI dependencies: text is measured through a TTextMeasurer, which
+  the screen view backs with a canvas, a PDF writer with font metrics, and the tests with fixed widths.
+
+  Everything is in pixels at 96 dpi (a twip is 1/15 pixel). A line belongs to a page, and its Y is measured from the
+  top of that page. Pagination keeps a paragraph's first two lines together and its last two lines together (orphan
+  and widow control) and honours "page break before". }
+
+interface
+
+uses SysUtils, uRich;
+
+type
+  TTextMeasurer = class
+  public
+    function Width(const a: TCharAttrs; const s: UnicodeString): Integer; virtual; abstract;
+    procedure Metrics(const a: TCharAttrs; out Asc, Desc: Integer); virtual; abstract;
+  end;
+
+  TSeg = record
+    StartOff, EndOff: Integer;   { paragraph offsets }
+    X, W: Integer;               { relative to the line's content start }
+    Text: UnicodeString;
+    Attrs: TCharAttrs;           { resolved }
+  end;
+
+  TLine = record
+    Para, StartOff, EndOff: Integer;
+    Page: Integer;               { 0-based }
+    Y, H, Asc: Integer;          { Y from the top of the page }
+    X0: Integer;                 { content start from the left edge of the page }
+    Last: Boolean;               { last line of its paragraph }
+    Segs: array of TSeg;
+  end;
+  TLineArray = array of TLine;
+
+  TLayout = class
+  private
+    FDoc: TRichDoc;
+    FMeasure: TTextMeasurer;
+    FPage, FCurY: Integer;      { pagination state while running }
+    FHasContent: Boolean;       { the current page already has a line }
+    procedure NewPage;
+    procedure LayoutPara(i: Integer; out Lines: TLineArray);
+    procedure Place(i: Integer; var Lines: TLineArray);
+  public
+    Lines: TLineArray;
+    ParaFirst: array of Integer;  { index of each paragraph's first line }
+    PageCount: Integer;
+    PageW, PageH: Integer;
+    MarginL, MarginR, MarginT, MarginB: Integer;
+    constructor Create(ADoc: TRichDoc; AMeasure: TTextMeasurer);
+    procedure Run;
+    function LineIndexOf(p: TDocPos): Integer;
+    function XOfPos(const L: TLine; off: Integer): Integer;   { from the line's content start }
+    function LineEndCaret(const L: TLine): Integer;           { the caret position for End on this line }
+    function OffsetAtX(const L: TLine; rel: Integer): Integer; { paragraph offset nearest to rel (from the content start) }
+    function LineAtY(Page, y: Integer): Integer;              { the line at y on a page, or the nearest }
+  end;
+
+function TwipsToPx(tw: Integer): Integer;
+
+implementation
+
+function TwipsToPx(tw: Integer): Integer;
+begin
+  Result := Round(tw / 15);
+end;
+
+constructor TLayout.Create(ADoc: TRichDoc; AMeasure: TTextMeasurer);
+begin
+  inherited Create;
+  FDoc := ADoc;
+  FMeasure := AMeasure;
+end;
+
+{ the lines of one paragraph, without pages or Y }
+procedure TLayout.LayoutPara(i: Integer; out Lines: TLineArray);
+type
+  TAtom = record
+    Text: UnicodeString;
+    Start: Integer;
+    Attrs: TCharAttrs;
+  end;
+var
+  st: TParaStyle;
+  avail, indentL, firstL: Integer;
+  atoms, cur: array of TAtom;
+  curW: Integer;
+  firstLine: Boolean;
+  nAtoms, ai, j, k, base, ws, we: Integer;
+  a: TAtom;
+  R: TRun;
+  wFull, wTrim, pct: Integer;
+
+  procedure Flush(IsLast: Boolean);
+  var
+    L: TLine;
+    n, m, x, maxAsc, maxDesc, contentW, tw, extra, asc, desc: Integer;
+    sg: TSeg;
+    merged: Boolean;
+  begin
+    L := Default(TLine);
+    L.Para := i;
+    L.Last := IsLast;
+    for n := 0 to High(cur) do
+    begin
+      merged := False;
+      m := Length(L.Segs) - 1;
+      if (m >= 0) and (L.Segs[m].EndOff = cur[n].Start) and AttrsEqual(L.Segs[m].Attrs, cur[n].Attrs) then
+      begin
+        L.Segs[m].Text := L.Segs[m].Text + cur[n].Text;
+        L.Segs[m].EndOff := cur[n].Start + Length(cur[n].Text);
+        merged := True;
+      end;
+      if not merged then
+      begin
+        SetLength(L.Segs, m + 2);
+        L.Segs[m + 1].StartOff := cur[n].Start;
+        L.Segs[m + 1].EndOff := cur[n].Start + Length(cur[n].Text);
+        L.Segs[m + 1].Text := cur[n].Text;
+        L.Segs[m + 1].Attrs := cur[n].Attrs;
+      end;
+    end;
+    maxAsc := 0;
+    maxDesc := 0;
+    x := 0;
+    for n := 0 to High(L.Segs) do
+    begin
+      FMeasure.Metrics(L.Segs[n].Attrs, asc, desc);
+      if asc > maxAsc then maxAsc := asc;
+      if desc > maxDesc then maxDesc := desc;
+      L.Segs[n].X := x;
+      L.Segs[n].W := FMeasure.Width(L.Segs[n].Attrs, L.Segs[n].Text);
+      Inc(x, L.Segs[n].W);
+    end;
+    if Length(L.Segs) = 0 then
+    begin
+      { empty paragraph: the height of its remembered attributes }
+      FMeasure.Metrics(FDoc.ResolveRun(i, 0), maxAsc, maxDesc);
+    end;
+    contentW := x;
+    if Length(L.Segs) > 0 then
+    begin
+      sg := L.Segs[High(L.Segs)];
+      k := Length(sg.Text);
+      tw := 0;
+      while (k > 0) and (sg.Text[k] = ' ') do begin Inc(tw); Dec(k); end;
+      if tw > 0 then Dec(contentW, sg.W - FMeasure.Width(sg.Attrs, Copy(sg.Text, 1, k)));
+    end;
+    extra := (maxAsc + maxDesc) * (pct - 100) div 100;
+    L.Asc := maxAsc + extra;
+    L.H := maxAsc + maxDesc + extra;
+    if Length(L.Segs) > 0 then
+    begin
+      L.StartOff := L.Segs[0].StartOff;
+      L.EndOff := L.Segs[High(L.Segs)].EndOff;
+    end;
+    if firstLine then L.X0 := MarginL + indentL + firstL else L.X0 := MarginL + indentL;
+    case st.Align of
+      pgCenter: Inc(L.X0, (avail - contentW) div 2);
+      pgRight: Inc(L.X0, avail - contentW);
+    end;
+    SetLength(Lines, Length(Lines) + 1);
+    Lines[High(Lines)] := L;
+    firstLine := False;
+    cur := nil;
+    curW := 0;
+  end;
+
+begin
+  Lines := nil;
+  st := FDoc.ParaStyle(i);
+  pct := st.LinePercent;
+  if pct < 50 then pct := 100;
+  indentL := TwipsToPx(st.LeftIndent);
+  firstL := TwipsToPx(st.FirstIndent);
+  avail := PageW - MarginL - MarginR - indentL - TwipsToPx(st.RightIndent);
+  if avail < 40 then avail := 40;
+  firstLine := True;
+  cur := nil;
+  curW := 0;
+  atoms := nil;
+  { atoms: a word plus the spaces after it, never crossing a run }
+  base := 0;
+  for j := 0 to FDoc.RunCount(i) - 1 do
+  begin
+    R := FDoc.Run(i, j);
+    k := 1;
+    while k <= Length(R.Text) do
+    begin
+      ws := k;
+      while (k <= Length(R.Text)) and (R.Text[k] <> ' ') do Inc(k);
+      while (k <= Length(R.Text)) and (R.Text[k] = ' ') do Inc(k);
+      SetLength(atoms, Length(atoms) + 1);
+      with atoms[High(atoms)] do
+      begin
+        Text := Copy(R.Text, ws, k - ws);
+        Start := base + ws - 1;
+        Attrs := FDoc.ResolveRun(i, j);
+      end;
+    end;
+    Inc(base, Length(R.Text));
+  end;
+  ai := 0;
+  nAtoms := Length(atoms);
+  while ai < nAtoms do
+  begin
+    a := atoms[ai];
+    wFull := FMeasure.Width(a.Attrs, a.Text);
+    k := Length(a.Text);
+    while (k > 0) and (a.Text[k] = ' ') do Dec(k);
+    wTrim := FMeasure.Width(a.Attrs, Copy(a.Text, 1, k));
+    if firstLine then we := avail - firstL else we := avail;
+    if (curW + wTrim > we) and (Length(cur) > 0) then
+    begin
+      Flush(False);
+      Continue;
+    end;
+    if (curW + wTrim > we) and (Length(cur) = 0) and (Length(a.Text) > 1) then
+    begin
+      { a word wider than a line: cut it at the last character that fits }
+      k := 1;
+      while (k < Length(a.Text)) and (FMeasure.Width(a.Attrs, Copy(a.Text, 1, k + 1)) <= we) do Inc(k);
+      SetLength(cur, 1);
+      cur[0].Text := Copy(a.Text, 1, k);
+      cur[0].Start := a.Start;
+      cur[0].Attrs := a.Attrs;
+      atoms[ai].Text := Copy(a.Text, k + 1, Length(a.Text));
+      atoms[ai].Start := a.Start + k;
+      Flush(False);
+      Continue;
+    end;
+    SetLength(cur, Length(cur) + 1);
+    cur[High(cur)] := a;
+    Inc(curW, wFull);
+    Inc(ai);
+  end;
+  Flush(True);
+end;
+
+procedure TLayout.Run;
+var
+  i: Integer;
+  pl: TLineArray;
+begin
+  with FDoc.PageSetup do
+  begin
+    PageW := TwipsToPx(Width);
+    PageH := TwipsToPx(Height);
+    MarginL := TwipsToPx(MarginLeft);
+    MarginR := TwipsToPx(MarginRight);
+    MarginT := TwipsToPx(MarginTop);
+    MarginB := TwipsToPx(MarginBottom);
+  end;
+  Lines := nil;
+  SetLength(ParaFirst, FDoc.ParaCount);
+  FPage := 0;
+  FCurY := MarginT;
+  FHasContent := False;
+  for i := 0 to FDoc.ParaCount - 1 do
+  begin
+    LayoutPara(i, pl);
+    Place(i, pl);
+  end;
+  PageCount := FPage + 1;
+end;
+
+procedure TLayout.NewPage;
+begin
+  Inc(FPage);
+  FCurY := MarginT;
+  FHasContent := False;
+end;
+
+{ put the lines of paragraph i on pages }
+procedure TLayout.Place(i: Integer; var Lines: TLineArray);
+var
+  st: TParaStyle;
+  n, idx, f, bottom, y, k: Integer;
+begin
+  st := FDoc.ParaStyle(i);
+  n := Length(Lines);
+  bottom := PageH - MarginB;
+  if st.BreakBefore and FHasContent then NewPage;
+  Inc(FCurY, TwipsToPx(st.SpaceBefore));
+  ParaFirst[i] := Length(Self.Lines);
+  idx := 0;
+  while idx < n do
+  begin
+    { how many of the remaining lines fit on this page }
+    f := 0;
+    y := FCurY;
+    while (idx + f < n) and (y + Lines[idx + f].H <= bottom) do
+    begin
+      Inc(y, Lines[idx + f].H);
+      Inc(f);
+    end;
+    if idx + f < n then
+    begin
+      { the paragraph has to break; keep two lines together at both ends where there are enough lines }
+      if (idx = 0) and (f = 1) and (n >= 2) and FHasContent then f := 0           { orphan: lone first line }
+      else if n - idx - f = 1 then                                                 { widow: lone last line }
+      begin
+        if f >= 3 then Dec(f)
+        else if (f = 2) and (idx = 0) and FHasContent then f := 0;
+      end;
+      if f = 0 then
+      begin
+        if FHasContent then begin NewPage; Continue; end;
+        f := 1;        { at the top of a page at least one line goes, however tall }
+      end;
+    end;
+    for k := idx to idx + f - 1 do
+    begin
+      Lines[k].Page := FPage;
+      Lines[k].Y := FCurY;
+      Inc(FCurY, Lines[k].H);
+      FHasContent := True;
+      SetLength(Self.Lines, Length(Self.Lines) + 1);
+      Self.Lines[High(Self.Lines)] := Lines[k];
+    end;
+    Inc(idx, f);
+    if idx < n then NewPage;
+  end;
+  Inc(FCurY, TwipsToPx(st.SpaceAfter));
+end;
+
+function TLayout.LineIndexOf(p: TDocPos): Integer;
+begin
+  Result := ParaFirst[p.Para];
+  while (Result < High(Lines)) and (not Lines[Result].Last) and (p.Offset >= Lines[Result].EndOff) do Inc(Result);
+end;
+
+function TLayout.XOfPos(const L: TLine; off: Integer): Integer;
+var
+  n: Integer;
+begin
+  Result := 0;
+  for n := 0 to High(L.Segs) do
+    if off <= L.Segs[n].EndOff then
+    begin
+      if off <= L.Segs[n].StartOff then Exit(L.Segs[n].X);
+      Exit(L.Segs[n].X + FMeasure.Width(L.Segs[n].Attrs, Copy(L.Segs[n].Text, 1, off - L.Segs[n].StartOff)));
+    end;
+  if Length(L.Segs) > 0 then Result := L.Segs[High(L.Segs)].X + L.Segs[High(L.Segs)].W;
+end;
+
+function TLayout.LineEndCaret(const L: TLine): Integer;
+begin
+  Result := L.EndOff;
+  if (not L.Last) and (Result > L.StartOff) then Dec(Result);
+end;
+
+function TLayout.OffsetAtX(const L: TLine; rel: Integer): Integer;
+var
+  n, k, w0, w1: Integer;
+begin
+  Result := L.StartOff;
+  if rel <= 0 then Exit;
+  for n := 0 to High(L.Segs) do
+    with L.Segs[n] do
+      if rel < X + W then
+      begin
+        w0 := 0;
+        for k := 1 to Length(Text) do
+        begin
+          w1 := FMeasure.Width(Attrs, Copy(Text, 1, k));
+          if X + (w0 + w1) div 2 > rel then Exit(StartOff + k - 1);
+          w0 := w1;
+        end;
+        Exit(EndOff);
+      end;
+  Result := LineEndCaret(L);
+end;
+
+function TLayout.LineAtY(Page, y: Integer): Integer;
+var
+  i, first, last: Integer;
+begin
+  first := -1;
+  last := -1;
+  for i := 0 to High(Lines) do
+    if Lines[i].Page = Page then
+    begin
+      if first < 0 then first := i;
+      last := i;
+      if y < Lines[i].Y + Lines[i].H then Exit(i);
+    end;
+  if last >= 0 then Result := last
+  else if Page > 0 then Result := High(Lines)
+  else Result := 0;
+end;
+
+end.

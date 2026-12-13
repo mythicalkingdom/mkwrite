@@ -219,6 +219,32 @@ begin
   if pfBefore in p.Has then e.SetAttribute('fo:margin-top', W(PtStr(p.V.SpaceBefore)));
   if pfAfter in p.Has then e.SetAttribute('fo:margin-bottom', W(PtStr(p.V.SpaceAfter)));
   if pfLine in p.Has then e.SetAttribute('fo:line-height', W(IntToStr(p.V.LinePercent) + '%'));
+  if pfBreak in p.Has then
+    if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page') else e.SetAttribute('fo:break-before', 'auto');
+end;
+
+procedure WritePageSetup(doc: TXMLDocument; root: TDOMElement; const pg: TPageSetup);
+var
+  auto, layout, master, ms: TDOMElement;
+begin
+  auto := NewEl(doc, root, 'office:automatic-styles');
+  layout := NewEl(doc, auto, 'style:page-layout');
+  layout.SetAttribute('style:name', 'pm1');
+  with NewEl(doc, layout, 'style:page-layout-properties') do
+  begin
+    SetAttribute('fo:page-width', W(PtStr(pg.Width)));
+    SetAttribute('fo:page-height', W(PtStr(pg.Height)));
+    if pg.Width > pg.Height then SetAttribute('style:print-orientation', 'landscape')
+    else SetAttribute('style:print-orientation', 'portrait');
+    SetAttribute('fo:margin-top', W(PtStr(pg.MarginTop)));
+    SetAttribute('fo:margin-bottom', W(PtStr(pg.MarginBottom)));
+    SetAttribute('fo:margin-left', W(PtStr(pg.MarginLeft)));
+    SetAttribute('fo:margin-right', W(PtStr(pg.MarginRight)));
+  end;
+  ms := NewEl(doc, root, 'office:master-styles');
+  master := NewEl(doc, ms, 'style:master-page');
+  master.SetAttribute('style:name', 'Standard');
+  master.SetAttribute('style:page-layout-name', 'pm1');
 end;
 
 procedure WriteStyleDef(doc: TXMLDocument; parent: TDOMElement; const d: TStyleDef);
@@ -457,6 +483,7 @@ begin
     da.Flags := Doc.DefaultAttrs.Flags;
     WriteCharProps(sdoc, ds, da);
     for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
+    WritePageSetup(sdoc, sroot, Doc.PageSetup);
     ms := TMemoryStream.Create;
     SaveXml(sdoc, ms);
   finally
@@ -758,6 +785,8 @@ var
     if ParseLen(Attr(pp, 'fo:margin-top'), tw) then begin Include(Result.Has, pfBefore); Result.V.SpaceBefore := tw; end;
     if ParseLen(Attr(pp, 'fo:margin-bottom'), tw) then begin Include(Result.Has, pfAfter); Result.V.SpaceAfter := tw; end;
     if ParsePercent(Attr(pp, 'fo:line-height'), pc) then begin Include(Result.Has, pfLine); Result.V.LinePercent := pc; end;
+    v := Attr(pp, 'fo:break-before');
+    if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
   end;
 
   procedure ParseStyleEl(el: TDOMElement; IsAuto: Boolean);
@@ -863,6 +892,43 @@ var
       if par <> nil then base := EffSize(par, depth + 1) else base := 0;
       if base = 0 then base := Doc.DefaultAttrs.SizeHalfPt;
       Result := base * inf.SizePct div 100;
+    end;
+  end;
+
+  procedure ReadPageSetup(r: TDOMNode);
+  var
+    ms, mp, auto, c, pp: TDOMNode;
+    lname: string;
+    pg: TPageSetup;
+    tw: Integer;
+  begin
+    if r = nil then Exit;
+    lname := '';
+    ms := ChildEl(r, 'office:master-styles');
+    mp := ChildEl(ms, 'style:master-page');
+    if mp <> nil then lname := Attr(TDOMElement(mp), 'style:page-layout-name');
+    auto := ChildEl(r, 'office:automatic-styles');
+    if auto = nil then Exit;
+    c := auto.FirstChild;
+    while c <> nil do
+    begin
+      if (TagOf(c) = 'style:page-layout') and ((lname = '') or (Attr(TDOMElement(c), 'style:name') = lname)) then
+      begin
+        pp := ChildEl(c, 'style:page-layout-properties');
+        if pp <> nil then
+        begin
+          pg := Doc.PageSetup;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:page-width'), tw) then pg.Width := tw;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:page-height'), tw) then pg.Height := tw;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:margin-top'), tw) then pg.MarginTop := tw;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:margin-bottom'), tw) then pg.MarginBottom := tw;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:margin-left'), tw) then pg.MarginLeft := tw;
+          if ParseLen(Attr(TDOMElement(pp), 'fo:margin-right'), tw) then pg.MarginRight := tw;
+          Doc.PageSetup := pg;
+        end;
+        Exit;
+      end;
+      c := c.NextSibling;
     end;
   end;
 
@@ -1080,6 +1146,8 @@ begin
         Doc.DefaultAttrs := ApplyDefaults(Doc.DefaultAttrs, defChar);
         Doc.DefaultStyle := ApplyParaDefaults(Doc.DefaultStyle, defPara);
       end;
+      Doc.PageSetup := LetterPage;
+      if sdoc <> nil then ReadPageSetup(sdoc.DocumentElement);
       DefineNamedStyles;
       root := ChildEl(ChildEl(cdoc.DocumentElement, 'office:body'), 'office:text');
       if root <> nil then WalkBlocks(root);
