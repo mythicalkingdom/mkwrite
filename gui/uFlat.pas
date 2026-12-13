@@ -43,6 +43,36 @@ type
     property OnPick: TNotifyEvent read FOnPick write FOnPick;
   end;
 
+  { ---- a list that stays open: rows can be section headers (not selectable) ---- }
+  TFlatListView = class(TBGRAVirtualScreen)
+  private
+    FItems: TStringList;
+    FHeader: array of Boolean;
+    FTop, FIndex, FHover: Integer;
+    FOnSelect: TNotifyEvent;
+    function GetCount: Integer;
+    function RowH: Integer;
+    function Rows: Integer;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DoWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure SetIndex(v: Integer);
+    function RowAt(Y: Integer): Integer;
+  protected
+    procedure MouseLeave; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure Clear;
+    function Add(const S: string; IsHeader: Boolean = False): Integer;
+    procedure SetText(i: Integer; const S: string);
+    procedure ScrollTo(i: Integer);
+    property ItemIndex: Integer read FIndex write SetIndex;
+    property Count: Integer read GetCount;
+    property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
+  end;
+
   { ---- tool button, optionally a toggle ---- }
   TFlatTool = class(TBGRAVirtualScreen)
   private
@@ -151,6 +181,7 @@ type
 
 { dialog helpers in the same style }
 procedure ThemeDialog(F: TCustomForm);
+function FlatMemo(AParent: TWinControl; x, y, w, h: Integer): TMemo;
 function FlatLabel(AParent: TWinControl; const Cap: string; x, y: Integer; Bold: Boolean = False): TLabel;
 function FlatField(AParent: TWinControl; x, y, w: Integer): TEdit;
 { a rounded flat button; Modal <> mrNone closes the dialog with that result when clicked }
@@ -304,6 +335,150 @@ end;
 procedure TFlatList.DoWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
 begin
   FTop := Max(0, Min(FItems.Count - VisibleRows, FTop - Sign(WheelDelta) * 3));
+  Handled := True;
+  DiscardBitmap;
+end;
+
+{ ===================================================================== TFlatListView }
+
+constructor TFlatListView.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FItems := TStringList.Create;
+  FIndex := -1;
+  FHover := -1;
+  OnRedraw := @DoRedraw;
+  OnMouseMove := @DoMove;
+  OnMouseUp := @DoUp;
+  OnMouseWheel := @DoWheel;
+end;
+
+destructor TFlatListView.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+function TFlatListView.GetCount: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+function TFlatListView.RowH: Integer;
+begin
+  Result := S_(30);
+end;
+
+function TFlatListView.Rows: Integer;
+begin
+  Result := Max(1, Height div RowH);
+end;
+
+procedure TFlatListView.Clear;
+begin
+  FItems.Clear;
+  FHeader := nil;
+  FIndex := -1;
+  FTop := 0;
+  DiscardBitmap;
+end;
+
+function TFlatListView.Add(const S: string; IsHeader: Boolean): Integer;
+begin
+  Result := FItems.Add(S);
+  SetLength(FHeader, FItems.Count);
+  FHeader[Result] := IsHeader;
+  DiscardBitmap;
+end;
+
+procedure TFlatListView.SetText(i: Integer; const S: string);
+begin
+  FItems[i] := S;
+  DiscardBitmap;
+end;
+
+procedure TFlatListView.ScrollTo(i: Integer);
+begin
+  if i < FTop then FTop := i
+  else if i >= FTop + Rows then FTop := i - Rows + 1;
+  FTop := Max(0, Min(FTop, Max(0, FItems.Count - Rows)));
+  DiscardBitmap;
+end;
+
+procedure TFlatListView.SetIndex(v: Integer);
+begin
+  FIndex := v;
+  if v >= 0 then ScrollTo(v);
+  DiscardBitmap;
+end;
+
+function TFlatListView.RowAt(Y: Integer): Integer;
+begin
+  Result := FTop + Y div RowH;
+  if (Result < 0) or (Result >= FItems.Count) then Result := -1;
+end;
+
+procedure TFlatListView.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  i, y: Integer;
+begin
+  B.Fill(Pix(Theme.Panel));
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  y := 0;
+  for i := FTop to FItems.Count - 1 do
+  begin
+    if y > Height then Break;
+    if FHeader[i] then
+    begin
+      B.FontHeight := S_(12);
+      B.FontStyle := [fsBold];
+      B.TextOut(S_(12), y + (RowH - B.TextSize('Ag').cy) div 2 + S_(3), UpperCase(FItems[i]), Pix(Theme.Muted));
+    end
+    else
+    begin
+      if i = FIndex then B.FillRoundRectAntialias(S_(4), y + 1, Width - S_(4), y + RowH - 1, S_(7), S_(7), Pix(Theme.AccentSoft))
+      else if i = FHover then B.FillRoundRectAntialias(S_(4), y + 1, Width - S_(4), y + RowH - 1, S_(7), S_(7), Pix(Theme.Hover));
+      B.FontHeight := S_(15);
+      B.FontStyle := [];
+      B.TextOut(S_(14), y + (RowH - B.TextSize('Ag').cy) div 2, FItems[i], Pix(Theme.Text));
+    end;
+    Inc(y, RowH);
+  end;
+  if FItems.Count > Rows then
+    B.FillRoundRectAntialias(Width - S_(7), Height * FTop div FItems.Count, Width - S_(3),
+      Height * Min(FItems.Count, FTop + Rows) div FItems.Count, S_(2), S_(2), Pix(Theme.Muted));
+end;
+
+procedure TFlatListView.DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  r: Integer;
+begin
+  r := RowAt(Y);
+  if (r >= 0) and FHeader[r] then r := -1;
+  if r <> FHover then begin FHover := r; DiscardBitmap; end;
+end;
+
+procedure TFlatListView.MouseLeave;
+begin
+  inherited MouseLeave;
+  if FHover <> -1 then begin FHover := -1; DiscardBitmap; end;
+end;
+
+procedure TFlatListView.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  r: Integer;
+begin
+  r := RowAt(Y);
+  if (r < 0) or FHeader[r] then Exit;
+  FIndex := r;
+  DiscardBitmap;
+  if Assigned(FOnSelect) then FOnSelect(Self);
+end;
+
+procedure TFlatListView.DoWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  FTop := Max(0, Min(FItems.Count - Rows, FTop - Sign(WheelDelta) * 3));
   Handled := True;
   DiscardBitmap;
 end;
@@ -787,6 +962,26 @@ begin
   F.Color := Theme.Bg;
   F.Font.Name := Theme.SansName;
   F.Font.Color := Theme.Text;
+end;
+
+function FlatMemo(AParent: TWinControl; x, y, w, h: Integer): TMemo;
+var
+  p: TPanel;
+begin
+  p := TPanel.Create(AParent);
+  p.Parent := AParent;
+  p.SetBounds(x, y, w, h);
+  p.BevelOuter := bvNone;
+  p.Color := Theme.Panel;
+  Result := TMemo.Create(p);
+  Result.Parent := p;
+  Result.BorderStyle := bsNone;
+  Result.Color := Theme.Panel;
+  Result.Font.Name := Theme.SansName;
+  Result.Font.Height := -S_(15);
+  Result.Font.Color := Theme.Text;
+  Result.ScrollBars := ssAutoVertical;
+  Result.SetBounds(S_(8), S_(6), w - S_(16), h - S_(12));
 end;
 
 function FlatLabel(AParent: TWinControl; const Cap: string; x, y: Integer; Bold: Boolean): TLabel;

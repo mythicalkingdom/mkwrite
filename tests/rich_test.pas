@@ -24,10 +24,12 @@ begin
 end;
 
 var
+  sheet: TStyleDefArray;
+  rn: TStyleRenames;
   d: TRichDoc;
   a, bold: TRunFormat;
   e: TDocPos;
-  i: Integer;
+  i, j: Integer;
   s: TStyleDef;
   at: TCharAttrs;
 begin
@@ -263,6 +265,60 @@ begin
   d.OnChange := nil;
   d.Clear;
   Check(not d.HasFooter, 'a new document has no footer');
+
+  { ---- editing the style sheet ---- }
+  d.Clear;
+  d.SetPlainText('one'#10'two'#10'three');
+  d.SetParaStyle(0, 0, 'Heading 1');
+  d.SetParaStyle(1, 1, 'Quote');
+  d.ApplyChar(DocPos(2, 0), DocPos(2, 3), PropsFlag(ffBold, True));
+  d.SetCharStyle(DocPos(2, 0), DocPos(2, 2), 'Emphasis');
+  d.Header.InsertText(DocPos(0, 0), 'head', a);
+  d.Header.SetParaStyle(0, 0, 'Quote');
+  d.ClearUndo;
+  sheet := d.StyleSheet;
+  Check(Length(sheet) = d.StyleCount, 'the sheet copy');
+  { rename Heading 1 -> Chapter, Emphasis -> Stress, delete Quote; Title's next style pointed at Normal }
+  for i := 0 to High(sheet) do
+  begin
+    if sheet[i].Name = 'Heading 1' then sheet[i].Name := 'Chapter';
+    if sheet[i].Name = 'Emphasis' then sheet[i].Name := 'Stress';
+    if sheet[i].Name = 'Heading 2' then sheet[i].BasedOn := 'Heading 1';
+  end;
+  j := -1;
+  for i := 0 to High(sheet) do if sheet[i].Name = 'Quote' then j := i;
+  for i := j to High(sheet) - 1 do sheet[i] := sheet[i + 1];
+  SetLength(sheet, Length(sheet) - 1);
+  SetLength(rn, 2);
+  rn[0].OldName := 'Heading 1'; rn[0].NewName := 'Chapter';
+  rn[1].OldName := 'Emphasis'; rn[1].NewName := 'Stress';
+  d.ApplyStyleSheet(sheet, rn);
+  Check(d.ParaStyleName(0) = 'Chapter', 'the paragraph follows the rename: ' + d.ParaStyleName(0));
+  Check(d.ParaStyleName(1) = 'Normal', 'a deleted style falls back to Normal: ' + d.ParaStyleName(1));
+  Check(d.Header.ParaStyleName(0) = 'Normal', 'also in the header');
+  Check(d.Run(2, 0).Fmt.Style = 'Stress', 'runs follow a renamed character style');
+  Check(d.FindStyle('Heading 2', i) and (d.StyleAt(i).BasedOn = 'Chapter'), 'styles based on a renamed style follow it');
+  Check(d.StyleOutline('Chapter') = 1, 'the renamed style keeps its outline level');
+  Check(not d.FindStyle('Quote', i), 'the style is gone');
+  Check(d.CanUndo, 'a sheet change is an undo step');
+  d.Undo;
+  Check(d.ParaStyleName(0) = 'Heading 1', 'undo restores the name');
+  Check(d.ParaStyleName(1) = 'Quote', 'undo restores a deleted style on the paragraph: ' + d.ParaStyleName(1));
+  Check(d.Header.ParaStyleName(0) = 'Quote', 'and in the header');
+  Check(d.FindStyle('Quote', i) and d.FindStyle('Emphasis', i) and not d.FindStyle('Chapter', i), 'undo restores the sheet');
+  Check(d.Run(2, 0).Fmt.Style = 'Emphasis', 'and the character styles of runs');
+  d.Redo;
+  Check((d.ParaStyleName(0) = 'Chapter') and (d.ParaStyleName(1) = 'Normal'), 'redo');
+  d.Undo;
+  { typing after a sheet change is a separate step, not merged into it }
+  d.Coalesce := True;
+  d.InsertText(DocPos(0, 3), 'x', a);
+  d.Coalesce := True;
+  d.InsertText(DocPos(0, 4), 'y', a);
+  d.Coalesce := False;
+  d.Undo;
+  Check(d.ParaText(0) = 'one', 'typing undoes on its own: ' + d.ParaText(0));
+  Check(d.FindStyle('Quote', i), 'and the sheet is still as it was');
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');

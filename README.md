@@ -10,7 +10,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 - `tests/`          `make test` runs the model, ODT round-trip and layout tests; `odt_dump.pas` prints what mkwrite makes of an .odt
 - `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
 - `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
-- `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`  Page Setup and Header and Footer dialogs
+- `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
 - `gui/uWriteMain.pas` main window (`mkwrite --demo` loads a formatted sample)
 
 ## Building

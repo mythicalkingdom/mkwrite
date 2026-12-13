@@ -6,12 +6,12 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, Math,
-  uRich, uOdt, uRichView, uPageDlg, uHeaderDlg, uTheme, uFlat;
+  uRich, uOdt, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
-    cmDark);
+    cmDark, cmStyles);
 
   TMainForm = class(TForm)
   private
@@ -170,6 +170,8 @@ begin
   Item('Heading 3', cmH3, VK_3, [ssCtrl, ssAlt]);
   FMenu.AddSep;
   Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Styles...', cmStyles);
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
 end;
@@ -253,6 +255,11 @@ begin
     cmH2: FView.SetParaStyleName('Heading 2');
     cmH3: FView.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
+    cmStyles:
+      begin
+        CloseFlatPopups;
+        StyleDialog(Self, FView.Doc);
+      end;
     cmDark:
       begin
         ApplyThemeColors(not Dark);

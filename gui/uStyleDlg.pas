@@ -1,0 +1,677 @@
+unit uStyleDlg;
+{$mode objfpc}{$H+}
+{ The Styles dialog: a list of the paragraph and character styles on the left, the properties of the chosen one on the
+  right, with a live preview. Nothing reaches the document until OK; then the whole sheet is applied as one undoable
+  step (renamed styles are followed by the paragraphs that use them). }
+
+interface
+
+uses
+  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, Graphics, Math, BCButton, uRich, uRichView, uTheme, uFlat;
+
+function StyleDialog(Owner: TComponent; Doc: TRichDoc): Boolean;
+
+implementation
+
+type
+  TWork = record
+    Def: TStyleDef;
+    Orig: string;             { the name in the document, '' for a style made here }
+  end;
+
+  TStyleForm = class(TForm)
+  private
+    FDoc: TRichDoc;
+    FWork: array of TWork;
+    FRowMap: array of Integer;       { list row -> index in FWork, -1 for a section header }
+    FCur: Integer;
+    FLoading, FChanged: Boolean;
+    FList: TFlatListView;
+    FName, FRole, FSize, FLeft, FRight, FFirst, FBefore, FAfter, FLine: TEdit;
+    FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak: TFlatCombo;
+    FColorBtn, FNewP, FNewC, FDup, FDel: TBCButton;
+    FColorClear: TBCButton;
+    FColor: Cardinal;
+    FHasColor: Boolean;
+    FParts: TMemo;
+    FPreview: TRichView;
+    FPrevDoc: TRichDoc;
+    FNextL, FOutlineL, FParaHead, FPartsL: array of TControl;
+    FParaControls, FParaOnly: array of TControl;
+    FSwatch: TPanel;
+    procedure Rebuild(Select: Integer);
+    procedure ShowWork(i: Integer);
+    procedure Store;
+    procedure FieldChange(Sender: TObject);
+    procedure ListSelect(Sender: TObject);
+    procedure NewParaClick(Sender: TObject);
+    procedure NewCharClick(Sender: TObject);
+    procedure DupClick(Sender: TObject);
+    procedure DelClick(Sender: TObject);
+    procedure ColorClick(Sender: TObject);
+    procedure ColorClearClick(Sender: TObject);
+    function UniqueName(const Base: string): string;
+    procedure AddWork(const D: TStyleDef; const Orig: string);
+    procedure FillRefCombos;
+    procedure UpdatePreview;
+    procedure SetVisible(c: array of TControl; v: Boolean);
+    procedure OkClick(Sender: TObject);
+    function Validate: Boolean;
+  public
+    constructor Build(AOwner: TComponent; ADoc: TRichDoc);
+    destructor Destroy; override;
+  end;
+
+const
+  Inherit = '(inherit)';
+  NoneText = '(none)';
+
+{ ----- value <-> text }
+
+function IntToInch(tw: Integer): string;
+begin
+  Result := FormatFloat('0.##', tw / 1440, DefaultFormatSettings);
+end;
+
+function IntToPt(tw: Integer): string;
+begin
+  Result := FormatFloat('0.#', tw / 20, DefaultFormatSettings);
+end;
+
+function ParseNum(const s: string; out v: Double): Boolean;
+begin
+  Result := TryStrToFloat(Trim(StringReplace(s, ',', '.', [])), v, DefaultFormatSettings);
+end;
+
+function TriIndex(const P: TCharProps; f: TCharField; fl: TFontFlag): Integer;
+begin
+  if not (f in P.Has) then Exit(0);
+  if fl in P.Flags then Result := 1 else Result := 2;
+end;
+
+procedure TriStore(var P: TCharProps; f: TCharField; fl: TFontFlag; idx: Integer);
+begin
+  Exclude(P.Has, f);
+  Exclude(P.Flags, fl);
+  if idx = 0 then Exit;
+  Include(P.Has, f);
+  if idx = 1 then Include(P.Flags, fl);
+end;
+
+procedure TStyleForm.SetVisible(c: array of TControl; v: Boolean);
+var
+  i: Integer;
+begin
+  for i := 0 to High(c) do c[i].Visible := v;
+end;
+
+{ ----- construction }
+
+constructor TStyleForm.Build(AOwner: TComponent; ADoc: TRichDoc);
+const
+  X0 = 250;
+var
+  cx, cy: Integer;
+  lbls: array of TControl;
+
+  { a labelled field: the label above, the field below }
+  function Cell(const Cap: string; x, y, w: Integer; para: Boolean): TLabel;
+  begin
+    Result := FlatLabel(Self, Cap, S_(x), S_(y), False);
+    Result.Font.Height := -S_(12);
+    Result.Font.Color := Theme.Muted;
+    if para then begin SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := Result; end;
+  end;
+
+  function Fld(const Cap: string; x, y, w: Integer; para: Boolean = False): TEdit;
+  begin
+    Cell(Cap, x, y, w, para);
+    Result := FlatField(Self, S_(x), S_(y + 17), S_(w));
+    Result.OnChange := @FieldChange;
+    if para then begin SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := Result.Parent; end;
+  end;
+
+  function Cmb(const Cap: string; x, y, w: Integer; para: Boolean = False; Edit: Boolean = False): TFlatCombo;
+  begin
+    Cell(Cap, x, y, w, para);
+    Result := TFlatCombo.Create(Self);
+    Result.Parent := Self;
+    Result.SetBounds(S_(x), S_(y + 17), S_(w), S_(32));
+    Result.Editable := Edit;
+    Result.OnSelect := @FieldChange;
+    if Edit then Result.Edit.OnChange := @FieldChange;
+    if para then begin SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := Result; end;
+  end;
+
+  procedure Head(const Cap: string; y: Integer; para: Boolean);
+  var
+    l: TLabel;
+  begin
+    l := FlatLabel(Self, Cap, S_(X0), S_(y), True);
+    if para then begin SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := l; end;
+  end;
+
+  procedure Tri(c: TFlatCombo);
+  begin
+    c.Items.Add(Inherit);
+    c.Items.Add('on');
+    c.Items.Add('off');
+  end;
+
+var
+  y, i: Integer;
+  L: TLabel;
+begin
+  inherited CreateNew(AOwner);
+  Scaled := False;
+  FDoc := ADoc;
+  ThemeDialog(Self);
+  Caption := 'Styles';
+  BorderStyle := bsDialog;
+  Position := poOwnerFormCenter;
+  ClientWidth := S_(X0 + 640);
+  ClientHeight := S_(700);
+  for i := 0 to ADoc.StyleCount - 1 do AddWork(ADoc.StyleAt(i), ADoc.StyleAt(i).Name);
+
+  FList := TFlatListView.Create(Self);
+  FList.Parent := Self;
+  FList.SetBounds(S_(16), S_(16), S_(220), S_(560));
+  FList.OnSelect := @ListSelect;
+  FNewP := FlatButton(Self, 'New paragraph style', S_(16), S_(584), S_(220), False);
+  FNewP.OnClick := @NewParaClick;
+  FNewC := FlatButton(Self, 'New character style', S_(16), S_(622), S_(220), False);
+  FNewC.OnClick := @NewCharClick;
+  FDup := FlatButton(Self, 'Duplicate', S_(16), S_(660), S_(104), False);
+  FDup.OnClick := @DupClick;
+  FDel := FlatButton(Self, 'Delete', S_(132), S_(660), S_(104), False);
+  FDel.OnClick := @DelClick;
+
+  y := 12;
+  FName := Fld('Name', X0, y, 230);
+  FRole := Fld('Role (what it is, e.g. heading, bible-quote)', X0 + 240, y, 250);
+  FOutline := Cmb('Outline level', X0 + 500, y, 130, True);
+  FOutline.Items.Add('0 (not in outline)');
+  for i := 1 to 9 do FOutline.Items.Add(IntToStr(i));
+  Inc(y, 56);
+  FBased := Cmb('Based on', X0, y, 230);
+  FNext := Cmb('Next style (after Enter)', X0 + 240, y, 230, True);
+  Inc(y, 60);
+  Head('Character', y, False);
+  Inc(y, 22);
+  FFont := Cmb('Font', X0, y, 230, False, True);
+  FSize := Fld('Size (pt)', X0 + 240, y, 80);
+  Cell('Color', X0 + 330, y, 90, False);
+  FSwatch := TPanel.Create(Self);
+  FSwatch.Parent := Self;
+  FSwatch.SetBounds(S_(X0 + 330), S_(y + 17), S_(32), S_(32));
+  FSwatch.BevelOuter := bvNone;
+  FColorBtn := FlatButton(Self, 'Pick', S_(X0 + 368), S_(y + 17), S_(60), False);
+  FColorBtn.OnClick := @ColorClick;
+  FColorClear := FlatButton(Self, 'Clear', S_(X0 + 434), S_(y + 17), S_(60), False);
+  FColorClear.OnClick := @ColorClearClick;
+  Inc(y, 56);
+  FBold := Cmb('Bold', X0, y, 150);       Tri(FBold);
+  FItalic := Cmb('Italic', X0 + 160, y, 150); Tri(FItalic);
+  FUnder := Cmb('Underline', X0 + 320, y, 150); Tri(FUnder);
+  FStrike := Cmb('Strikethrough', X0 + 480, y, 150); Tri(FStrike);
+  Inc(y, 60);
+  Head('Paragraph', y, True);
+  Inc(y, 22);
+  FAlign := Cmb('Alignment', X0, y, 130, True);
+  FAlign.Items.Add(Inherit); FAlign.Items.Add('Left'); FAlign.Items.Add('Center'); FAlign.Items.Add('Right'); FAlign.Items.Add('Justify');
+  FLeft := Fld('Left indent (in)', X0 + 140, y, 100, True);
+  FRight := Fld('Right indent (in)', X0 + 250, y, 100, True);
+  FFirst := Fld('First line (in)', X0 + 360, y, 100, True);
+  Inc(y, 56);
+  FBefore := Fld('Space before (pt)', X0, y, 130, True);
+  FAfter := Fld('Space after (pt)', X0 + 140, y, 100, True);
+  FLine := Fld('Line spacing (%)', X0 + 250, y, 100, True);
+  FBreak := Cmb('Page break before', X0 + 360, y, 130, True);
+  FBreak.Items.Add(Inherit); FBreak.Items.Add('yes'); FBreak.Items.Add('no');
+  Inc(y, 58);
+  L := FlatLabel(Self, 'Parts of an entry (one per line:  name | character style | required)', S_(X0), S_(y), False);
+  L.Font.Height := -S_(12);
+  L.Font.Color := Theme.Muted;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := L;
+  Inc(y, 17);
+  FParts := FlatMemo(Self, S_(X0), S_(y), S_(630), S_(66));
+  FParts.OnChange := @FieldChange;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := FParts.Parent;
+  Inc(y, 76);
+  L := FlatLabel(Self, 'Preview', S_(X0), S_(y), False);
+  L.Font.Height := -S_(12);
+  L.Font.Color := Theme.Muted;
+  Inc(y, 17);
+  FPrevDoc := TRichDoc.Create;
+  FPreview := TRichView.Create(Self);
+  FPreview.Parent := Self;
+  FPreview.SetBounds(S_(X0), S_(y), S_(630), S_(86));
+  FPreview.AttachDoc(FPrevDoc, True);
+  FPreview.ReadOnly := True;
+  FPreview.TabStop := False;
+
+  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(654), S_(90), True).OnClick := @OkClick;
+  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(654), S_(90), False, mrCancel);
+
+  FCur := -1;
+  Rebuild(0);
+  for i := 0 to High(FWork) do if FWork[i].Def.Name = 'Normal' then begin Rebuild(i); Break; end;
+end;
+
+destructor TStyleForm.Destroy;
+begin
+  FPrevDoc.Free;
+  inherited Destroy;
+end;
+
+procedure TStyleForm.AddWork(const D: TStyleDef; const Orig: string);
+begin
+  SetLength(FWork, Length(FWork) + 1);
+  FWork[High(FWork)].Def := D;
+  FWork[High(FWork)].Orig := Orig;
+end;
+
+function TStyleForm.UniqueName(const Base: string): string;
+var
+  n, i: Integer;
+  clash: Boolean;
+begin
+  n := 1;
+  Result := Base;
+  repeat
+    clash := False;
+    for i := 0 to High(FWork) do if SameText(FWork[i].Def.Name, Result) then clash := True;
+    if clash then begin Inc(n); Result := Base + ' ' + IntToStr(n); end;
+  until not clash;
+end;
+
+{ fill the list; Select is an index into FWork }
+procedure TStyleForm.Rebuild(Select: Integer);
+var
+  pass, i, row: Integer;
+begin
+  FList.Clear;
+  FRowMap := nil;
+  row := -1;
+  for pass := 0 to 1 do
+  begin
+    if pass = 0 then FList.Add('Paragraph styles', True) else FList.Add('Character styles', True);
+    SetLength(FRowMap, Length(FRowMap) + 1);
+    FRowMap[High(FRowMap)] := -1;
+    for i := 0 to High(FWork) do
+      if (FWork[i].Def.Kind = skParagraph) = (pass = 0) then
+      begin
+        FList.Add(FWork[i].Def.Name);
+        SetLength(FRowMap, Length(FRowMap) + 1);
+        FRowMap[High(FRowMap)] := i;
+        if i = Select then row := High(FRowMap);
+      end;
+  end;
+  FCur := Select;
+  if row >= 0 then FList.ItemIndex := row;
+  ShowWork(Select);
+end;
+
+procedure TStyleForm.ListSelect(Sender: TObject);
+var
+  w: Integer;
+begin
+  w := FRowMap[FList.ItemIndex];
+  if w < 0 then Exit;
+  FCur := w;
+  ShowWork(w);
+end;
+
+{ the choices of the "based on" and "next style" boxes: styles of the right kind }
+procedure TStyleForm.FillRefCombos;
+var
+  i: Integer;
+  d: TStyleDef;
+begin
+  d := FWork[FCur].Def;
+  FBased.Items.Clear;
+  FBased.Items.Add(NoneText);
+  FNext.Items.Clear;
+  FNext.Items.Add(NoneText);
+  for i := 0 to High(FWork) do
+    if (FWork[i].Def.Kind = d.Kind) and (i <> FCur) then
+    begin
+      FBased.Items.Add(FWork[i].Def.Name);
+      FNext.Items.Add(FWork[i].Def.Name);
+    end;
+end;
+
+procedure TStyleForm.ShowWork(i: Integer);
+var
+  d: TStyleDef;
+  k: Integer;
+  s: string;
+  isPara: Boolean;
+begin
+  if (i < 0) or (i > High(FWork)) then Exit;
+  FLoading := True;
+  try
+    FCur := i;
+    d := FWork[i].Def;
+    isPara := d.Kind = skParagraph;
+    FillRefCombos;
+    FName.Text := d.Name;
+    FName.Enabled := d.Name <> 'Normal';
+    FRole.Text := d.Role;
+    FOutline.ItemIndex := Min(9, Max(0, d.OutlineLevel));
+    if d.BasedOn = '' then FBased.ItemIndex := 0 else FBased.Text := d.BasedOn;
+    if d.NextStyle = '' then FNext.ItemIndex := 0 else FNext.Text := d.NextStyle;
+    if cfName in d.Char.Has then FFont.Text := d.Char.FontName else FFont.Text := Inherit;
+    if cfSize in d.Char.Has then FSize.Text := FormatFloat('0.#', d.Char.SizeHalfPt / 2, DefaultFormatSettings) else FSize.Text := '';
+    FHasColor := cfColor in d.Char.Has;
+    FColor := d.Char.Color;
+    if FHasColor then FSwatch.Color := RGBToColor((FColor shr 16) and $FF, (FColor shr 8) and $FF, FColor and $FF)
+    else FSwatch.Color := Theme.Panel;
+    FBold.ItemIndex := TriIndex(d.Char, cfBold, ffBold);
+    FItalic.ItemIndex := TriIndex(d.Char, cfItalic, ffItalic);
+    FUnder.ItemIndex := TriIndex(d.Char, cfUnderline, ffUnderline);
+    FStrike.ItemIndex := TriIndex(d.Char, cfStrike, ffStrike);
+    if pfAlign in d.Para.Has then FAlign.ItemIndex := 1 + Ord(d.Para.V.Align) else FAlign.ItemIndex := 0;
+    if pfLeft in d.Para.Has then FLeft.Text := IntToInch(d.Para.V.LeftIndent) else FLeft.Text := '';
+    if pfRight in d.Para.Has then FRight.Text := IntToInch(d.Para.V.RightIndent) else FRight.Text := '';
+    if pfFirst in d.Para.Has then FFirst.Text := IntToInch(d.Para.V.FirstIndent) else FFirst.Text := '';
+    if pfBefore in d.Para.Has then FBefore.Text := IntToPt(d.Para.V.SpaceBefore) else FBefore.Text := '';
+    if pfAfter in d.Para.Has then FAfter.Text := IntToPt(d.Para.V.SpaceAfter) else FAfter.Text := '';
+    if pfLine in d.Para.Has then FLine.Text := IntToStr(d.Para.V.LinePercent) else FLine.Text := '';
+    if pfBreak in d.Para.Has then FBreak.ItemIndex := 1 + Ord(not d.Para.V.BreakBefore) else FBreak.ItemIndex := 0;
+    s := '';
+    for k := 0 to High(d.Parts) do
+    begin
+      s := s + d.Parts[k].Name + ' | ' + d.Parts[k].CharStyle;
+      if d.Parts[k].Required then s := s + ' | required';
+      s := s + LineEnding;
+    end;
+    FParts.Text := s;
+    SetVisible(FParaOnly, isPara);
+    FOutline.Parent.Invalidate;
+    FDel.Enabled := d.Name <> 'Normal';
+  finally
+    FLoading := False;
+  end;
+  UpdatePreview;
+end;
+
+{ ----- controls -> work }
+
+procedure TStyleForm.FieldChange(Sender: TObject);
+begin
+  if FLoading or (FCur < 0) then Exit;
+  Store;
+end;
+
+procedure TStyleForm.Store;
+var
+  d: TStyleDef;
+  v: Double;
+  i, k: Integer;
+  line, part: string;
+  p: TStringArray;
+  oldName: string;
+begin
+  d := FWork[FCur].Def;
+  oldName := d.Name;
+  if d.Name <> 'Normal' then d.Name := Trim(FName.Text);
+  d.Role := Trim(FRole.Text);
+  d.OutlineLevel := Max(0, FOutline.ItemIndex);
+  if (FBased.ItemIndex = 0) or (FBased.Text = NoneText) then d.BasedOn := '' else d.BasedOn := FBased.Text;
+  if (FNext.ItemIndex = 0) or (FNext.Text = NoneText) then d.NextStyle := '' else d.NextStyle := FNext.Text;
+  { character properties }
+  d.Char.Has := [];
+  d.Char.Flags := [];
+  if (Trim(FFont.Text) <> '') and (FFont.Text <> Inherit) then begin Include(d.Char.Has, cfName); d.Char.FontName := Trim(FFont.Text); end;
+  if ParseNum(FSize.Text, v) and (v >= 1) and (v <= 400) then begin Include(d.Char.Has, cfSize); d.Char.SizeHalfPt := Round(v * 2); end;
+  if FHasColor then begin Include(d.Char.Has, cfColor); d.Char.Color := FColor; end;
+  TriStore(d.Char, cfBold, ffBold, Max(0, FBold.ItemIndex));
+  TriStore(d.Char, cfItalic, ffItalic, Max(0, FItalic.ItemIndex));
+  TriStore(d.Char, cfUnderline, ffUnderline, Max(0, FUnder.ItemIndex));
+  TriStore(d.Char, cfStrike, ffStrike, Max(0, FStrike.ItemIndex));
+  if d.Kind = skParagraph then
+  begin
+    d.Para.Has := [];
+    if FAlign.ItemIndex > 0 then begin Include(d.Para.Has, pfAlign); d.Para.V.Align := TParaAlign(FAlign.ItemIndex - 1); end;
+    if ParseNum(FLeft.Text, v) then begin Include(d.Para.Has, pfLeft); d.Para.V.LeftIndent := Round(v * 1440); end;
+    if ParseNum(FRight.Text, v) then begin Include(d.Para.Has, pfRight); d.Para.V.RightIndent := Round(v * 1440); end;
+    if ParseNum(FFirst.Text, v) then begin Include(d.Para.Has, pfFirst); d.Para.V.FirstIndent := Round(v * 1440); end;
+    if ParseNum(FBefore.Text, v) and (v >= 0) then begin Include(d.Para.Has, pfBefore); d.Para.V.SpaceBefore := Round(v * 20); end;
+    if ParseNum(FAfter.Text, v) and (v >= 0) then begin Include(d.Para.Has, pfAfter); d.Para.V.SpaceAfter := Round(v * 20); end;
+    if ParseNum(FLine.Text, v) and (v >= 20) and (v <= 1000) then begin Include(d.Para.Has, pfLine); d.Para.V.LinePercent := Round(v); end;
+    if FBreak.ItemIndex > 0 then begin Include(d.Para.Has, pfBreak); d.Para.V.BreakBefore := FBreak.ItemIndex = 1; end;
+    d.Parts := nil;
+    for i := 0 to FParts.Lines.Count - 1 do
+    begin
+      line := Trim(FParts.Lines[i]);
+      if line = '' then Continue;
+      p := line.Split('|');
+      k := Length(d.Parts);
+      SetLength(d.Parts, k + 1);
+      d.Parts[k].Name := Trim(p[0]);
+      if Length(p) > 1 then d.Parts[k].CharStyle := Trim(p[1]) else d.Parts[k].CharStyle := '';
+      part := '';
+      if Length(p) > 2 then part := LowerCase(Trim(p[2]));
+      d.Parts[k].Required := (part = 'required') or (part = 'yes') or (part = 'true');
+    end;
+  end;
+  FWork[FCur].Def := d;
+  FChanged := True;
+  if d.Name <> oldName then
+  begin
+    { the others that point to this style follow its new name }
+    for i := 0 to High(FWork) do
+    begin
+      if FWork[i].Def.BasedOn = oldName then FWork[i].Def.BasedOn := d.Name;
+      if FWork[i].Def.NextStyle = oldName then FWork[i].Def.NextStyle := d.Name;
+      for k := 0 to High(FWork[i].Def.Parts) do
+        if FWork[i].Def.Parts[k].CharStyle = oldName then FWork[i].Def.Parts[k].CharStyle := d.Name;
+    end;
+    for i := 0 to High(FRowMap) do
+      if FRowMap[i] = FCur then FList.SetText(i, d.Name);
+  end;
+  UpdatePreview;
+end;
+
+procedure TStyleForm.ColorClick(Sender: TObject);
+var
+  cd: TColorDialog;
+begin
+  if FCur < 0 then Exit;
+  cd := TColorDialog.Create(Self);
+  try
+    if FHasColor then cd.Color := RGBToColor((FColor shr 16) and $FF, (FColor shr 8) and $FF, FColor and $FF);
+    if cd.Execute then
+    begin
+      FColor := (Cardinal(Red(cd.Color)) shl 16) or (Cardinal(Green(cd.Color)) shl 8) or Cardinal(Blue(cd.Color));
+      FHasColor := True;
+      FSwatch.Color := cd.Color;
+      Store;
+    end;
+  finally
+    cd.Free;
+  end;
+end;
+
+procedure TStyleForm.ColorClearClick(Sender: TObject);
+begin
+  FHasColor := False;
+  FSwatch.Color := Theme.Panel;
+  if not FLoading then Store;
+end;
+
+{ ----- list commands }
+
+procedure TStyleForm.NewParaClick(Sender: TObject);
+var
+  d: TStyleDef;
+begin
+  d := Default(TStyleDef);
+  d.Name := UniqueName('New Style');
+  d.Kind := skParagraph;
+  d.BasedOn := 'Normal';
+  AddWork(d, '');
+  FChanged := True;
+  Rebuild(High(FWork));
+  FName.SetFocus;
+  FName.SelectAll;
+end;
+
+procedure TStyleForm.NewCharClick(Sender: TObject);
+var
+  d: TStyleDef;
+begin
+  d := Default(TStyleDef);
+  d.Name := UniqueName('New Character Style');
+  d.Kind := skCharacter;
+  AddWork(d, '');
+  FChanged := True;
+  Rebuild(High(FWork));
+  FName.SetFocus;
+  FName.SelectAll;
+end;
+
+procedure TStyleForm.DupClick(Sender: TObject);
+var
+  d: TStyleDef;
+begin
+  if FCur < 0 then Exit;
+  d := FWork[FCur].Def;
+  d.Name := UniqueName(d.Name + ' copy');
+  AddWork(d, '');
+  FChanged := True;
+  Rebuild(High(FWork));
+end;
+
+procedure TStyleForm.DelClick(Sender: TObject);
+var
+  i, n: Integer;
+begin
+  if (FCur < 0) or (FWork[FCur].Def.Name = 'Normal') then Exit;
+  n := 0;
+  if FWork[FCur].Orig <> '' then
+  begin
+    for i := 0 to FDoc.ParaCount - 1 do if FDoc.ParaStyleName(i) = FWork[FCur].Orig then Inc(n);
+    if (n > 0) and (MessageDlg('Delete style', Format('%d paragraph(s) use "%s". They will become Normal. Delete it?', [n, FWork[FCur].Def.Name]),
+        mtConfirmation, [mbYes, mbNo], 0) <> mrYes) then Exit;
+  end;
+  for i := FCur to High(FWork) - 1 do FWork[i] := FWork[i + 1];
+  SetLength(FWork, Length(FWork) - 1);
+  FChanged := True;
+  FCur := -1;
+  Rebuild(Max(0, Min(High(FWork), 0)));
+end;
+
+{ ----- preview }
+
+procedure TStyleForm.UpdatePreview;
+var
+  i: Integer;
+  ps: TPageSetup;
+  f: TRunFormat;
+  e: TDocPos;
+  d: TStyleDef;
+begin
+  if (FCur < 0) or (FPrevDoc = nil) then Exit;
+  d := FWork[FCur].Def;
+  FPrevDoc.ClearStyles;
+  for i := 0 to High(FWork) do FPrevDoc.DefineStyle(FWork[i].Def);
+  FPrevDoc.DefaultAttrs := FDoc.DefaultAttrs;
+  FPrevDoc.DefaultStyle := FDoc.DefaultStyle;
+  ps := LetterPage;
+  ps.Width := 8400; ps.MarginLeft := 0; ps.MarginRight := 0; ps.MarginTop := 0; ps.MarginBottom := 0;
+  FPrevDoc.PageSetup := ps;
+  FPrevDoc.SetPlainText('');
+  f := EmptyFormat;
+  if d.Kind = skParagraph then
+  begin
+    FPrevDoc.SetPlainText('The quick brown fox jumps over the lazy dog, and then it does so again to fill a second line.');
+    FPrevDoc.SetParaStyle(0, 0, d.Name);
+  end
+  else
+  begin
+    e := FPrevDoc.InsertText(DocPos(0, 0), 'Some ordinary text, then ', f);
+    f.Style := d.Name;
+    e := FPrevDoc.InsertText(e, 'text in the character style', f);
+    f.Style := '';
+    FPrevDoc.InsertText(e, ', and ordinary text again.', f);
+  end;
+  FPreview.DocumentReplaced;
+end;
+
+{ ----- OK }
+
+function TStyleForm.Validate: Boolean;
+var
+  i, j, steps: Integer;
+  cur: string;
+  seen: Boolean;
+begin
+  Result := False;
+  for i := 0 to High(FWork) do
+  begin
+    if FWork[i].Def.Name = '' then begin MessageDlg('Styles', 'A style has no name.', mtError, [mbOK], 0); Exit; end;
+    for j := i + 1 to High(FWork) do
+      if SameText(FWork[i].Def.Name, FWork[j].Def.Name) then
+      begin
+        MessageDlg('Styles', 'Two styles are called "' + FWork[i].Def.Name + '".', mtError, [mbOK], 0);
+        Exit;
+      end;
+    { based-on chains must end }
+    cur := FWork[i].Def.BasedOn;
+    steps := 0;
+    while cur <> '' do
+    begin
+      Inc(steps);
+      if (steps > 40) or SameText(cur, FWork[i].Def.Name) then
+      begin
+        MessageDlg('Styles', '"' + FWork[i].Def.Name + '" is based on itself (through other styles).', mtError, [mbOK], 0);
+        Exit;
+      end;
+      seen := False;
+      for j := 0 to High(FWork) do
+        if FWork[j].Def.Name = cur then begin cur := FWork[j].Def.BasedOn; seen := True; Break; end;
+      if not seen then Break;
+    end;
+  end;
+  Result := True;
+end;
+
+procedure TStyleForm.OkClick(Sender: TObject);
+begin
+  if Validate then ModalResult := mrOk;
+end;
+
+function StyleDialog(Owner: TComponent; Doc: TRichDoc): Boolean;
+var
+  f: TStyleForm;
+  sheet: TStyleDefArray;
+  rn: TStyleRenames;
+  i: Integer;
+begin
+  Result := False;
+  f := TStyleForm.Build(Owner, Doc);
+  try
+    if (f.ShowModal <> mrOk) or (not f.FChanged) then Exit;
+    CloseFlatPopups;
+    SetLength(sheet, Length(f.FWork));
+    rn := nil;
+    for i := 0 to High(f.FWork) do
+    begin
+      sheet[i] := f.FWork[i].Def;
+      if (f.FWork[i].Orig <> '') and (f.FWork[i].Orig <> f.FWork[i].Def.Name) then
+      begin
+        SetLength(rn, Length(rn) + 1);
+        rn[High(rn)].OldName := f.FWork[i].Orig;
+        rn[High(rn)].NewName := f.FWork[i].Def.Name;
+      end;
+    end;
+    Doc.ApplyStyleSheet(sheet, rn);
+    Result := True;
+  finally
+    f.Free;
+  end;
+end;
+
+end.

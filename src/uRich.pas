@@ -22,7 +22,8 @@ unit uRich;
   separates paragraphs. Sizes are in half points, indents and spacing in twips (1/20 pt), colors are $RRGGBB.
 
   Every text or paragraph edit goes through ReplaceParas, which records the paragraphs it replaces, so Undo / Redo
-  are exact. Changes to the style sheet are not part of the undo log (yet). }
+  are exact. A change of the style sheet (ApplyStyleSheet) is one undo step that restores the whole sheet and the
+  style names of all paragraphs; single DefineStyle / RemoveStyle calls are not undoable. }
 
 interface
 
@@ -107,6 +108,12 @@ type
     Extra: array of TExtra;
   end;
 
+  TStyleDefArray = array of TStyleDef;
+  TStyleRename = record
+    OldName, NewName: string;
+  end;
+  TStyleRenames = array of TStyleRename;
+
   { a field is one placeholder character in the text that shows a value computed at layout time: the page number
     or the page count, in headers and footers }
   TFieldKind = (fkNone, fkPage, fkPages);
@@ -142,6 +149,12 @@ type
     First: Integer;       { first paragraph replaced }
     Old: TParaArray;      { what was there before }
     NewCount: Integer;    { how many paragraphs replaced it }
+    { a snapshot entry (a change of the style sheet): the whole sheet and all paragraphs of the document and of its
+      header and footer; Old and NewCount then describe the paragraphs of the document }
+    Snap: Boolean;
+    Sheet: TStyleDefArray;
+    HeadP, FootP: TParaArray;
+    HasHead, HasFoot: Boolean;
   end;
   TUndoStack = array of TUndoEntry;
 
@@ -171,6 +184,10 @@ type
     procedure RawSplice(First, Count: Integer; const NewParas: TParaArray);
     procedure ReplaceParas(First, OldCount: Integer; const NewParas: TParaArray);
     procedure Swap(var From, ToStack: TUndoStack);
+    function TakeSnapshot: TUndoEntry;
+    procedure ApplySnapshot(const E: TUndoEntry);
+    procedure FixStyleRefs(var P: TPara; const Renames: TStyleRenames);
+    function MapStyle(const n: string; const Renames: TStyleRenames): string;
     procedure Changed;
     function NewEmptyPara(const StyleName: string; const Fmt: TRunFormat): TPara;
     procedure Chain(const Name: string; Kind: TStyleKind; out Idx: array of Integer; out N: Integer);
@@ -197,6 +214,11 @@ type
     procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
     function StyleCount: Integer;
     function StyleAt(i: Integer): TStyleDef;
+    function StyleSheet: TStyleDefArray;
+    { replace the whole style sheet as one undoable step. Renames lists styles whose names changed (old -> new):
+      paragraphs, runs and the references between styles follow them. A style that is gone and not renamed is
+      replaced in paragraphs by Normal (paragraph styles) or by no style (character styles). }
+    procedure ApplyStyleSheet(const Sheet: TStyleDefArray; const Renames: TStyleRenames);
     function FindStyle(const Name: string; out Idx: Integer): Boolean;
     procedure DefineStyle(const s: TStyleDef);   { adds, or replaces the style of that name }
     procedure RemoveStyle(const Name: string);   { text that used it falls back to the defaults, the name is kept }
@@ -939,6 +961,93 @@ end;
 
 { ----- undo }
 
+function TRichDoc.TakeSnapshot: TUndoEntry;
+begin
+  Result := Default(TUndoEntry);
+  Result.Snap := True;
+  Result.Sheet := Copy(Root.FStyles, 0, Length(Root.FStyles));
+  Result.Old := Copy(FParas, 0, Length(FParas));
+  Result.NewCount := Length(FParas);
+  Result.HasHead := FHeader <> nil;
+  if FHeader <> nil then Result.HeadP := Copy(FHeader.FParas, 0, Length(FHeader.FParas));
+  Result.HasFoot := FFooter <> nil;
+  if FFooter <> nil then Result.FootP := Copy(FFooter.FParas, 0, Length(FFooter.FParas));
+end;
+
+procedure TRichDoc.ApplySnapshot(const E: TUndoEntry);
+begin
+  Root.FStyles := Copy(E.Sheet, 0, Length(E.Sheet));
+  FParas := Copy(E.Old, 0, Length(E.Old));
+  if E.HasHead and (FHeader <> nil) then FHeader.FParas := Copy(E.HeadP, 0, Length(E.HeadP));
+  if E.HasFoot and (FFooter <> nil) then FFooter.FParas := Copy(E.FootP, 0, Length(E.FootP));
+end;
+
+function TRichDoc.MapStyle(const n: string; const Renames: TStyleRenames): string;
+var
+  i: Integer;
+begin
+  Result := n;
+  for i := 0 to High(Renames) do
+    if Renames[i].OldName = n then Exit(Renames[i].NewName);
+end;
+
+{ make a paragraph's style and its runs' character styles follow renames, and fall back where a style is gone }
+procedure TRichDoc.FixStyleRefs(var P: TPara; const Renames: TStyleRenames);
+var
+  i, k: Integer;
+begin
+  P.Runs := Copy(P.Runs, 0, Length(P.Runs));      { the snapshot shares the old array: never change it in place }
+  P.StyleName := MapStyle(P.StyleName, Renames);
+  if not FindStyle(P.StyleName, k) then P.StyleName := 'Normal';
+  for i := 0 to High(P.Runs) do
+    if P.Runs[i].Fmt.Style <> '' then
+    begin
+      P.Runs[i].Fmt.Style := MapStyle(P.Runs[i].Fmt.Style, Renames);
+      if not FindStyle(P.Runs[i].Fmt.Style, k) then P.Runs[i].Fmt.Style := '';
+    end;
+  Normalize(P, EmptyFormat);
+end;
+
+function TRichDoc.StyleSheet: TStyleDefArray;
+begin
+  Result := Copy(Root.FStyles, 0, Length(Root.FStyles));
+end;
+
+procedure TRichDoc.ApplyStyleSheet(const Sheet: TStyleDefArray; const Renames: TStyleRenames);
+var
+  r: TRichDoc;
+  i, j, k: Integer;
+  E: TUndoEntry;
+begin
+  r := Root;
+  E := r.TakeSnapshot;
+  SetLength(r.FUndo, Length(r.FUndo) + 1);
+  r.FUndo[High(r.FUndo)] := E;
+  r.FRedo := nil;
+  r.FCoalesce := False;
+  r.FStyles := Copy(Sheet, 0, Length(Sheet));
+  { references between styles }
+  for i := 0 to High(r.FStyles) do
+  begin
+    r.FStyles[i].BasedOn := r.MapStyle(r.FStyles[i].BasedOn, Renames);
+    r.FStyles[i].NextStyle := r.MapStyle(r.FStyles[i].NextStyle, Renames);
+    if (r.FStyles[i].BasedOn <> '') and not r.FindStyle(r.FStyles[i].BasedOn, k) then r.FStyles[i].BasedOn := '';
+    if (r.FStyles[i].NextStyle <> '') and not r.FindStyle(r.FStyles[i].NextStyle, k) then r.FStyles[i].NextStyle := '';
+    for j := 0 to High(r.FStyles[i].Parts) do
+    begin
+      r.FStyles[i].Parts[j].CharStyle := r.MapStyle(r.FStyles[i].Parts[j].CharStyle, Renames);
+      if (r.FStyles[i].Parts[j].CharStyle <> '') and not r.FindStyle(r.FStyles[i].Parts[j].CharStyle, k) then
+        r.FStyles[i].Parts[j].CharStyle := '';
+    end;
+  end;
+  for i := 0 to High(r.FParas) do r.FixStyleRefs(r.FParas[i], Renames);
+  if r.FHeader <> nil then
+    for i := 0 to High(r.FHeader.FParas) do r.FixStyleRefs(r.FHeader.FParas[i], Renames);
+  if r.FFooter <> nil then
+    for i := 0 to High(r.FFooter.FParas) do r.FixStyleRefs(r.FFooter.FParas[i], Renames);
+  r.Changed;
+end;
+
 procedure TRichDoc.RawSplice(First, Count: Integer; const NewParas: TParaArray);
 var
   Res: TParaArray;
@@ -956,7 +1065,8 @@ procedure TRichDoc.ReplaceParas(First, OldCount: Integer; const NewParas: TParaA
 var
   E: TUndoEntry;
 begin
-  if FCoalesce and (Length(FUndo) > 0) and (FUndo[High(FUndo)].First = First) and
+  E := Default(TUndoEntry);
+  if FCoalesce and (Length(FUndo) > 0) and (not FUndo[High(FUndo)].Snap) and (FUndo[High(FUndo)].First = First) and
      (FUndo[High(FUndo)].NewCount = OldCount) and (Length(FRedo) = 0) then
     FUndo[High(FUndo)].NewCount := Length(NewParas)
   else
@@ -978,6 +1088,16 @@ var
 begin
   E := From[High(From)];
   SetLength(From, Length(From) - 1);
+  if E.Snap then
+  begin
+    Inv := TakeSnapshot;
+    ApplySnapshot(E);
+    SetLength(ToStack, Length(ToStack) + 1);
+    ToStack[High(ToStack)] := Inv;
+    Changed;
+    Exit;
+  end;
+  Inv := Default(TUndoEntry);
   Inv.First := E.First;
   Inv.Old := Copy(FParas, E.First, E.NewCount);
   Inv.NewCount := Length(E.Old);

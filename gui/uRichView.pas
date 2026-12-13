@@ -45,7 +45,7 @@ type
     FOnState: TNotifyEvent;
     FOnModified: TNotifyEvent;
     FOnHeaderFooter: TNotifyEvent;
-    FOwnsDoc, FFlat: Boolean;
+    FOwnsDoc, FFlat, FReadOnly: Boolean;
     FLastX, FLastY: Integer;
     procedure Redraw;
     procedure RenderBitmap;
@@ -138,6 +138,7 @@ type
     { show and edit another document, such as a header or footer, in this view; Flat lays it out as one strip as wide
       as the text area, without page frames. The view does not own that document. }
     procedure AttachDoc(ADoc: TRichDoc; AFlat: Boolean);
+    property ReadOnly: Boolean read FReadOnly write FReadOnly;      { no caret, no editing: for previews }
   end;
 
 const
@@ -584,7 +585,7 @@ begin
   EnsureLayout;
   if (not FBmpValid) or (FBmp = nil) then RenderBitmap;
   FBmp.Draw(Canvas, 0, 0, True);
-  if Focused and FCaretOn and (not HasSel) then
+  if Focused and FCaretOn and (not HasSel) and (not FReadOnly) then
   begin
     cl := CaretLine;
     cx := PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset);
@@ -971,6 +972,7 @@ var
   p, L0: TDocPos;
   L: TLine;
 begin
+  if FReadOnly then Exit;
   inherited KeyDown(Key, Shift);
   ext := ssShift in Shift;
   ctrl := ssCtrl in Shift;
@@ -1040,6 +1042,7 @@ end;
 
 procedure TRichView.UTF8KeyPress(var UTF8Key: TUTF8Char);
 begin
+  if FReadOnly then Exit;
   inherited UTF8KeyPress(UTF8Key);
   if (Length(UTF8Key) = 0) or (UTF8Key[1] < ' ') or (UTF8Key[1] = #127) then Exit;
   InsertString(UTF8Decode(UTF8Key), True);
@@ -1052,7 +1055,7 @@ var
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
-  if Button <> mbLeft then Exit;
+  if (Button <> mbLeft) or FReadOnly then Exit;
   FLastX := X;
   FLastY := Y;
   if ThumbRect(tr) and (X >= tr.Left - S_(4)) then
