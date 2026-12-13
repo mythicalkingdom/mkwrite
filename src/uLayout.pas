@@ -137,6 +137,83 @@ var
   markerX, lvl: Integer;
   mAttrs: TCharAttrs;
 
+  { justified text: the room left on a line is shared out among its gaps between words. The segments are cut after
+    each run of spaces, so every piece is placed on its own and drawing needs no change. }
+  procedure Justify(var L: TLine; Slack: Integer);
+  type
+    TPiece = record
+      S: TSeg;
+      Gap: Boolean;
+    end;
+  var
+    pcs: array of TPiece;
+    n, b, e, gaps, g, share, rest, x, np, lastWord: Integer;
+    sg: TSeg;
+    t: UnicodeString;
+    res: array of TSeg;
+  begin
+    np := 0;
+    pcs := nil;
+    for n := 0 to High(L.Segs) do
+    begin
+      sg := L.Segs[n];
+      if (sg.Image <> 0) or sg.IsField or (Pos(' ', sg.Text) = 0) then
+      begin
+        SetLength(pcs, np + 1);
+        pcs[np].S := sg;
+        pcs[np].Gap := False;
+        Inc(np);
+        Continue;
+      end;
+      t := sg.Text;
+      b := 1;
+      while b <= Length(t) do
+      begin
+        e := b;
+        while (e <= Length(t)) and (t[e] <> ' ') do Inc(e);        { the word }
+        while (e <= Length(t)) and (t[e] = ' ') do Inc(e);         { and the spaces after it }
+        SetLength(pcs, np + 1);
+        pcs[np].S := sg;
+        pcs[np].S.Text := Copy(t, b, e - b);
+        pcs[np].S.StartOff := sg.StartOff + b - 1;
+        pcs[np].S.EndOff := sg.StartOff + e - 1;
+        pcs[np].S.W := FMeasure.Width(sg.Attrs, pcs[np].S.Text);
+        pcs[np].Gap := t[e - 1] = ' ';
+        Inc(np);
+        b := e;
+      end;
+    end;
+    { a gap only counts when something follows it on the line }
+    lastWord := -1;
+    for n := High(pcs) downto 0 do
+      if (pcs[n].S.Image <> 0) or pcs[n].S.IsField or (Trim(string(pcs[n].S.Text)) <> '') then begin lastWord := n; Break; end;
+    gaps := 0;
+    for n := 0 to High(pcs) do
+    begin
+      if n >= lastWord then pcs[n].Gap := False;
+      if pcs[n].Gap then Inc(gaps);
+    end;
+    if (gaps = 0) or (Slack <= 0) then Exit;
+    share := Slack div gaps;
+    rest := Slack mod gaps;
+    SetLength(res, Length(pcs));
+    x := 0;
+    g := 0;
+    for n := 0 to High(pcs) do
+    begin
+      res[n] := pcs[n].S;
+      res[n].X := x;
+      if pcs[n].Gap then
+      begin
+        Inc(res[n].W, share);
+        if g < rest then Inc(res[n].W);
+        Inc(g);
+      end;
+      Inc(x, res[n].W);
+    end;
+    L.Segs := res;
+  end;
+
   procedure Flush(IsLast: Boolean);
   var
     L: TLine;
@@ -222,6 +299,11 @@ var
     L.BoxL := FOrgX;
     L.BoxR := FOrgX + FColW;
     if firstLine then L.X0 := FOrgX + indentL + firstL else L.X0 := FOrgX + indentL;
+    if (st.Align = pgJustify) and not IsLast and (Length(L.Segs) > 0) then
+    begin
+      if firstLine then k := avail - firstL else k := avail;
+      Justify(L, k - contentW);
+    end;
     case st.Align of
       pgCenter: Inc(L.X0, (avail - contentW) div 2);
       pgRight: Inc(L.X0, avail - contentW);

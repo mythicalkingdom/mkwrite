@@ -55,7 +55,7 @@ var
   L: TLayout;
   m: TFake;
   ps: TPageSetup;
-  i, k, onp: Integer;
+  i, k, onp, nl: Integer;
   e: TDocPos;
   pr: TParaProps;
   fl: TLineArray;
@@ -392,6 +392,42 @@ begin
   i := L.ParaFirst[1];
   Check(L.Lines[i].X0 + L.Lines[i].Segs[0].X + 200 = L.PageW - L.MarginR, 'right aligned: ends at the margin');
   Check(L.Lines[L.ParaFirst[2]].Y >= L.Lines[i].Y + 100, 'the next paragraph is below it');
+  { justified text: the room on each line but the last is shared out among its gaps }
+  d.SetPlainText('');
+  d.InsertText(DocPos(0, 0), 'the quick brown fox jumps over the lazy dog and then it ran away from the farm and back again '
+    + 'to see if anyone had noticed that it was gone for such a very long time indeed', EmptyFormat);
+  d.ApplyPara(0, 0, ParaAlign(pgJustify));
+  d.ApplyChar(DocPos(0, 4), DocPos(0, 9), PropsFlag(ffBold, True));
+  L.Run;
+  k := L.ParaFirst[0];
+  Check(not L.Lines[k].Last, 'several lines');
+  onp := 0;
+  while True do
+  begin
+    i := k + onp;
+    if L.Lines[i].Last then Break;
+    { the last word ends at the right margin: its piece starts at X, and the width of the word is W less its spaces }
+    Check(L.Lines[i].X0 = L.MarginL, 'a justified line starts at the margin');
+    Check(L.Lines[i].Segs[High(L.Lines[i].Segs)].X + Length(TrimRight(string(L.Lines[i].Segs[High(L.Lines[i].Segs)].Text))) * 6
+      = L.PageW - L.MarginL - L.MarginR, 'the line is full: line ' + IntToStr(onp) + ' ends at '
+      + IntToStr(L.Lines[i].Segs[High(L.Lines[i].Segs)].X + Length(TrimRight(string(L.Lines[i].Segs[High(L.Lines[i].Segs)].Text))) * 6));
+    Inc(onp);
+  end;
+  Check(onp >= 1, 'at least two lines');
+  Check(L.Lines[k + onp].Segs[0].X = 0, 'the last line is left aligned');
+  nl := onp;
+  { the pieces still cover the text exactly, in order }
+  e.Para := 0;
+  e.Offset := 0;
+  for i := k to k + nl do
+    for onp := 0 to High(L.Lines[i].Segs) do
+    begin
+      Check(L.Lines[i].Segs[onp].StartOff = e.Offset, 'pieces follow one another');
+      e.Offset := L.Lines[i].Segs[onp].EndOff;
+    end;
+  Check(e.Offset = d.ParaLength(0), 'and cover the paragraph');
+  d.ApplyPara(0, 0, ParaAlign(pgLeft));
+
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

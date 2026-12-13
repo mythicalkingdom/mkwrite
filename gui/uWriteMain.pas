@@ -10,7 +10,7 @@ uses
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
-    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
+    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
     cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
@@ -190,6 +190,7 @@ begin
   Item('Align Left', cmLeft, VK_L, [ssCtrl]);
   Item('Align Center', cmCenter, VK_E, [ssCtrl]);
   Item('Align Right', cmRight, VK_R, [ssCtrl]);
+  Item('Justify', cmJustify, VK_J, [ssCtrl]);
   FMenu.AddSep;
   Item('Increase Indent', cmIndent, VK_M, [ssCtrl]);
   Item('Decrease Indent', cmOutdent, VK_M, [ssCtrl, ssShift]);
@@ -327,6 +328,7 @@ begin
     cmLeft: FView.SetAlign(pgLeft);
     cmCenter: FView.SetAlign(pgCenter);
     cmRight: FView.SetAlign(pgRight);
+    cmJustify: FView.SetAlign(pgJustify);
     cmIndent: FView.ChangeIndent(720);
     cmOutdent: FView.ChangeIndent(-720);
     cmBullets: FView.ToggleList(lkBullet);
@@ -350,7 +352,7 @@ begin
         FWs := not FWs;
         FPrefix := #0;
         PutSetting('wskeys', IntToStr(Ord(FWs)));
-        if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word, ^J go to'
+        if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
       end;
     cmFind: OpenFind(False);
@@ -455,7 +457,8 @@ begin
   AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(44));
   AddButton('L', 'Align left (Ctrl+L)', cmLeft, x);                 Inc(x, S_(34));
   AddButton('C', 'Center (Ctrl+E)', cmCenter, x);                   Inc(x, S_(34));
-  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);                Inc(x, S_(44));
+  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);                Inc(x, S_(34));
+  AddButton('J', 'Justify (Ctrl+J)', cmJustify, x);                  Inc(x, S_(44));
   AddButton(#$2022, 'Bulleted list (Ctrl+Shift+L)', cmBullets, x);   Inc(x, S_(34));
   AddButton('1.', 'Numbered list (Ctrl+Shift+N)', cmNumbers, x);
 end;
@@ -540,6 +543,7 @@ begin
     FBtn[cmLeft].Down := st.Align = pgLeft;
     FBtn[cmCenter].Down := st.Align = pgCenter;
     FBtn[cmRight].Down := st.Align = pgRight;
+    FBtn[cmJustify].Down := st.Align = pgJustify;
     FBtn[cmBullets].Down := st.ListKind = lkBullet;
     FBtn[cmNumbers].Down := st.ListKind = lkNumber;
     RefreshStyles;
@@ -797,7 +801,6 @@ begin
       end;
     VK_Y: begin FView.DeleteLine; ViewState(nil); end;
     VK_T: begin FView.DeleteWord; ViewState(nil); end;
-    VK_J: WsGoto;
   else
     Result := False;
   end;

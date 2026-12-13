@@ -2,7 +2,7 @@
 
 ## Editing
 - WordStar keys (done, on by default, View menu switches them off): the prefixes ^K, ^Q and ^P (second key with or
-  without Ctrl, Esc cancels), ^Y delete line, ^T delete word, ^J go to. Still open: the diamond movement keys
+  without Ctrl, Esc cancels), ^Y delete line, ^T delete word. Still open: the diamond movement keys
   (^E ^X ^S ^D, they clash with Cut/Save/Dark), ^L repeat find (clashes with Align Left), ^KJ format
   paragraph, ^K[ ^K] macros, ^U unkill, column blocks, and a way to remap the keys.
 - Find and replace (done: Edit menu, Ctrl+F, Ctrl+H, F3 / Shift+F3; match case, whole words; Replace All is one undo
@@ -28,7 +28,8 @@
   floating objects are pulled into the flow with a warning.
 - Lists: choose the numbering format and bullet characters, restart or continue numbering, start at a number
   (Markdown `3.` starts at 1 for now), list styles as a separate style kind.
-- Justified text is laid out but drawn left-aligned (screen and PDF).
+- Justified text (done: Ctrl+J, J button, Format menu; the room is shared out among the gaps on every line but the last).
+  Still open: hyphenation, a gap only after a space (no widening inside a link or underline: its underline has gaps).
 - Headers and footers: different first page, odd/even.
 
 ## Styles
@@ -43,7 +44,7 @@
 
 ## Formats
 - Import: RTF. (Markdown is done, with tables, links and lists; images become their alt text.)
-- Export: tagged HTML (CSS classes from style names and roles); PDF bookmarks from headings and justified text.
+- Export: tagged HTML (CSS classes from style names and roles); PDF bookmarks from headings.
 - DOCX load/save (lossy is fine).
 
 ## Checks not done yet

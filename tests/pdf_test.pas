@@ -140,5 +140,17 @@ begin
     if txt <> '' then Check((Pos(' 200   100 ', txt) > 0) and (Pos(' 120   160 ', txt) > 0), 'both pictures are in the PDF: ' + txt);
   end;
   d.Free;
+  { justified text: the words are all there (the straight right edge is checked in the layout test) }
+  d := TRichDoc.Create;
+  d.SetPlainText('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega');
+  d.ApplyPara(0, 0, ParaAlign(pgJustify));
+  fn := 'build/test/just.pdf';
+  ExportPdf(d, fn);
+  if Sh('pdfinfo ' + fn, 'build/test/info4.txt') <> '' then
+  begin
+    txt := Sh('pdftotext -layout ' + fn + ' -', 'build/test/out4.txt');
+    Check((Pos('alpha', txt) > 0) and (Pos('omega', txt) > 0) and (Pos('upsilon', txt) > 0), 'justified text is in the PDF: ' + txt);
+  end;
+  d.Free;
   if fails = 0 then WriteLn('all pdf tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.
