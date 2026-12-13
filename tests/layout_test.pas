@@ -378,6 +378,19 @@ begin
   L.Run;
   Check(L.Lines[L.ParaFirst[45]].Page = L.Lines[L.ParaFirst[46]].Page, 'a heading stays with the table after it');
 
+  { a picture alone in a paragraph is a block: aligned by the paragraph, centred by the Figure style }
+  d.SetPlainText('before'#10#10'after');
+  d.InsertImage(DocPos(1, 0), im, 3000, 1500, EmptyFormat);       { 200 x 100 px }
+  d.SetParaStyle(1, 1, 'Figure');
+  L.Run;
+  i := L.ParaFirst[1];
+  Check(L.Lines[i].X0 + L.Lines[i].Segs[0].X = L.MarginL + (L.PageW - L.MarginL - L.MarginR - 200) div 2, 'a Figure picture is centred: ' + IntToStr(L.Lines[i].X0));
+  d.SetParaStyle(1, 1, 'Normal');
+  d.ApplyPara(1, 1, ParaAlign(pgRight));
+  L.Run;
+  i := L.ParaFirst[1];
+  Check(L.Lines[i].X0 + L.Lines[i].Segs[0].X + 200 = L.PageW - L.MarginR, 'right aligned: ends at the margin');
+  Check(L.Lines[L.ParaFirst[2]].Y >= L.Lines[i].Y + 100, 'the next paragraph is below it');
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

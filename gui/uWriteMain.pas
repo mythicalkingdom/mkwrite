@@ -512,7 +512,7 @@ begin
   words := 0;
   inWord := False;
   for i := 1 to Length(t) do
-    if (t[i] = ' ') or (t[i] = #10) then inWord := False
+    if (t[i] = ' ') or (t[i] = #10) or (t[i] = ImageChar) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
   noticeShown := FNotice <> '';
   if noticeShown then
@@ -665,6 +665,7 @@ end;
 
 procedure TMainForm.PictureProps;
 var
+  ps: TPageSetup;
   id, w, h: Integer;
   alt: string;
 begin
@@ -675,7 +676,8 @@ begin
     Exit;
   end;
   alt := FView.Doc.ImageAt(id).Alt;
-  if PictureDialog(Self, w, h, alt) then FView.SetPictureSize(w, h, alt);
+  ps := FView.Doc.PageSetup;
+  if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight) then FView.SetPictureSize(w, h, alt);
 end;
 
 procedure TMainForm.InsertTable;

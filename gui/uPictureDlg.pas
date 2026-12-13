@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, Forms, Controls, StdCtrls, LCLType, uTheme, uFlat;
 
 { WTw, HTw: the size in twips; Alt: the description (UTF-8) }
-function PictureDialog(Owner: TComponent; var WTw, HTw: Integer; var Alt: string): Boolean;
+{ TextWTw: the width of the text on the page, which a width given in percent refers to }
+function PictureDialog(Owner: TComponent; var WTw, HTw: Integer; var Alt: string; TextWTw: Integer): Boolean;
 
 implementation
 
@@ -30,11 +31,14 @@ var
   EnterKey: TEnterKey;
   FS: TFormatSettings;
 
-function PictureDialog(Owner: TComponent; var WTw, HTw: Integer; var Alt: string): Boolean;
+function PictureDialog(Owner: TComponent; var WTw, HTw: Integer; var Alt: string; TextWTw: Integer): Boolean;
 var
   f: TForm;
   eW, eAlt: TEdit;
   v: Double;
+  t: string;
+  pct: Boolean;
+  L: TLabel;
 begin
   Result := False;
   f := TForm.CreateNew(Owner);
@@ -46,9 +50,12 @@ begin
     f.ClientWidth := S_(460);
     f.ClientHeight := S_(170);
     ThemeDialog(f);
-    FlatLabel(f, 'Width (inches)', S_(20), S_(26));
+    FlatLabel(f, 'Width', S_(20), S_(26));
+    L := FlatLabel(f, 'inches, or % of the text width (like 60%)', S_(250), S_(28));
+    L.Font.Height := -S_(12);
+    L.Font.Color := Theme.Muted;
     eW := FlatField(f, S_(150), S_(20), S_(90));
-    eW.Text := FormatFloat('0.##', WTw / 1440, FS);
+    eW.Text := FormatFloat('0.##', WTw / 1440, FS) + ' in';
     eW.OnKeyDown := @EnterKey.KeyDown;
     FlatLabel(f, 'Description', S_(20), S_(72));
     eAlt := FlatField(f, S_(150), S_(66), S_(290));
@@ -60,8 +67,14 @@ begin
     if f.ShowModal = mrOk then
     begin
       CloseFlatPopups;
-      if TryStrToFloat(Trim(eW.Text), v, FS) and (v >= 0.05) and (v <= 40) then
+      t := LowerCase(Trim(eW.Text));
+      pct := (t <> '') and (t[Length(t)] = '%');
+      if pct then Delete(t, Length(t), 1)
+      else if Copy(t, Length(t) - 1, 2) = 'in' then t := Trim(Copy(t, 1, Length(t) - 2));
+      if TryStrToFloat(Trim(t), v, FS) and (v > 0) then
       begin
+        if pct then v := v / 100 * TextWTw / 1440;
+        if (v < 0.05) or (v > 40) then Exit;
         HTw := Round(HTw * (v * 1440) / WTw);
         WTw := Round(v * 1440);
         Alt := eAlt.Text;

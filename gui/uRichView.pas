@@ -1185,6 +1185,8 @@ var
   id, w, bodyW: Integer;
   ps: TPageSetup;
   im: TDocImage;
+  block: Boolean;
+  fi: Integer;
 begin
   Result := False;
   Err := '';
@@ -1209,7 +1211,10 @@ begin
   if w > bodyW then w := bodyW;
   FTyping := False;
   if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+  { a picture in a paragraph of its own is a block: it gets the Figure style, which centres it and keeps it with its caption }
+  block := (FDoc.ParaLength(FCaret.Para) = 0) and (FDoc.ParaStyleName(FCaret.Para) = 'Normal') and FDoc.FindStyle('Figure', fi);
   FCaret := FDoc.InsertImage(FCaret, id, w, 0, InsertFormat);
+  if block then FDoc.SetParaStyle(FCaret.Para, FCaret.Para, 'Figure');
   FAnchor := FCaret;
   FGoalX := -1;
   FPendingValid := False;
