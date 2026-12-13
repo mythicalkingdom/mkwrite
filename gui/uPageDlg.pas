@@ -5,7 +5,7 @@ unit uPageDlg;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, uRich;
+  Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, uRich, uTheme, uFlat;
 
 function PageSetupDialog(Owner: TComponent; var ps: TPageSetup): Boolean;
 
@@ -35,45 +35,33 @@ end;
 function PageSetupDialog(Owner: TComponent; var ps: TPageSetup): Boolean;
 var
   f: TForm;
-  paper, orient: TComboBox;
+  paper, orient: TFlatCombo;
   m: array[0..3] of TEdit;
   i, w, h, k: Integer;
-  portrait: Boolean;
+  portrait, ok: Boolean;
   r: TPageSetup;
-  ok: Boolean;
-  ok1, cancel: TButton;
-  lbl: TLabel;
   names: array[0..3] of string = ('Top', 'Bottom', 'Left', 'Right');
   vals: array[0..3] of Integer;
-
-  function Lab(const t: string; x, y: Integer): TLabel;
-  begin
-    Result := TLabel.Create(f);
-    Result.Parent := f;
-    Result.SetBounds(x, y + 4, 90, 20);
-    Result.Caption := t;
-  end;
-
 begin
   Result := False;
   f := TForm.CreateNew(Owner);
   try
+    f.Scaled := False;
     f.Caption := 'Page Setup';
     f.BorderStyle := bsDialog;
     f.Position := poOwnerFormCenter;
-    f.ClientWidth := 360;
-    f.ClientHeight := 270;
-    Lab('Paper', 16, 16);
-    paper := TComboBox.Create(f);
+    f.ClientWidth := S_(400);
+    f.ClientHeight := S_(330);
+    ThemeDialog(f);
+    FlatLabel(f, 'Paper', S_(20), S_(26));
+    paper := TFlatCombo.Create(f);
     paper.Parent := f;
-    paper.SetBounds(110, 16, 230, 26);
-    paper.Style := csDropDownList;
+    paper.SetBounds(S_(130), S_(20), S_(250), S_(32));
     for i := 0 to High(PaperNames) do paper.Items.Add(PaperNames[i]);
-    Lab('Orientation', 16, 52);
-    orient := TComboBox.Create(f);
+    FlatLabel(f, 'Orientation', S_(20), S_(70));
+    orient := TFlatCombo.Create(f);
     orient.Parent := f;
-    orient.SetBounds(110, 52, 230, 26);
-    orient.Style := csDropDownList;
+    orient.SetBounds(S_(130), S_(64), S_(250), S_(32));
     orient.Items.Add('Portrait');
     orient.Items.Add('Landscape');
     portrait := ps.Width <= ps.Height;
@@ -83,28 +71,17 @@ begin
     for i := 0 to 3 do
       if (abs(PaperW[i] - w) < 8) and (abs(PaperH[i] - h) < 8) then paper.ItemIndex := i;
     vals[0] := ps.MarginTop; vals[1] := ps.MarginBottom; vals[2] := ps.MarginLeft; vals[3] := ps.MarginRight;
-    Lab('Margins (inches)', 16, 96);
+    FlatLabel(f, 'Margins (inches)', S_(20), S_(118), True);
     for i := 0 to 3 do
     begin
-      Lab(names[i], 40 + (i mod 2) * 160, 124 + (i div 2) * 36);
-      m[i] := TEdit.Create(f);
-      m[i].Parent := f;
-      m[i].SetBounds(110 + (i mod 2) * 160 - 40 + 40 - 0, 124 + (i div 2) * 36, 60, 26);
+      FlatLabel(f, names[i], S_(20) + (i mod 2) * S_(190), S_(160) + (i div 2) * S_(48) + S_(6));
+      m[i] := FlatField(f, S_(90) + (i mod 2) * S_(190), S_(160) + (i div 2) * S_(48), S_(80));
       m[i].Text := InchStr(vals[i]);
     end;
-    ok1 := TButton.Create(f);
-    ok1.Parent := f;
-    ok1.SetBounds(170, 226, 80, 30);
-    ok1.Caption := 'OK';
-    ok1.ModalResult := mrOk;
-    ok1.Default := True;
-    cancel := TButton.Create(f);
-    cancel.Parent := f;
-    cancel.SetBounds(260, 226, 80, 30);
-    cancel.Caption := 'Cancel';
-    cancel.ModalResult := mrCancel;
-    cancel.Cancel := True;
+    FlatButton(f, 'OK', S_(200), S_(272), S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(294), S_(272), S_(86), False, mrCancel);
     if f.ShowModal <> mrOk then Exit;
+    CloseFlatPopups;
     r := ps;
     ok := True;
     for i := 0 to 3 do ok := ok and ParseInch(m[i].Text, vals[i]);

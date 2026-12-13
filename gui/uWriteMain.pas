@@ -1,36 +1,40 @@
 unit uWriteMain;
 {$mode objfpc}{$H+}
-{ The mkwrite main window: menu, formatting toolbar, the page view and a status bar. }
+{ The mkwrite main window: flat menu bar, formatting toolbar, the page view and a status strip. }
 
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, Menus, ExtCtrls, StdCtrls, Buttons, ComCtrls, LCLType,
-  Math, uRich, uOdt, uRichView, uPageDlg, uHeaderDlg;
+  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, Math,
+  uRich, uOdt, uRichView, uPageDlg, uHeaderDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
-    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak);
+    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
+    cmDark);
 
   TMainForm = class(TForm)
   private
+    FMenu: TFlatMenuBar;
     FView: TRichView;
     FBar: TPanel;
-    FFont: TComboBox;
-    FSize: TComboBox;
-    FStyle: TComboBox;
-    FCharStyle: TComboBox;
-    FStatus: TStatusBar;
-    FBtn: array[TCommand] of TSpeedButton;
+    FFont: TFlatCombo;
+    FSize: TFlatCombo;
+    FStyle: TFlatCombo;
+    FCharStyle: TFlatCombo;
+    FStatus: TFlatStatus;
+    FBtn: array[TCommand] of TFlatTool;
     FFileName: string;
     FModified: Boolean;
     FSyncing: Boolean;
-    procedure AddMenu(Menu0: TMenuItem; const Cap: string; Cmd: TCommand; Key: Word; Shift: TShiftState);
     procedure BuildMenus;
     procedure BuildToolbar;
-    function AddButton(const Cap, Tip: string; Cmd: TCommand; Toggle: Boolean; Group: Integer): TSpeedButton;
-    procedure MenuClick(Sender: TObject);
+    function AddButton(const Cap, Tip: string; Cmd: TCommand; x: Integer; Style: TFontStyles = []): TFlatTool;
+    procedure MenuCommand(Cmd: Integer);
     procedure ButtonClick(Sender: TObject);
+    procedure FormKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ViewMouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ApplyTheme;
     procedure Run(Cmd: TCommand);
     procedure FontSelect(Sender: TObject);
     procedure SizeSelect(Sender: TObject);
@@ -53,26 +57,37 @@ type
 
 implementation
 
-
 constructor TMainForm.Create(AOwner: TComponent);
 begin
   inherited CreateNew(AOwner);
+  Scaled := False;
+  InitScale;
+  ApplyThemeColors(GetSetting('dark', '0') = '1');
   Caption := 'mkwrite';
-  Width := 1000;
-  Height := 760;
+  Width := S_(1100);
+  Height := S_(800);
   Position := poScreenCenter;
-  KeyPreview := False;
-  FStatus := TStatusBar.Create(Self);
-  FStatus.Parent := Self;
-  FStatus.SimplePanel := True;
+  KeyPreview := True;
+  OnKeyDown := @FormKey;
+  FMenu := TFlatMenuBar.Create(Self);
+  FMenu.Parent := Self;
+  FMenu.Align := alTop;
+  FMenu.Height := S_(34);
   BuildToolbar;
+  FBar.Top := FMenu.Height;
+  FStatus := TFlatStatus.Create(Self);
+  FStatus.Parent := Self;
+  FStatus.Align := alBottom;
+  FStatus.Height := S_(26);
   FView := TRichView.Create(Self);
   FView.Parent := Self;
   FView.Align := alClient;
   FView.OnState := @ViewState;
   FView.OnModified := @ViewModified;
   FView.OnHeaderFooter := @HeaderFooterRequest;
+  FView.OnMouseDown := @ViewMouse;
   BuildMenus;
+  ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
   else if ParamCount >= 1 then OpenFile(ParamStr(1));
@@ -82,91 +97,105 @@ begin
   ActiveControl := FView;
 end;
 
+procedure TMainForm.ApplyTheme;
+var
+  c: TCommand;
+begin
+  Color := Theme.Bg;
+  FBar.Color := Theme.Bg;
+  FMenu.ApplyTheme;
+  FFont.ApplyTheme;
+  FSize.ApplyTheme;
+  FStyle.ApplyTheme;
+  FCharStyle.ApplyTheme;
+  for c := Low(TCommand) to High(TCommand) do
+    if FBtn[c] <> nil then FBtn[c].DiscardBitmap;
+  FStatus.DiscardBitmap;
+  FView.ThemeChanged;
+  if Dark then FMenu.SetCaption(Ord(cmDark), 'Light Theme') else FMenu.SetCaption(Ord(cmDark), 'Dark Theme');
+end;
+
 { ----- menus }
 
-procedure TMainForm.AddMenu(Menu0: TMenuItem; const Cap: string; Cmd: TCommand; Key: Word; Shift: TShiftState);
-var
-  mi: TMenuItem;
-begin
-  mi := TMenuItem.Create(Self);
-  mi.Caption := Cap;
-  mi.Tag := Ord(Cmd);
-  if Key <> 0 then mi.ShortCut := ShortCut(Key, Shift);
-  mi.OnClick := @MenuClick;
-  Menu0.Add(mi);
-end;
-
 procedure TMainForm.BuildMenus;
-var
-  mm: TMainMenu;
-  m: TMenuItem;
 
-  function Top(const Cap: string): TMenuItem;
+  procedure Item(const Cap: string; Cmd: TCommand; Key: Word = 0; Shift: TShiftState = []);
   begin
-    Result := TMenuItem.Create(Self);
-    Result.Caption := Cap;
-    mm.Items.Add(Result);
-  end;
-
-  procedure Sep(Menu0: TMenuItem);
-  var s: TMenuItem;
-  begin
-    s := TMenuItem.Create(Self);
-    s.Caption := '-';
-    Menu0.Add(s);
+    FMenu.AddItem(Cap, Ord(Cmd), Key, Shift);
   end;
 
 begin
-  mm := TMainMenu.Create(Self);
-  Menu := mm;
-  m := Top('&File');
-  AddMenu(m, '&New', cmNew, VK_N, [ssCtrl]);
-  AddMenu(m, '&Open...', cmOpen, VK_O, [ssCtrl]);
-  AddMenu(m, '&Save', cmSave, VK_S, [ssCtrl]);
-  AddMenu(m, 'Save &As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
-  Sep(m);
-  AddMenu(m, 'Page Se&tup...', cmPageSetup, 0, []);
-  AddMenu(m, '&Header and Footer...', cmHeaderFooter, 0, []);
-  Sep(m);
-  AddMenu(m, '&Quit', cmQuit, VK_Q, [ssCtrl]);
-  m := Top('&Edit');
-  AddMenu(m, '&Undo', cmUndo, VK_Z, [ssCtrl]);
-  AddMenu(m, '&Redo', cmRedo, VK_Y, [ssCtrl]);
-  Sep(m);
-  AddMenu(m, 'Cu&t', cmCut, VK_X, [ssCtrl]);
-  AddMenu(m, '&Copy', cmCopy, VK_C, [ssCtrl]);
-  AddMenu(m, '&Paste', cmPaste, VK_V, [ssCtrl]);
-  Sep(m);
-  AddMenu(m, 'Select &All', cmSelectAll, VK_A, [ssCtrl]);
-  m := Top('F&ormat');
-  AddMenu(m, '&Bold', cmBold, VK_B, [ssCtrl]);
-  AddMenu(m, '&Italic', cmItalic, VK_I, [ssCtrl]);
-  AddMenu(m, '&Underline', cmUnderline, VK_U, [ssCtrl]);
-  AddMenu(m, '&Strikethrough', cmStrike, VK_5, [ssCtrl]);
-  Sep(m);
-  AddMenu(m, 'Align &Left', cmLeft, VK_L, [ssCtrl]);
-  AddMenu(m, 'Align &Center', cmCenter, VK_E, [ssCtrl]);
-  AddMenu(m, 'Align &Right', cmRight, VK_R, [ssCtrl]);
-  Sep(m);
-  AddMenu(m, 'Increase Indent', cmIndent, VK_M, [ssCtrl]);
-  AddMenu(m, 'Decrease Indent', cmOutdent, VK_M, [ssCtrl, ssShift]);
-  Sep(m);
-  AddMenu(m, 'Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
-  AddMenu(m, 'Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
-  AddMenu(m, 'Heading 2', cmH2, VK_2, [ssCtrl, ssAlt]);
-  AddMenu(m, 'Heading 3', cmH3, VK_3, [ssCtrl, ssAlt]);
-  Sep(m);
-  AddMenu(m, 'Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
+  FMenu.OnCommand := @MenuCommand;
+  FMenu.AddMenu('File');
+  Item('New', cmNew, VK_N, [ssCtrl]);
+  Item('Open...', cmOpen, VK_O, [ssCtrl]);
+  Item('Save', cmSave, VK_S, [ssCtrl]);
+  Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
+  FMenu.AddSep;
+  Item('Page Setup...', cmPageSetup);
+  Item('Header and Footer...', cmHeaderFooter);
+  FMenu.AddSep;
+  Item('Quit', cmQuit, VK_Q, [ssCtrl]);
+  FMenu.AddMenu('Edit');
+  Item('Undo', cmUndo, VK_Z, [ssCtrl]);
+  Item('Redo', cmRedo, VK_Y, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Cut', cmCut, VK_X, [ssCtrl]);
+  Item('Copy', cmCopy, VK_C, [ssCtrl]);
+  Item('Paste', cmPaste, VK_V, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Select All', cmSelectAll, VK_A, [ssCtrl]);
+  FMenu.AddMenu('Format');
+  Item('Bold', cmBold, VK_B, [ssCtrl]);
+  Item('Italic', cmItalic, VK_I, [ssCtrl]);
+  Item('Underline', cmUnderline, VK_U, [ssCtrl]);
+  Item('Strikethrough', cmStrike, VK_5, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Align Left', cmLeft, VK_L, [ssCtrl]);
+  Item('Align Center', cmCenter, VK_E, [ssCtrl]);
+  Item('Align Right', cmRight, VK_R, [ssCtrl]);
+  FMenu.AddSep;
+  Item('Increase Indent', cmIndent, VK_M, [ssCtrl]);
+  Item('Decrease Indent', cmOutdent, VK_M, [ssCtrl, ssShift]);
+  FMenu.AddSep;
+  Item('Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
+  Item('Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
+  Item('Heading 2', cmH2, VK_2, [ssCtrl, ssAlt]);
+  Item('Heading 3', cmH3, VK_3, [ssCtrl, ssAlt]);
+  FMenu.AddSep;
+  Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
+  FMenu.AddMenu('View');
+  Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
 end;
 
-procedure TMainForm.MenuClick(Sender: TObject);
+procedure TMainForm.MenuCommand(Cmd: Integer);
 begin
-  Run(TCommand((Sender as TMenuItem).Tag));
+  Run(TCommand(Cmd));
+  FView.SetFocus;
+end;
+
+procedure TMainForm.FormKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+var
+  cmd: Integer;
+begin
+  if (Key = VK_ESCAPE) and FlatPopupOpen then begin CloseFlatPopups; Key := 0; Exit; end;
+  if (ActiveControl is TEdit) then Exit;           { typing in the size or font box: leave the keys to it }
+  if FMenu.FindShortcut(Key, Shift, cmd) then
+  begin
+    Key := 0;
+    Run(TCommand(cmd));
+  end;
+end;
+
+procedure TMainForm.ViewMouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  CloseFlatPopups;
 end;
 
 procedure TMainForm.ButtonClick(Sender: TObject);
 begin
-  Run(TCommand((Sender as TSpeedButton).Tag));
+  CloseFlatPopups;
+  Run(TCommand((Sender as TFlatTool).Tag));
   FView.SetFocus;
 end;
 
@@ -218,76 +247,66 @@ begin
     cmH2: FView.SetParaStyleName('Heading 2');
     cmH3: FView.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
+    cmDark:
+      begin
+        ApplyThemeColors(not Dark);
+        PutSetting('dark', IntToStr(Ord(Dark)));
+        ApplyTheme;
+      end;
   end;
   ViewState(nil);
 end;
 
 { ----- toolbar }
 
-function TMainForm.AddButton(const Cap, Tip: string; Cmd: TCommand; Toggle: Boolean; Group: Integer): TSpeedButton;
-var
-  x: Integer;
+function TMainForm.AddButton(const Cap, Tip: string; Cmd: TCommand; x: Integer; Style: TFontStyles): TFlatTool;
 begin
-  Result := TSpeedButton.Create(Self);
+  Result := TFlatTool.Create(Self);
   Result.Parent := FBar;
-  x := 0;
-  if FBar.ControlCount > 1 then x := FBar.Controls[FBar.ControlCount - 2].Left + FBar.Controls[FBar.ControlCount - 2].Width;
-  Result.SetBounds(Max(x + 2, 4), 4, 28, 26);
-  Result.Caption := Cap;
+  Result.SetBounds(x, S_(5), S_(32), S_(32));
+  Result.Text := Cap;
   Result.Hint := Tip;
   Result.ShowHint := True;
-  Result.Flat := True;
+  Result.FontStyle := Style;
   Result.Tag := Ord(Cmd);
-  if Toggle then begin Result.GroupIndex := Group; Result.AllowAllUp := True; end;
   Result.OnClick := @ButtonClick;
   FBtn[Cmd] := Result;
 end;
 
 procedure TMainForm.BuildToolbar;
+
+  function Combo(x, w: Integer; Edit: Boolean; Sel: TNotifyEvent): TFlatCombo;
+  begin
+    Result := TFlatCombo.Create(Self);
+    Result.Parent := FBar;
+    Result.SetBounds(x, S_(5), w, S_(32));
+    Result.Editable := Edit;
+    Result.OnSelect := Sel;
+  end;
+
 var
-  i, x: Integer;
-  b: TSpeedButton;
+  x: Integer;
 begin
   FBar := TPanel.Create(Self);
   FBar.Parent := Self;
   FBar.Align := alTop;
-  FBar.Height := 36;
+  FBar.Height := S_(42);
   FBar.BevelOuter := bvNone;
-  x := 6;
-  FStyle := TComboBox.Create(Self);
-  FStyle.Parent := FBar;
-  FStyle.SetBounds(x, 5, 130, 26);
-  FStyle.Style := csDropDownList;
-  FStyle.OnSelect := @StyleSelect;
-  Inc(x, 136);
-  FCharStyle := TComboBox.Create(Self);
-  FCharStyle.Parent := FBar;
-  FCharStyle.SetBounds(x, 5, 130, 26);
-  FCharStyle.Style := csDropDownList;
-  FCharStyle.OnSelect := @CharStyleSelect;
-  Inc(x, 136);
-  FFont := TComboBox.Create(Self);
-  FFont.Parent := FBar;
-  FFont.SetBounds(x, 5, 200, 26);
-  FFont.Style := csDropDown;
-  FFont.Items.Assign(Screen.Fonts);
-  FFont.OnSelect := @FontSelect;
-  Inc(x, 206);
-  FSize := TComboBox.Create(Self);
-  FSize.Parent := FBar;
-  FSize.SetBounds(x, 5, 84, 26);
+  x := S_(10);
+  FStyle := Combo(x, S_(150), False, @StyleSelect);       Inc(x, S_(156));
+  FCharStyle := Combo(x, S_(170), False, @CharStyleSelect); Inc(x, S_(176));
+  FFont := Combo(x, S_(210), True, @FontSelect);
+  FFont.Items.Assign(Screen.Fonts);                        Inc(x, S_(216));
+  FSize := Combo(x, S_(80), True, @SizeSelect);
   FSize.Items.CommaText := '8,9,10,11,12,14,16,18,20,24,28,36,48,72';
-  FSize.OnSelect := @SizeSelect;
-  FSize.OnEditingDone := @SizeSelect;
-  Inc(x, 94);
-  b := AddButton('B', 'Bold (Ctrl+B)', cmBold, True, 1);   b.Left := x; b.Font.Style := [fsBold];      Inc(x, 30);
-  b := AddButton('I', 'Italic (Ctrl+I)', cmItalic, True, 2); b.Left := x; b.Font.Style := [fsItalic];   Inc(x, 30);
-  b := AddButton('U', 'Underline (Ctrl+U)', cmUnderline, True, 3); b.Left := x; b.Font.Style := [fsUnderline]; Inc(x, 30);
-  b := AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, True, 4); b.Left := x; b.Font.Style := [fsStrikeOut]; Inc(x, 38);
-  b := AddButton('L', 'Align left (Ctrl+L)', cmLeft, True, 5);   b.Left := x; Inc(x, 30);
-  b := AddButton('C', 'Center (Ctrl+E)', cmCenter, True, 5);     b.Left := x; Inc(x, 30);
-  b := AddButton('R', 'Align right (Ctrl+R)', cmRight, True, 5); b.Left := x;
-  for i := 0 to FBar.ControlCount - 1 do FBar.Controls[i].Top := 5;
+  Inc(x, S_(92));
+  AddButton('B', 'Bold (Ctrl+B)', cmBold, x, [fsBold]);              Inc(x, S_(34));
+  AddButton('I', 'Italic (Ctrl+I)', cmItalic, x, [fsItalic]);        Inc(x, S_(34));
+  AddButton('U', 'Underline (Ctrl+U)', cmUnderline, x, [fsUnderline]); Inc(x, S_(34));
+  AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(44));
+  AddButton('L', 'Align left (Ctrl+L)', cmLeft, x);                 Inc(x, S_(34));
+  AddButton('C', 'Center (Ctrl+E)', cmCenter, x);                   Inc(x, S_(34));
+  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);
 end;
 
 procedure TMainForm.FontSelect(Sender: TObject);
@@ -305,7 +324,7 @@ begin
   if TryStrToFloat(StringReplace(FSize.Text, ',', '.', []), v, DefaultFormatSettings) and (v >= 1) and (v <= 400) then
   begin
     FView.ApplyMod(PropsSize(Round(v * 2)));
-    if Sender = FSize then if FSize.Focused then FView.SetFocus;
+    if Sender = FSize then FView.SetFocus;
   end;
 end;
 
@@ -372,8 +391,8 @@ begin
     FStyle.ItemIndex := FStyle.Items.IndexOf(FView.CurrentStyleName);
     if FView.CurrentCharStyleName = '' then FCharStyle.ItemIndex := 0
     else FCharStyle.ItemIndex := FCharStyle.Items.IndexOf(FView.CurrentCharStyleName);
-    if not FFont.Focused then FFont.Text := a.FontName;
-    if not FSize.Focused then
+    if not FFont.Edit.Focused then FFont.Text := a.FontName;
+    if not FSize.Edit.Focused then
       if Odd(a.SizeHalfPt) then FSize.Text := FormatFloat('0.0', a.SizeHalfPt / 2) else FSize.Text := IntToStr(a.SizeHalfPt div 2);
   finally
     FSyncing := False;
@@ -385,7 +404,8 @@ begin
   for i := 1 to Length(t) do
     if (t[i] = ' ') or (t[i] = #10) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
-  FStatus.SimpleText := Format('Page %d of %d    Paragraph %d, column %d    %d words', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1, words]);
+  FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
+  FStatus.RightText := Format('%d words', [words]);
 end;
 
 procedure TMainForm.HeaderFooterRequest(Sender: TObject);

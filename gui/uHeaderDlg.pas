@@ -5,7 +5,7 @@ unit uHeaderDlg;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Graphics, uRich, uRichView;
+  Classes, Math, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Graphics, uRich, uRichView, uTheme, uFlat;
 
 procedure EditHeaderFooter(Owner: TComponent; Doc: TRichDoc);
 
@@ -26,59 +26,44 @@ type
 constructor THeaderForm.Build(AOwner: TComponent; Doc: TRichDoc);
 var
   w, y: Integer;
-  b: TButton;
-
-  function Btn(const cap: string; x, wd: Integer; h: TNotifyEvent; tag: Integer): TButton;
-  begin
-    Result := TButton.Create(Self);
-    Result.Parent := Self;
-    Result.SetBounds(x, y, wd, 28);
-    Result.Caption := cap;
-    Result.OnClick := h;
-    Result.Tag := tag;
-    Result.TabStop := False;
-  end;
 
   function Pane(const cap: string; story: TRichDoc): TRichView;
-  var
-    l: TLabel;
   begin
-    l := TLabel.Create(Self);
-    l.Parent := Self;
-    l.SetBounds(16, y, 300, 20);
-    l.Caption := cap;
-    Inc(y, 22);
+    FlatLabel(Self, cap, S_(20), y, True);
+    Inc(y, S_(26));
     Result := TRichView.Create(Self);
     Result.Parent := Self;
-    Result.SetBounds(16, y, w, 110);
+    Result.SetBounds(S_(20), y, w, S_(110));
     Result.AttachDoc(story, True);
     Result.OnEnter := @Enter;
-    Inc(y, 120);
+    Inc(y, S_(124));
   end;
 
 begin
   inherited CreateNew(AOwner);
+  Scaled := False;
+  ThemeDialog(Self);
   Caption := 'Header and Footer';
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
   w := Doc.PageSetup.Width * 96 div 1440 - (Doc.PageSetup.MarginLeft + Doc.PageSetup.MarginRight) * 96 div 1440 + 40;
-  if w < 420 then w := 420;
-  if w > 760 then w := 760;
-  ClientWidth := w + 32;
-  y := 12;
+  w := Max(S_(440), Min(S_(760), w));
+  ClientWidth := w + S_(40);
+  y := S_(14);
   FHead := Pane('Header', Doc.Header);
   FFoot := Pane('Footer', Doc.Footer);
   FActive := FFoot;
-  Btn('Page number', 16, 110, @PageClick, 0);
-  Btn('Page count', 134, 110, @CountClick, 0);
-  Btn('Left', 262, 60, @AlignClick, 0);
-  Btn('Center', 328, 60, @AlignClick, 1);
-  Btn('Right', 394, 60, @AlignClick, 2);
-  Inc(y, 40);
-  b := Btn('Close', w + 32 - 96, 80, nil, 0);
-  b.ModalResult := mrOk;
-  b.Default := True;
-  ClientHeight := y + 36;
+  FlatButton(Self, 'Page number', S_(20), y, S_(120), False).OnClick := @PageClick;
+  FlatButton(Self, 'Page count', S_(148), y, S_(110), False).OnClick := @CountClick;
+  FlatButton(Self, 'Left', S_(276), y, S_(60), False).OnClick := @AlignClick;
+  FlatButton(Self, 'Center', S_(342), y, S_(70), False).OnClick := @AlignClick;
+  FlatButton(Self, 'Right', S_(418), y, S_(60), False).OnClick := @AlignClick;
+  Controls[ControlCount - 3].Tag := 0;
+  Controls[ControlCount - 2].Tag := 1;
+  Controls[ControlCount - 1].Tag := 2;
+  Inc(y, S_(52));
+  FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True, mrOk);
+  ClientHeight := y + S_(54);
 end;
 
 procedure THeaderForm.Enter(Sender: TObject);
@@ -100,7 +85,7 @@ end;
 
 procedure THeaderForm.AlignClick(Sender: TObject);
 begin
-  case (Sender as TButton).Tag of
+  case (Sender as TControl).Tag of
     0: FActive.SetAlign(pgLeft);
     1: FActive.SetAlign(pgCenter);
     2: FActive.SetAlign(pgRight);

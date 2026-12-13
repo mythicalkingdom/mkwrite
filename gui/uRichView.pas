@@ -7,7 +7,8 @@ unit uRichView;
 interface
 
 uses
-  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math, uRich, uLayout;
+  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math,
+  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout;
 
 type
   TRichView = class;
@@ -25,7 +26,10 @@ type
   TRichView = class(TCustomControl)
   private
     FDoc: TRichDoc;
-    FBar: TScrollBar;
+    FBmp, FMz: TBGRABitmap;      { the rendered view; a bitmap just for measuring text }
+    FBmpValid: Boolean;
+    FDragBar: Boolean;
+    FDragOff: Integer;
     FLayout: TLayout;
     FMeasure: TCanvasMeasurer;
     FDirty: Boolean;
@@ -43,11 +47,15 @@ type
     FOnHeaderFooter: TNotifyEvent;
     FOwnsDoc, FFlat: Boolean;
     FLastX, FLastY: Integer;
-    procedure DrawLines(const Arr: TLineArray; ox, oy: Integer);
-    procedure DrawStories(pg, pl, sy: Integer);
+    procedure Redraw;
+    procedure RenderBitmap;
+    procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs);
+    function ThumbRect(out R: TRect): Boolean;
+    procedure DragBarTo(Y: Integer);
+    procedure DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
+    procedure DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
     function InHeaderFooterArea(x, y: Integer): Boolean;
     procedure DocChanged(Sender: TObject);
-    procedure BarChange(Sender: TObject);
     procedure BlinkTick(Sender: TObject);
     procedure SetFontFor(const a: TCharAttrs);
     function TextW(const a: TCharAttrs; const s: UnicodeString): Integer;
@@ -95,10 +103,12 @@ type
     property Doc: TRichDoc read FDoc;
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
+    property OnMouseDown;
     property OnHeaderFooter: TNotifyEvent read FOnHeaderFooter write FOnHeaderFooter;   { double click in a page's header or footer area }
 
     procedure NewDocument;
     procedure PageSetupChanged;
+    procedure ThemeChanged;
     function CaretPage: Integer;
     function PageCount: Integer;
     procedure LoadText(const s: UnicodeString);
@@ -182,12 +192,7 @@ begin
   TabStop := True;
   Cursor := crIBeam;
   Color := TColor($00606060);
-  FBar := TScrollBar.Create(Self);
-  FBar.Parent := Self;
-  FBar.Kind := sbVertical;
-  FBar.Align := alRight;
-  FBar.TabStop := False;
-  FBar.OnChange := @BarChange;
+  FMz := TBGRABitmap.Create(1, 1);
   FBlink := TTimer.Create(Self);
   FBlink.Interval := 530;
   FBlink.OnTimer := @BlinkTick;
@@ -202,6 +207,8 @@ begin
   FLayout.Free;
   FMeasure.Free;
   if FOwnsDoc then FDoc.Free;
+  FBmp.Free;
+  FMz.Free;
   inherited Destroy;
 end;
 
@@ -221,7 +228,7 @@ begin
   FCaret := FAnchor;
   FScrollY := 0;
   FDirty := True;
-  Invalidate;
+  Redraw;
 end;
 
 procedure TRichView.InsertField(Kind: TFieldKind);
@@ -238,24 +245,22 @@ begin
   CaretMoved;
 end;
 
-procedure TRichView.DrawLines(const Arr: TLineArray; ox, oy: Integer);
+procedure TRichView.DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
 var
-  i, n: Integer;
-  tm: TTextMetric;
+  i, n, asc, dsc: Integer;
 begin
-  Canvas.Brush.Style := bsClear;
   for i := 0 to High(Arr) do
     for n := 0 to High(Arr[i].Segs) do
     begin
-      SetFontFor(Arr[i].Segs[n].Attrs);
-      GetTextMetrics(Canvas.Handle, tm);
-      Canvas.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - tm.tmAscent, UTF8Encode(Arr[i].Segs[n].Text));
+      BmpFont(B, Arr[i].Segs[n].Attrs);
+      FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
+      B.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Segs[n].Text),
+        BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
-  Canvas.Brush.Style := bsSolid;
 end;
 
 { the header and footer of one page, at the top of the page on screen sy }
-procedure TRichView.DrawStories(pg, pl, sy: Integer);
+procedure TRichView.DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
 var
   ls: TLineArray;
   h: Integer;
@@ -265,12 +270,12 @@ begin
   if FDoc.HasHeader then
   begin
     FLayout.HeaderLines(pg + 1, FLayout.PageCount, ls, h);
-    DrawLines(ls, pl + FLayout.MarginL, sy + TwipsToPx(ps.HeaderDistance));
+    DrawLines(B, ls, pl + FLayout.MarginL, sy + TwipsToPx(ps.HeaderDistance));
   end;
   if FDoc.HasFooter then
   begin
     FLayout.FooterLines(pg + 1, FLayout.PageCount, ls, h);
-    DrawLines(ls, pl + FLayout.MarginL, sy + FLayout.PageH - TwipsToPx(ps.FooterDistance) - h);
+    DrawLines(B, ls, pl + FLayout.MarginL, sy + FLayout.PageH - TwipsToPx(ps.FooterDistance) - h);
   end;
 end;
 
@@ -294,7 +299,7 @@ begin
   FPendingValid := False;
   FScrollY := 0;
   FDirty := True;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -306,7 +311,7 @@ begin
   FTyping := False;
   FScrollY := 0;
   FDirty := True;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -336,11 +341,38 @@ begin
   end;
 end;
 
+procedure TRichView.BmpFont(B: TBGRABitmap; const a: TCharAttrs);
+var
+  st: TFontStyles;
+begin
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := a.FontName;
+  B.FontHeight := Round(a.SizeHalfPt / 2 * 96 / 72);
+  st := [];
+  if ffBold in a.Flags then Include(st, fsBold);
+  if ffItalic in a.Flags then Include(st, fsItalic);
+  if ffUnderline in a.Flags then Include(st, fsUnderline);
+  if ffStrike in a.Flags then Include(st, fsStrikeOut);
+  B.FontStyle := st;
+end;
+
 function TRichView.TextW(const a: TCharAttrs; const s: UnicodeString): Integer;
 begin
   if s = '' then Exit(0);
-  SetFontFor(a);
-  Result := Canvas.TextWidth(UTF8Encode(s));
+  BmpFont(FMz, a);
+  Result := FMz.TextSize(UTF8Encode(s)).cx;
+end;
+
+
+procedure TRichView.Redraw;
+begin
+  FBmpValid := False;
+  Invalidate;
+end;
+
+procedure TRichView.ThemeChanged;
+begin
+  Redraw;
 end;
 
 procedure TRichView.EnsureLayout;
@@ -376,7 +408,7 @@ end;
 procedure TRichView.PageSetupChanged;
 begin
   FDirty := True;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -394,38 +426,48 @@ end;
 
 procedure TRichView.UpdateBar;
 var
-  total, mx: Integer;
+  mx: Integer;
 begin
-  total := TotalH;
-  mx := Max(0, total - ClientHeight);
+  mx := Max(0, TotalH - ClientHeight);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
-  FBar.OnChange := nil;
-  FBar.Min := 0;
-  FBar.Max := Max(total, 1);
-  FBar.PageSize := Max(1, ClientHeight);
-  FBar.SmallChange := 24;
-  FBar.LargeChange := Max(24, ClientHeight - 48);
-  FBar.Position := FScrollY;
-  FBar.OnChange := @BarChange;
 end;
 
-procedure TRichView.BarChange(Sender: TObject);
+{ the scroll thumb, drawn over the right edge of the view }
+function TRichView.ThumbRect(out R: TRect): Boolean;
+var
+  total, th, ty: Integer;
 begin
-  FScrollY := FBar.Position;
-  Invalidate;
+  total := TotalH;
+  Result := (not FFlat) and (total > ClientHeight);
+  if not Result then Exit;
+  th := Max(S_(36), ClientHeight * ClientHeight div total);
+  ty := FScrollY * (ClientHeight - th) div Max(1, total - ClientHeight);
+  R := Rect(ClientWidth - S_(12), ty, ClientWidth - S_(3), ty + th);
+end;
+
+procedure TRichView.DragBarTo(Y: Integer);
+var
+  r: TRect;
+  th, total: Integer;
+begin
+  if not ThumbRect(r) then Exit;
+  total := TotalH;
+  th := r.Bottom - r.Top;
+  FScrollY := Max(0, Min(total - ClientHeight, (Y - FDragOff) * (total - ClientHeight) div Max(1, ClientHeight - th)));
+  Redraw;
 end;
 
 function TRichView.PageLeft: Integer;
 begin
-  if FFlat then Result := 8 else Result := Max(PAGE_GAP, (ClientWidth - FBar.Width - FLayout.PageW) div 2);
+  if FFlat then Result := 8 else Result := Max(PAGE_GAP, (ClientWidth - FLayout.PageW) div 2);
 end;
 
 procedure TRichView.Resize;
 begin
   inherited Resize;
   FDirty := True;
-  Invalidate;
+  Redraw;
 end;
 
 { ===================================================================== position <-> pixels }
@@ -459,34 +501,36 @@ end;
 
 { ===================================================================== painting }
 
-procedure TRichView.Paint;
+procedure TRichView.RenderBitmap;
 var
-  pl, i, n, sy, x1, x2, ly, pg: Integer;
+  pl, i, n, sy, x1, x2, ly, pg, k, asc, dsc: Integer;
   L: TLine;
   sa, sb: TDocPos;
   sel: Boolean;
   lo, hi: Integer;
-  cl: TLine;
-  cx: Integer;
-  tm: TTextMetric;
+  deskc: TColor;
+  tr: TRect;
+  c: Cardinal;
 begin
-  EnsureLayout;
-  Canvas.Brush.Style := bsSolid;
-  Canvas.Brush.Color := Color;
-  Canvas.FillRect(0, 0, ClientWidth, ClientHeight);
-  pl := PageLeft;
-  Canvas.Pen.Color := TColor($00404040);
-  Canvas.Brush.Color := clWhite;
-  for pg := 0 to FLayout.PageCount - 1 do
+  if (FBmp = nil) or (FBmp.Width <> ClientWidth) or (FBmp.Height <> ClientHeight) then
   begin
-    sy := PageTop(pg) - FScrollY;
-    if (sy + FLayout.PageH < 0) or (sy > ClientHeight) then Continue;
-    if not FFlat then
-    begin
-      Canvas.Rectangle(pl, sy, pl + FLayout.PageW + 1, sy + FLayout.PageH + 1);
-      DrawStories(pg, pl, sy);
-    end;
+    FBmp.Free;
+    FBmp := TBGRABitmap.Create(Max(1, ClientWidth), Max(1, ClientHeight));
   end;
+  if FFlat then deskc := clWhite else deskc := Theme.Desk;
+  FBmp.Fill(Pix(deskc));
+  pl := PageLeft;
+  if not FFlat then
+    for pg := 0 to FLayout.PageCount - 1 do
+    begin
+      sy := PageTop(pg) - FScrollY;
+      if (sy + FLayout.PageH < 0) or (sy > ClientHeight) then Continue;
+      for k := 1 to 5 do      { a soft shadow }
+        FBmp.FillRoundRectAntialias(pl - k + 1, sy - k + 3, pl + FLayout.PageW + k, sy + FLayout.PageH + k + 2, k + 1, k + 1, PixA(Theme.Shadow, 16));
+      FBmp.FillRect(pl, sy, pl + FLayout.PageW, sy + FLayout.PageH, BGRAWhite, dmSet);
+      FBmp.RectangleAntialias(pl - 0.5, sy - 0.5, pl + FLayout.PageW + 0.5, sy + FLayout.PageH + 0.5, Pix(Theme.Line), 1);
+      DrawStories(FBmp, pg, pl, sy);
+    end;
   sel := HasSel;
   SelBounds(sa, sb);
   for i := 0 to High(FLayout.Lines) do
@@ -505,32 +549,36 @@ begin
       x1 := pl + L.X0 + XOfPos(L, lo);
       x2 := pl + L.X0 + XOfPos(L, hi);
       if L.Last and (L.Para < sb.Para) then Inc(x2, 6);   { the paragraph mark is selected }
-      if x2 > x1 then
-      begin
-        Canvas.Brush.Color := TColor($00F0C8A0);
-        Canvas.FillRect(x1, ly, x2, ly + L.H);
-      end;
+      if x2 > x1 then FBmp.FillRect(x1, ly, x2, ly + L.H, PixA(Theme.Accent, 70), dmDrawWithTransparency);
     end;
-    Canvas.Brush.Style := bsClear;
     for n := 0 to High(L.Segs) do
     begin
-      SetFontFor(L.Segs[n].Attrs);
-      GetTextMetrics(Canvas.Handle, tm);
       if L.Segs[n].IsField then      { shade fields so they read as fields }
-      begin
-        Canvas.Brush.Style := bsSolid;
-        Canvas.Brush.Color := TColor($00E0E0E0);
-        Canvas.FillRect(pl + L.X0 + L.Segs[n].X, ly, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.H);
-        Canvas.Brush.Style := bsClear;
-      end;
-      Canvas.TextOut(pl + L.X0 + L.Segs[n].X, ly + L.Asc - tm.tmAscent, UTF8Encode(L.Segs[n].Text));
+        FBmp.FillRect(pl + L.X0 + L.Segs[n].X, ly, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.H, BGRA(0, 0, 0, 28), dmDrawWithTransparency);
+      BmpFont(FBmp, L.Segs[n].Attrs);
+      c := L.Segs[n].Attrs.Color;
+      FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
+      FBmp.TextOut(pl + L.X0 + L.Segs[n].X, ly + L.Asc - asc, UTF8Encode(L.Segs[n].Text),
+        BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
-    Canvas.Brush.Style := bsSolid;
   end;
+  if ThumbRect(tr) then
+    FBmp.FillRoundRectAntialias(tr.Left, tr.Top, tr.Right, tr.Bottom, S_(4), S_(4), PixA(Theme.Muted, 150));
+  FBmpValid := True;
+end;
+
+procedure TRichView.Paint;
+var
+  cl: TLine;
+  cx, sy: Integer;
+begin
+  EnsureLayout;
+  if (not FBmpValid) or (FBmp = nil) then RenderBitmap;
+  FBmp.Draw(Canvas, 0, 0, True);
   if Focused and FCaretOn and (not HasSel) then
   begin
     cl := FLayout.Lines[LineIndexOf(FCaret)];
-    cx := pl + cl.X0 + XOfPos(cl, FCaret.Offset);
+    cx := PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset);
     sy := LineTop(cl) - FScrollY;
     Canvas.Pen.Color := clBlack;
     Canvas.Pen.Width := 1;
@@ -575,7 +623,7 @@ begin
   FBlink.Enabled := False;
   FBlink.Enabled := True;
   ScrollToCaret;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -604,31 +652,26 @@ begin
   mx := Max(0, TotalH - ClientHeight);
   if FScrollY > mx then FScrollY := mx;
   if FScrollY < 0 then FScrollY := 0;
-  if FBar.Position <> FScrollY then
-  begin
-    FBar.OnChange := nil;
-    FBar.Position := FScrollY;
-    FBar.OnChange := @BarChange;
-  end;
+  Redraw;
 end;
 
 procedure TRichView.BlinkTick(Sender: TObject);
 begin
   FCaretOn := not FCaretOn;
-  if Focused then Invalidate;
+  if Focused then Invalidate;       { only the caret: the rendered bitmap stays }
 end;
 
 procedure TRichView.DoEnter;
 begin
   inherited DoEnter;
   FCaretOn := True;
-  Invalidate;
+  Redraw;
 end;
 
 procedure TRichView.DoExit;
 begin
   inherited DoExit;
-  Invalidate;
+  Redraw;
 end;
 
 function TRichView.StepLeft(p: TDocPos): TDocPos;
@@ -769,7 +812,7 @@ begin
   FDirty := True;
   FCaret := FDoc.Clamp(FCaret);
   FAnchor := FDoc.Clamp(FAnchor);
-  Invalidate;
+  Redraw;
   if Assigned(FOnModified) then FOnModified(Self);
 end;
 
@@ -836,7 +879,7 @@ begin
     { an empty paragraph shows the format at once }
     if FDoc.ParaLength(FCaret.Para) = 0 then FDoc.ApplyChar(FCaret, FCaret, m);
   end;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -876,7 +919,7 @@ begin
     FPending.Style := StyleName;
     FPendingValid := True;
   end;
-  Invalidate;
+  Redraw;
   StateChanged;
 end;
 
@@ -995,12 +1038,21 @@ begin
 end;
 
 procedure TRichView.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  tr: TRect;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
   if Button <> mbLeft then Exit;
   FLastX := X;
   FLastY := Y;
+  if ThumbRect(tr) and (X >= tr.Left - S_(4)) then
+  begin
+    FDragBar := True;
+    if (Y < tr.Top) or (Y >= tr.Bottom) then FDragOff := (tr.Bottom - tr.Top) div 2 else FDragOff := Y - tr.Top;
+    DragBarTo(Y);
+    Exit;
+  end;
   SetCaret(PosFromXY(X, Y), ssShift in Shift);
   FDragging := True;
 end;
@@ -1008,6 +1060,7 @@ end;
 procedure TRichView.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseMove(Shift, X, Y);
+  if FDragBar then begin DragBarTo(Y); Exit; end;
   if FDragging then
   begin
     FCaret := FDoc.Clamp(PosFromXY(X, Y));
@@ -1019,6 +1072,7 @@ procedure TRichView.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Inte
 begin
   inherited MouseUp(Button, Shift, X, Y);
   FDragging := False;
+  FDragBar := False;
 end;
 
 procedure TRichView.DblClick;
@@ -1048,10 +1102,7 @@ function TRichView.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePo
 begin
   EnsureLayout;
   FScrollY := Max(0, Min(FScrollY - WheelDelta div 2, Max(0, TotalH - ClientHeight)));
-  FBar.OnChange := nil;
-  FBar.Position := FScrollY;
-  FBar.OnChange := @BarChange;
-  Invalidate;
+  Redraw;
   Result := True;
 end;
 

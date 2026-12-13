@@ -1,0 +1,841 @@
+unit uFlat;
+{$mode objfpc}{$H+}
+{ The flat, themed widgets of mkwrite, drawn with BGRABitmap in the style of mkbible: a menu bar with drop-down menus,
+  tool buttons, combo boxes with a pop-up list, and a status strip. Colors come from uTheme. }
+
+interface
+
+uses
+  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, Math, Types, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, uTheme;
+
+type
+  TFlatCommandEvent = procedure(Cmd: Integer) of object;
+
+  { ---- pop-up list, used by the combo box and the menus ---- }
+  TFlatPopup = class(TBGRAVirtualScreen)
+  protected
+    FEntered: Boolean;
+    FHover: Integer;
+    FOnClosed: TNotifyEvent;
+    procedure MouseLeave; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Close; virtual;
+    property OnClosed: TNotifyEvent read FOnClosed write FOnClosed;
+  end;
+
+  TFlatList = class(TFlatPopup)
+  private
+    FItems: TStrings;
+    FTop, FSelected: Integer;
+    FOnPick: TNotifyEvent;
+    FPicked: Integer;
+    function RowH: Integer;
+    function VisibleRows: Integer;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DoWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Popup(AForm: TCustomForm; const AnchorScreen: TPoint; AWidth: Integer; Items: TStrings; Selected: Integer);
+    property Picked: Integer read FPicked;
+    property OnPick: TNotifyEvent read FOnPick write FOnPick;
+  end;
+
+  { ---- tool button, optionally a toggle ---- }
+  TFlatTool = class(TBGRAVirtualScreen)
+  private
+    FText: string;
+    FDown, FHover: Boolean;
+    FStyle: TFontStyles;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure SetDown(v: Boolean);
+  protected
+    procedure MouseEnter; override;
+    procedure MouseLeave; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    property Text: string read FText write FText;
+    property FontStyle: TFontStyles read FStyle write FStyle;
+    property Down: Boolean read FDown write SetDown;
+  end;
+
+  { ---- combo box: a drop-down list, optionally with an edit field ---- }
+  TFlatCombo = class(TBGRAVirtualScreen)
+  private
+    FItems: TStringList;
+    FIndex: Integer;
+    FText: string;
+    FEdit: TEdit;
+    FEditable: Boolean;
+    FOnSelect: TNotifyEvent;
+    FList: TFlatList;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure EditKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure Picked(Sender: TObject);
+    procedure SetIndex(v: Integer);
+    procedure SetText(const v: string);
+    function GetText: string;
+    procedure SetEditable(v: Boolean);
+    procedure LayoutEdit;
+    procedure Toggle;
+  protected
+    procedure Resize; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure ApplyTheme;
+    property Items: TStringList read FItems;
+    property ItemIndex: Integer read FIndex write SetIndex;
+    property Text: string read GetText write SetText;
+    property Editable: Boolean read FEditable write SetEditable;
+    property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
+    property Edit: TEdit read FEdit;
+  end;
+
+  { ---- menu bar with drop-down menus; also keeps the keyboard shortcuts ---- }
+  TMenuEntry = record
+    Cap, KeyText: string;
+    Cmd: Integer;
+    Sep: Boolean;
+    VK: Word;
+    Shift: TShiftState;
+  end;
+
+  TFlatMenuBar = class(TBGRAVirtualScreen)
+  private
+    FTitles: array of string;
+    FItems: array of array of TMenuEntry;
+    FRects: array of TRect;
+    FOpen, FHover: Integer;
+    FDrop: TFlatPopup;
+    FDropHover: Integer;
+    FDropEntered: Boolean;
+    FOnCommand: TFlatCommandEvent;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DoLeave(Sender: TObject);
+    procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DropRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DropMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DropUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure OpenMenu(Idx: Integer);
+    function DropItemH(const e: TMenuEntry): Integer;
+    procedure DropClosed(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure AddMenu(const Title: string);
+    procedure AddItem(const Cap: string; Cmd: Integer; VK: Word = 0; Shift: TShiftState = []);
+    procedure AddSep;
+    procedure SetCaption(Cmd: Integer; const Cap: string);
+    function FindShortcut(Key: Word; Shift: TShiftState; out Cmd: Integer): Boolean;
+    procedure CloseDrop;
+    procedure ApplyTheme;
+    property OnCommand: TFlatCommandEvent read FOnCommand write FOnCommand;
+  end;
+
+  { ---- status strip ---- }
+  TFlatStatus = class(TBGRAVirtualScreen)
+  private
+    FLeft, FRight: string;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure SetLeft(const v: string);
+    procedure SetRight(const v: string);
+  public
+    constructor Create(AOwner: TComponent); override;
+    property LeftText: string read FLeft write SetLeft;
+    property RightText: string read FRight write SetRight;
+  end;
+
+{ dialog helpers in the same style }
+procedure ThemeDialog(F: TCustomForm);
+function FlatLabel(AParent: TWinControl; const Cap: string; x, y: Integer; Bold: Boolean = False): TLabel;
+function FlatField(AParent: TWinControl; x, y, w: Integer): TEdit;
+{ a rounded flat button; Modal <> mrNone closes the dialog with that result when clicked }
+function FlatButton(AParent: TWinControl; const Cap: string; x, y, w: Integer; Accent: Boolean; Modal: TModalResult = mrNone): TBCButton;
+
+{ close every open pop-up (list or menu), e.g. after a click elsewhere }
+procedure CloseFlatPopups;
+function FlatPopupOpen: Boolean;
+
+implementation
+
+var
+  OpenPops: TList;
+
+procedure CloseFlatPopups;
+var
+  i: Integer;
+begin
+  for i := OpenPops.Count - 1 downto 0 do
+    if i < OpenPops.Count then TFlatPopup(OpenPops[i]).Close;
+end;
+
+function FlatPopupOpen: Boolean;
+begin
+  Result := OpenPops.Count > 0;
+end;
+
+function ShortcutText(VK: Word; Shift: TShiftState): string;
+begin
+  Result := '';
+  if VK = 0 then Exit;
+  if ssCtrl in Shift then Result := 'Ctrl+';
+  if ssAlt in Shift then Result := Result + 'Alt+';
+  if ssShift in Shift then Result := Result + 'Shift+';
+  case VK of
+    VK_RETURN: Result := Result + 'Enter';
+    VK_A..VK_Z, VK_0..VK_9: Result := Result + Chr(VK);
+  else
+    Result := Result + 'F' + IntToStr(VK - VK_F1 + 1);
+  end;
+end;
+
+{ ===================================================================== TFlatPopup }
+
+constructor TFlatPopup.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Visible := False;
+  FHover := -1;
+end;
+
+procedure TFlatPopup.MouseLeave;
+begin
+  inherited MouseLeave;
+  if FEntered then Close;
+end;
+
+procedure TFlatPopup.Close;
+begin
+  OpenPops.Remove(Self);
+  FEntered := False;
+  Visible := False;
+  if Assigned(FOnClosed) then FOnClosed(Self);
+end;
+
+{ ===================================================================== TFlatList }
+
+constructor TFlatList.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  OnRedraw := @DoRedraw;
+  OnMouseMove := @DoMove;
+  OnMouseUp := @DoUp;
+  OnMouseWheel := @DoWheel;
+end;
+
+function TFlatList.RowH: Integer;
+begin
+  Result := S_(28);
+end;
+
+function TFlatList.VisibleRows: Integer;
+begin
+  Result := Min(FItems.Count, 14);
+end;
+
+procedure TFlatList.Popup(AForm: TCustomForm; const AnchorScreen: TPoint; AWidth: Integer; Items: TStrings; Selected: Integer);
+var
+  p: TPoint;
+  h: Integer;
+begin
+  FItems := Items;
+  FSelected := Selected;
+  FPicked := -1;
+  FHover := -1;
+  FTop := Max(0, Min(Selected - VisibleRows div 2, FItems.Count - VisibleRows));
+  Parent := AForm;
+  h := VisibleRows * RowH + S_(8);
+  p := AForm.ScreenToClient(AnchorScreen);
+  if p.Y + h > AForm.ClientHeight then p.Y := Max(0, AForm.ClientHeight - h);
+  SetBounds(p.X, p.Y, AWidth, h);
+  Visible := True;
+  BringToFront;
+  FEntered := False;
+  if OpenPops.IndexOf(Self) < 0 then OpenPops.Add(Self);
+  DiscardBitmap;
+end;
+
+procedure TFlatList.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  i, y: Integer;
+begin
+  B.Fill(Pix(Theme.Line));
+  B.FillRect(1, 1, Width - 1, Height - 1, Pix(Theme.Bg), dmSet);
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(15);
+  B.FontStyle := [];
+  y := S_(4);
+  for i := FTop to Min(FItems.Count - 1, FTop + VisibleRows - 1) do
+  begin
+    if i = FHover then B.FillRoundRectAntialias(S_(4), y, Width - S_(4), y + RowH, S_(7), S_(7), Pix(Theme.Hover))
+    else if i = FSelected then B.FillRoundRectAntialias(S_(4), y, Width - S_(4), y + RowH, S_(7), S_(7), Pix(Theme.AccentSoft));
+    B.TextOut(S_(14), y + (RowH - B.TextSize('Ag').cy) div 2, FItems[i], Pix(Theme.Text));
+    Inc(y, RowH);
+  end;
+  if FItems.Count > VisibleRows then      { a thin scroll thumb }
+    B.FillRoundRectAntialias(Width - S_(7), S_(4) + (Height - S_(8)) * FTop div FItems.Count, Width - S_(3),
+      S_(4) + (Height - S_(8)) * (FTop + VisibleRows) div FItems.Count, S_(2), S_(2), Pix(Theme.Muted));
+end;
+
+procedure TFlatList.DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  h: Integer;
+begin
+  FEntered := True;
+  h := FTop + (Y - S_(4)) div RowH;
+  if (h < FTop) or (h >= FItems.Count) or (h > FTop + VisibleRows - 1) then h := -1;
+  if h <> FHover then begin FHover := h; DiscardBitmap; end;
+end;
+
+procedure TFlatList.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  DoMove(Sender, Shift, X, Y);
+  if FHover < 0 then Exit;
+  FPicked := FHover;
+  Close;
+  if Assigned(FOnPick) then FOnPick(Self);
+end;
+
+procedure TFlatList.DoWheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  FTop := Max(0, Min(FItems.Count - VisibleRows, FTop - Sign(WheelDelta) * 3));
+  Handled := True;
+  DiscardBitmap;
+end;
+
+{ ===================================================================== TFlatTool }
+
+constructor TFlatTool.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  OnRedraw := @DoRedraw;
+  Cursor := crHandPoint;
+  ControlStyle := ControlStyle + [csClickEvents];
+end;
+
+procedure TFlatTool.MouseEnter;
+begin
+  inherited MouseEnter;
+  FHover := True;
+  DiscardBitmap;
+end;
+
+procedure TFlatTool.MouseLeave;
+begin
+  inherited MouseLeave;
+  FHover := False;
+  DiscardBitmap;
+end;
+
+procedure TFlatTool.SetDown(v: Boolean);
+begin
+  if FDown = v then Exit;
+  FDown := v;
+  DiscardBitmap;
+end;
+
+procedure TFlatTool.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  c: TBGRAPixel;
+  sz: TSize;
+begin
+  B.Fill(Pix(Theme.Bg));
+  if FDown then B.FillRoundRectAntialias(0, 0, Width, Height, S_(8), S_(8), Pix(Theme.AccentSoft))
+  else if FHover then B.FillRoundRectAntialias(0, 0, Width, Height, S_(8), S_(8), Pix(Theme.Hover));
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(16);
+  B.FontStyle := FStyle;
+  if FDown then c := Pix(Theme.Accent) else c := Pix(Theme.Text);
+  sz := B.TextSize(FText);
+  B.TextOut((Width - sz.cx) div 2, (Height - sz.cy) div 2, FText, c);
+end;
+
+{ ===================================================================== TFlatCombo }
+
+constructor TFlatCombo.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FItems := TStringList.Create;
+  FIndex := -1;
+  OnRedraw := @DoRedraw;
+  OnMouseUp := @DoUp;
+  Cursor := crHandPoint;
+  FList := TFlatList.Create(Self);
+  FList.OnPick := @Picked;
+end;
+
+destructor TFlatCombo.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+procedure TFlatCombo.SetEditable(v: Boolean);
+begin
+  if v = FEditable then Exit;
+  FEditable := v;
+  if v and (FEdit = nil) then
+  begin
+    FEdit := TEdit.Create(Self);
+    FEdit.Parent := Self;
+    FEdit.BorderStyle := bsNone;
+    FEdit.OnKeyDown := @EditKey;
+    FEdit.Text := FText;
+  end;
+  if FEdit <> nil then FEdit.Visible := v;
+  ApplyTheme;
+  LayoutEdit;
+  DiscardBitmap;
+end;
+
+procedure TFlatCombo.ApplyTheme;
+begin
+  if FEdit <> nil then
+  begin
+    FEdit.Color := Theme.Panel;
+    FEdit.Font.Color := Theme.Text;
+    FEdit.Font.Name := Theme.SansName;
+    FEdit.Font.Height := -S_(15);
+  end;
+  LayoutEdit;
+  DiscardBitmap;
+end;
+
+procedure TFlatCombo.LayoutEdit;
+var
+  h: Integer;
+begin
+  if FEdit = nil then Exit;
+  h := FEdit.Height;
+  FEdit.SetBounds(S_(10), Max(0, (Height - h) div 2), Max(10, Width - S_(10) - S_(26)), h);
+end;
+
+procedure TFlatCombo.Resize;
+begin
+  inherited Resize;
+  LayoutEdit;
+end;
+
+procedure TFlatCombo.SetIndex(v: Integer);
+begin
+  FIndex := v;
+  if (v >= 0) and (v < FItems.Count) then SetText(FItems[v]) else DiscardBitmap;
+end;
+
+procedure TFlatCombo.SetText(const v: string);
+begin
+  FText := v;
+  if FEdit <> nil then FEdit.Text := v;
+  DiscardBitmap;
+end;
+
+function TFlatCombo.GetText: string;
+begin
+  if (FEdit <> nil) and FEditable then Result := FEdit.Text else Result := FText;
+end;
+
+procedure TFlatCombo.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  x, y, m: Integer;
+begin
+  B.Fill(Pix(Theme.Bg));
+  B.FillRoundRectAntialias(0, 0, Width, Height, S_(8), S_(8), Pix(Theme.Panel));
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(15);
+  B.FontStyle := [];
+  if not FEditable then
+    B.TextOut(S_(12), (Height - B.TextSize('Ag').cy) div 2, FText, Pix(Theme.Text));
+  { the chevron }
+  x := Width - S_(15);
+  y := Height div 2;
+  m := S_(3);
+  B.DrawLineAntialias(x - m - 1, y - m div 2, x, y + m div 2 + 1, Pix(Theme.Muted), Max(1.2, S_(2) * 0.8));
+  B.DrawLineAntialias(x, y + m div 2 + 1, x + m + 1, y - m div 2, Pix(Theme.Muted), Max(1.2, S_(2) * 0.8));
+end;
+
+procedure TFlatCombo.Toggle;
+var
+  f: TCustomForm;
+  w: Integer;
+begin
+  if FList.Visible then begin FList.Close; Exit; end;
+  CloseFlatPopups;
+  f := GetParentForm(Self);
+  if (f = nil) or (FItems.Count = 0) then Exit;
+  w := Max(Width, S_(150));
+  FList.Popup(f, ClientToScreen(Point(0, Height + S_(2))), w, FItems, FIndex);
+end;
+
+procedure TFlatCombo.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if FEditable and (X < Width - S_(26)) then Exit;
+  Toggle;
+end;
+
+procedure TFlatCombo.EditKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_RETURN then
+  begin
+    FText := FEdit.Text;
+    FIndex := FItems.IndexOf(FText);
+    Key := 0;
+    if Assigned(FOnSelect) then FOnSelect(Self);
+  end
+  else if Key = VK_ESCAPE then CloseFlatPopups;
+end;
+
+procedure TFlatCombo.Picked(Sender: TObject);
+begin
+  SetIndex(FList.Picked);
+  if Assigned(FOnSelect) then FOnSelect(Self);
+end;
+
+{ ===================================================================== TFlatMenuBar }
+
+constructor TFlatMenuBar.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  OnRedraw := @DoRedraw;
+  OnMouseMove := @DoMove;
+  OnMouseLeave := @DoLeave;
+  OnMouseUp := @DoUp;
+  FOpen := -1;
+  FHover := -1;
+  FDrop := TFlatPopup.Create(Self);
+  FDrop.OnRedraw := @DropRedraw;
+  FDrop.OnMouseMove := @DropMove;
+  FDrop.OnMouseUp := @DropUp;
+  FDrop.OnClosed := @DropClosed;
+end;
+
+procedure TFlatMenuBar.DropClosed(Sender: TObject);
+begin
+  if FOpen <> -1 then begin FOpen := -1; DiscardBitmap; end;
+end;
+
+procedure TFlatMenuBar.AddMenu(const Title: string);
+begin
+  SetLength(FTitles, Length(FTitles) + 1);
+  FTitles[High(FTitles)] := Title;
+  SetLength(FItems, Length(FItems) + 1);
+  SetLength(FRects, Length(FRects) + 1);
+end;
+
+procedure TFlatMenuBar.AddItem(const Cap: string; Cmd: Integer; VK: Word; Shift: TShiftState);
+var
+  m, n: Integer;
+begin
+  m := High(FItems);
+  n := Length(FItems[m]);
+  SetLength(FItems[m], n + 1);
+  FItems[m][n].Cap := Cap;
+  FItems[m][n].Cmd := Cmd;
+  FItems[m][n].VK := VK;
+  FItems[m][n].Shift := Shift;
+  FItems[m][n].KeyText := ShortcutText(VK, Shift);
+  FItems[m][n].Sep := False;
+end;
+
+procedure TFlatMenuBar.AddSep;
+var
+  m, n: Integer;
+begin
+  m := High(FItems);
+  n := Length(FItems[m]);
+  SetLength(FItems[m], n + 1);
+  FItems[m][n] := Default(TMenuEntry);
+  FItems[m][n].Sep := True;
+end;
+
+procedure TFlatMenuBar.SetCaption(Cmd: Integer; const Cap: string);
+var
+  m, i: Integer;
+begin
+  for m := 0 to High(FItems) do
+    for i := 0 to High(FItems[m]) do
+      if (not FItems[m][i].Sep) and (FItems[m][i].Cmd = Cmd) then FItems[m][i].Cap := Cap;
+end;
+
+function TFlatMenuBar.FindShortcut(Key: Word; Shift: TShiftState; out Cmd: Integer): Boolean;
+var
+  m, i: Integer;
+  sh: TShiftState;
+begin
+  Result := False;
+  sh := Shift * [ssCtrl, ssAlt, ssShift];
+  for m := 0 to High(FItems) do
+    for i := 0 to High(FItems[m]) do
+      if (FItems[m][i].VK = Key) and (FItems[m][i].VK <> 0) and (FItems[m][i].Shift = sh) then
+      begin
+        Cmd := FItems[m][i].Cmd;
+        Exit(True);
+      end;
+end;
+
+procedure TFlatMenuBar.ApplyTheme;
+begin
+  DiscardBitmap;
+  FDrop.DiscardBitmap;
+end;
+
+procedure TFlatMenuBar.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  i, x, w: Integer;
+begin
+  B.Fill(Pix(Theme.Bg));
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(15);
+  B.FontStyle := [];
+  x := S_(10);
+  for i := 0 to High(FTitles) do
+  begin
+    w := B.TextSize(FTitles[i]).cx + S_(28);
+    FRects[i] := Rect(x, S_(4), x + w, Height - S_(2));
+    if (i = FOpen) or (i = FHover) then
+      B.FillRoundRectAntialias(x, S_(4), x + w, Height - S_(2), S_(8), S_(8), Pix(Theme.Hover));
+    B.TextOut(x + S_(14), (Height - B.TextSize('Ag').cy) div 2, FTitles[i], Pix(Theme.Text));
+    Inc(x, w + S_(2));
+  end;
+end;
+
+procedure TFlatMenuBar.DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  i, h: Integer;
+begin
+  h := -1;
+  for i := 0 to High(FRects) do
+    if PtInRect(FRects[i], Point(X, Y)) then h := i;
+  if h <> FHover then begin FHover := h; DiscardBitmap; end;
+  if (h >= 0) and (FOpen >= 0) and (h <> FOpen) then OpenMenu(h);
+end;
+
+procedure TFlatMenuBar.DoLeave(Sender: TObject);
+begin
+  if FHover <> -1 then begin FHover := -1; DiscardBitmap; end;
+end;
+
+procedure TFlatMenuBar.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to High(FRects) do
+    if PtInRect(FRects[i], Point(X, Y)) then
+    begin
+      if FOpen = i then CloseDrop else OpenMenu(i);
+      Exit;
+    end;
+  CloseDrop;
+end;
+
+function TFlatMenuBar.DropItemH(const e: TMenuEntry): Integer;
+begin
+  if e.Sep then Result := S_(13) else Result := S_(32);
+end;
+
+procedure TFlatMenuBar.OpenMenu(Idx: Integer);
+var
+  i, h, w: Integer;
+  f: TCustomForm;
+  p: TPoint;
+begin
+  CloseFlatPopups;
+  f := GetParentForm(Self);
+  if f = nil then Exit;
+  h := S_(10);
+  w := S_(260);
+  for i := 0 to High(FItems[Idx]) do Inc(h, DropItemH(FItems[Idx][i]));
+  FOpen := Idx;
+  FDropHover := -1;
+  FDropEntered := False;
+  FDrop.Parent := f;
+  p := f.ScreenToClient(ClientToScreen(Point(FRects[Idx].Left, Height)));
+  FDrop.SetBounds(p.X, p.Y, w, h);
+  FDrop.Visible := True;
+  FDrop.BringToFront;
+  FDrop.DiscardBitmap;
+  DiscardBitmap;
+  if OpenPops.IndexOf(FDrop) < 0 then OpenPops.Add(FDrop);
+end;
+
+procedure TFlatMenuBar.CloseDrop;
+begin
+  if FDrop.Visible then FDrop.Close;
+  if FOpen <> -1 then begin FOpen := -1; DiscardBitmap; end;
+end;
+
+procedure TFlatMenuBar.DropRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  i, y, ih: Integer;
+  e: TMenuEntry;
+begin
+  if FOpen < 0 then Exit;
+  B.Fill(Pix(Theme.Line));
+  B.FillRect(1, 1, FDrop.Width - 1, FDrop.Height - 1, Pix(Theme.Bg), dmSet);
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  y := S_(5);
+  for i := 0 to High(FItems[FOpen]) do
+  begin
+    e := FItems[FOpen][i];
+    ih := DropItemH(e);
+    if e.Sep then
+    begin
+      B.FillRect(S_(12), y + S_(6), FDrop.Width - S_(12), y + S_(7), Pix(Theme.Line), dmSet);
+      Inc(y, ih);
+      Continue;
+    end;
+    if i = FDropHover then B.FillRoundRectAntialias(S_(6), y, FDrop.Width - S_(6), y + ih, S_(8), S_(8), Pix(Theme.AccentSoft));
+    B.FontHeight := S_(15);
+    B.TextOut(S_(18), y + (ih - B.TextSize('Ag').cy) div 2, e.Cap, Pix(Theme.Text));
+    if e.KeyText <> '' then
+    begin
+      B.FontHeight := S_(13);
+      B.TextOut(FDrop.Width - S_(18), y + (ih - B.TextSize('Ag').cy) div 2, e.KeyText, Pix(Theme.Muted), taRightJustify);
+    end;
+    Inc(y, ih);
+  end;
+end;
+
+procedure TFlatMenuBar.DropMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  i, yy, hov: Integer;
+begin
+  if FOpen < 0 then Exit;
+  FDropEntered := True;
+  FDrop.FEntered := True;
+  hov := -1;
+  yy := S_(5);
+  for i := 0 to High(FItems[FOpen]) do
+  begin
+    if (not FItems[FOpen][i].Sep) and (Y >= yy) and (Y < yy + DropItemH(FItems[FOpen][i])) then hov := i;
+    Inc(yy, DropItemH(FItems[FOpen][i]));
+  end;
+  if hov <> FDropHover then begin FDropHover := hov; FDrop.DiscardBitmap; end;
+end;
+
+procedure TFlatMenuBar.DropUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  cmd: Integer;
+begin
+  DropMove(Sender, Shift, X, Y);
+  if (FOpen < 0) or (FDropHover < 0) then Exit;
+  cmd := FItems[FOpen][FDropHover].Cmd;
+  CloseDrop;
+  if Assigned(FOnCommand) then FOnCommand(cmd);
+end;
+
+{ ===================================================================== TFlatStatus }
+
+constructor TFlatStatus.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  OnRedraw := @DoRedraw;
+end;
+
+procedure TFlatStatus.SetLeft(const v: string);
+begin
+  if v = FLeft then Exit;
+  FLeft := v;
+  DiscardBitmap;
+end;
+
+procedure TFlatStatus.SetRight(const v: string);
+begin
+  if v = FRight then Exit;
+  FRight := v;
+  DiscardBitmap;
+end;
+
+procedure TFlatStatus.DoRedraw(Sender: TObject; B: TBGRABitmap);
+begin
+  B.Fill(Pix(Theme.Panel));
+  B.FillRect(0, 0, Width, 1, Pix(Theme.Line), dmSet);
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(13);
+  B.FontStyle := [];
+  B.TextOut(S_(12), (Height - B.TextSize('Ag').cy) div 2, FLeft, Pix(Theme.Muted));
+  B.TextOut(Width - S_(12), (Height - B.TextSize('Ag').cy) div 2, FRight, Pix(Theme.Muted), taRightJustify);
+end;
+
+type
+  TDlgHelper = class
+    procedure ButtonClick(Sender: TObject);
+  end;
+
+var
+  Helper: TDlgHelper;
+
+procedure TDlgHelper.ButtonClick(Sender: TObject);
+var
+  f: TCustomForm;
+begin
+  f := GetParentForm(Sender as TControl);
+  if f <> nil then f.ModalResult := (Sender as TControl).Tag;
+end;
+
+procedure ThemeDialog(F: TCustomForm);
+begin
+  F.Color := Theme.Bg;
+  F.Font.Name := Theme.SansName;
+  F.Font.Color := Theme.Text;
+end;
+
+function FlatLabel(AParent: TWinControl; const Cap: string; x, y: Integer; Bold: Boolean): TLabel;
+begin
+  Result := TLabel.Create(AParent);
+  Result.Parent := AParent;
+  Result.Left := x;
+  Result.Top := y;
+  Result.Caption := Cap;
+  Result.Font.Name := Theme.SansName;
+  Result.Font.Height := -S_(15);
+  Result.Font.Color := Theme.Text;
+  if Bold then Result.Font.Style := [fsBold];
+end;
+
+function FlatField(AParent: TWinControl; x, y, w: Integer): TEdit;
+var
+  p: TPanel;
+begin
+  p := TPanel.Create(AParent);
+  p.Parent := AParent;
+  p.SetBounds(x, y, w, S_(32));
+  p.BevelOuter := bvNone;
+  p.Color := Theme.Panel;
+  Result := TEdit.Create(p);
+  Result.Parent := p;
+  Result.BorderStyle := bsNone;
+  Result.Color := Theme.Panel;
+  Result.Font.Name := Theme.SansName;
+  Result.Font.Height := -S_(15);
+  Result.Font.Color := Theme.Text;
+  Result.SetBounds(S_(10), (p.Height - Result.Height) div 2, w - S_(20), Result.Height);
+end;
+
+function FlatButton(AParent: TWinControl; const Cap: string; x, y, w: Integer; Accent: Boolean; Modal: TModalResult): TBCButton;
+begin
+  Result := TBCButton.Create(AParent);
+  Result.Parent := AParent;
+  Result.SetBounds(x, y, w, S_(34));
+  Result.Caption := Cap;
+  Result.Tag := Modal;
+  if Modal <> mrNone then Result.OnClick := @Helper.ButtonClick;
+  StyleBtn(Result, Accent);
+end;
+
+initialization
+  Helper := TDlgHelper.Create;
+  OpenPops := TList.Create;
+finalization
+  Helper.Free;
+  OpenPops.Free;
+end.
