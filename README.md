@@ -62,3 +62,11 @@ The second key of a pair may be typed with or without Ctrl; Esc cancels. The sta
 Find and Replace: Ctrl+F, Ctrl+H, F3 next, Shift+F3 previous (Edit menu). The window stays open beside the document.
 
 Zoom: View menu, Ctrl+= / Ctrl+- (or the keypad's + and -), Ctrl+0 for actual size, Ctrl+mouse wheel; Fit Page Width and Fit Whole Page. When the page is wider than the window, Shift+wheel or the bottom bar scrolls sideways. The zoom is remembered, and 100% is real size on HiDPI screens too.
+
+## HTML export
+
+File > Export as HTML... writes one self-contained HTML5 page: the structure and the style names are kept as tags and classes
+(`Bible Quote` -> `<blockquote class="bible-quote" data-role="bible-quote">`, a character style such as the reference of a quote
+-> `<span class="bible-reference">`, headings -> `<h1>`..`<h6>`, lists, tables with `<thead>`, a Figure with its Caption ->
+`<figure>` / `<figcaption>`), the style sheet becomes a `<style>` block, and pictures are inside the file. "Export as HTML, Classes
+Only..." leaves out the `<style>` block and every style attribute, so a style sheet of your own can do the looks.

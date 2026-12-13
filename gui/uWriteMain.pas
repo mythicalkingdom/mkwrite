@@ -6,10 +6,10 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uTheme, uFlat;
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
     cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
@@ -56,6 +56,7 @@ type
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
+    procedure DoExportHtml(Css: Boolean);
     procedure EditLink;
     procedure FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
     procedure OpenFind(ReplaceMode: Boolean);
@@ -164,6 +165,8 @@ begin
   FMenu.AddSep;
   Item('Import Markdown...', cmImportMd);
   Item('Export as PDF...', cmExportPdf);
+  Item('Export as HTML...', cmExportHtml);
+  Item('Export as HTML, Classes Only...', cmExportHtmlBare);
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
@@ -338,6 +341,8 @@ begin
           Free;
         end;
     cmExportPdf: DoExportPdf;
+    cmExportHtml: DoExportHtml(True);
+    cmExportHtmlBare: DoExportHtml(False);
     cmPageSetup:
       begin
         ps := FView.Doc.PageSetup;
@@ -1033,6 +1038,28 @@ begin
   end
   else FNotice := 'Only web and mail links can be opened: ' + URL;
   ViewState(nil);
+end;
+
+procedure TMainForm.DoExportHtml(Css: Boolean);
+begin
+  with TSaveDialog.Create(Self) do
+  try
+    Filter := 'HTML page|*.html;*.htm';
+    DefaultExt := 'html';
+    Options := Options + [ofOverwritePrompt];
+    if FFileName <> '' then FileName := ChangeFileExt(FFileName, '.html');
+    if not Execute then Exit;
+    Screen.Cursor := crHourGlass;
+    try
+      ExportHtml(FView.Doc, FileName, Css);
+      FNotice := 'Exported ' + ExtractFileName(FileName);
+    except
+      on E: Exception do ShowMessage('Cannot export ' + FileName + ': ' + E.Message);
+    end;
+    Screen.Cursor := crDefault;
+  finally
+    Free;
+  end;
 end;
 
 procedure TMainForm.DoExportPdf;

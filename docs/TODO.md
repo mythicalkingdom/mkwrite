@@ -46,7 +46,9 @@
 
 ## Formats
 - Import: RTF. (Markdown is done, with tables, links and lists; images become their alt text.)
-- Export: tagged HTML (CSS classes from style names and roles); PDF bookmarks from headings.
+- Export: tagged HTML is done (File > Export as HTML...; style names become classes, roles `data-role`, the style sheet becomes a
+  <style> block, pictures are inside the file). Still open there: headers and footers, a separate .css file and image files
+  beside the page, merged cells, list numbering that starts at another number, tab stops. PDF bookmarks from headings.
 - DOCX load/save (lossy is fine).
 
 ## Checks not done yet
