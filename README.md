@@ -7,8 +7,9 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
                     footers, fields, edits, undo (no GUI)
 - `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
 - `src/uOdt.pas`    ODT load/save of the model (no GUI)
+- `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, lists, code blocks; one way)
 - `src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
-- `tests/`          `make test` runs the model, ODT round-trip, layout and PDF tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
+- `tests/`          `make test` runs the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
 - `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
 - `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
 - `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
@@ -24,7 +25,7 @@ two packages are needed:
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
     make              # build/mkwrite   (the LCL widgetset is gtk2 on Linux; WS=qt6 or WS=gtk3 to change it)
-    make test         # model, ODT, layout and PDF tests
+    make test         # model, ODT, layout, PDF and Markdown tests
 
 Windows: `make win` cross-compiles `build/mkwrite.exe` on Linux with `tools/cross-win64.sh` (the cross compiler from
 fpcupdeluxe, mingw-w64 binutils and the Lazarus sources; see `tools/lazbuild-win64.sh`, shared with mkbible). It has
@@ -32,3 +33,5 @@ been run under wine; it has not been run on real Windows. There is no GUI build 
 units and their tests are plain FPC and have no OS-specific code.
 
 Settings (the dark theme) are in `~/.config/mkwrite/mkwrite.ini` (`%LOCALAPPDATA%\mkwrite` on Windows).
+
+See `docs/TODO.md` for what is planned.

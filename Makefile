@@ -1,7 +1,7 @@
 # mkwrite - a word processor in Free Pascal / Lazarus (started from the mkeditg editor core)
 #   make        build build/mkwrite (needs Lazarus, BGRABitmap and BGRAControls, see README.md)
 #   make win    cross-compile build/mkwrite.exe (64 bit Windows) on Linux (tools/cross-win64.sh)
-#   make test   unit tests of the model, ODT, layout and PDF export (plain fpc, no GUI)
+#   make test   unit tests of the model, ODT, layout, PDF export and Markdown import (plain fpc, no GUI)
 #   make clean
 .DEFAULT_GOAL := all
 # the LCL widgetset: only the native layer under the window (windows, keyboard, clipboard); the look is drawn by BGRA
@@ -35,3 +35,5 @@ test:
 	build/test/layout_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/pdf_test tests/pdf_test.pas
 	build/test/pdf_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/md_test tests/md_test.pas
+	build/test/md_test

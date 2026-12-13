@@ -6,10 +6,10 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, Math,
-  uRich, uOdt, uPdf, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle);
 
@@ -140,6 +140,7 @@ begin
   Item('Save', cmSave, VK_S, [ssCtrl]);
   Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
   FMenu.AddSep;
+  Item('Import Markdown...', cmImportMd);
   Item('Export as PDF...', cmExportPdf);
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
@@ -221,13 +222,22 @@ begin
       if ConfirmDiscard then
         with TOpenDialog.Create(Self) do
         try
-          Filter := 'OpenDocument text|*.odt|Text files|*.txt;*.text|All files|*';
+          Filter := 'OpenDocument text|*.odt|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
           if Execute then OpenFile(FileName);
         finally
           Free;
         end;
     cmSave: DoSave(False);
     cmSaveAs: DoSave(True);
+    cmImportMd:
+      if ConfirmDiscard then
+        with TOpenDialog.Create(Self) do
+        try
+          Filter := 'Markdown|*.md;*.markdown|All files|*';
+          if Execute then OpenFile(FileName);
+        finally
+          Free;
+        end;
     cmExportPdf: DoExportPdf;
     cmPageSetup:
       begin
@@ -482,6 +492,7 @@ end;
 
 procedure TMainForm.OpenFile(const Fn: string);
 var
+  k: Integer;
   sl: TStringList;
   warns: TStringList;
 begin
@@ -493,6 +504,19 @@ begin
       begin
         LoadOdt(FView.Doc, Fn, warns);
         FView.DocumentReplaced;
+      end
+      else if (LowerCase(ExtractFileExt(Fn)) = '.md') or (LowerCase(ExtractFileExt(Fn)) = '.markdown') then
+      begin
+        sl.LoadFromFile(Fn);
+        ImportMarkdown(FView.Doc, UTF8Decode(sl.Text), warns);
+        FView.DocumentReplaced;
+        { an import is a new, unsaved document: Save must not overwrite the Markdown file }
+        FFileName := '';
+        FModified := True;
+        UpdateTitle;
+        FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
+        for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Exit;
       end
       else
       begin

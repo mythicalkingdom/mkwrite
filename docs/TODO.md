@@ -1,0 +1,29 @@
+# To do
+
+## Editing
+- Support some of the key bindings of the qedit / tpe / joe family (WordStar-style: Ctrl+K and Ctrl+Q prefix
+  commands for blocks, Ctrl+S/D/E/X cursor movement, Ctrl+Y delete line, and similar). Only a useful subset,
+  chosen to fit a word processor; decide the list when starting. It needs prefix-key (two-key sequence) handling
+  in `FormKey` / `TFlatMenuBar.FindShortcut`, and should be switchable so it does not clash with the CUA keys.
+- Lists, tables and images in the model, layout, ODT and PDF.
+- Justified text is laid out but drawn left-aligned (screen and PDF).
+- Headers and footers: different first page, odd/even.
+
+## Styles
+- Style parts used in the UI beyond the memo in the Styles dialog (insert a part, show missing parts, jump to one).
+- Extra key/value editing in the Styles dialog.
+- A flat colour picker (the Styles dialog uses the native colour dialog).
+
+## View
+- Zoom for the page view (HiDPI: the page is drawn 1:1 at 96 dpi).
+- Filter the font list in the font combo.
+
+## Formats
+- Import: Markdown (in progress), RTF.
+- Export: tagged HTML (CSS classes from style names and roles); PDF bookmarks from headings and justified text.
+- DOCX load/save (lossy is fine).
+
+## Checks not done yet
+- Run `mkwrite.exe` on real Windows (only run under wine so far); PDF export on Windows.
+- qt6, gtk3 and cocoa widgetsets.
+- Cross-compile the non-GUI units (model, layout, ODT) for arm64.
