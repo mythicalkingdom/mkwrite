@@ -1,0 +1,222 @@
+program rich_test;
+{$mode objfpc}{$H+}
+uses SysUtils, uRich;
+var
+  fails: Integer = 0;
+procedure Check(c: Boolean; const msg: string);
+begin
+  if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
+end;
+function U(const s: UnicodeString): string; begin Result := string(s); end;
+
+var
+  d: TRichDoc;
+  a, bold: TRunFormat;
+  e: TDocPos;
+  i: Integer;
+  s: TStyleDef;
+  at: TCharAttrs;
+begin
+  d := TRichDoc.Create;
+  a := EmptyFormat;
+  bold := EmptyFormat;
+  bold.Props := PropsFlag(ffBold, True);
+
+  { insert, paragraph split }
+  e := d.InsertText(DocPos(0, 0), 'hello world', a);
+  Check((e.Para = 0) and (e.Offset = 11), 'insert end pos');
+  e := d.InsertText(DocPos(0, 5), #10, a);
+  Check(d.ParaCount = 2, 'split gives 2 paras');
+  Check((U(d.ParaText(0)) = 'hello') and (U(d.ParaText(1)) = ' world'), 'split text');
+  e := d.InsertText(DocPos(1, 0), 'a'#10'b'#10'c', a);
+  Check(d.ParaCount = 4, 'multi-line insert');
+  Check((e.Para = 3) and (e.Offset = 1), 'multi-line end pos');
+  Check(U(d.PlainText) = 'hello'#10'a'#10'b'#10'c world', 'plain text: ' + U(d.PlainText));
+
+  { delete across paragraphs joins them }
+  d.DeleteRange(DocPos(0, 3), DocPos(2, 1));
+  Check(U(d.PlainText) = 'hel'#10'c world', 'delete across: ' + U(d.PlainText));
+  Check(d.ParaCount = 2, 'delete leaves 2 paras');
+
+  { undo / redo restore exactly }
+  d.Undo;
+  Check(U(d.PlainText) = 'hello'#10'a'#10'b'#10'c world', 'undo delete');
+  d.Redo;
+  Check(U(d.PlainText) = 'hel'#10'c world', 'redo delete');
+  while d.CanUndo do d.Undo;
+  Check(U(d.PlainText) = '', 'undo everything');
+  while d.CanRedo do d.Redo;
+  Check(U(d.PlainText) = 'hel'#10'c world', 'redo everything');
+
+  { reversed arguments work like ordered ones }
+  d.SetPlainText('abc'#10'def');
+  d.DeleteRange(DocPos(1, 1), DocPos(0, 2));
+  Check(U(d.PlainText) = 'abef', 'reversed delete: ' + U(d.PlainText));
+
+  { direct character formatting: runs split and merge }
+  d.SetPlainText('abcdef');
+  d.ApplyChar(DocPos(0, 2), DocPos(0, 4), PropsFlag(ffBold, True));
+  Check(d.RunCount(0) = 3, 'bold splits into 3 runs');
+  Check((U(d.Run(0, 1).Text) = 'cd') and (ffBold in d.ResolveRun(0, 1).Flags), 'middle run bold');
+  Check(ffBold in d.EffectiveAt(DocPos(0, 3)).Flags, 'attrs at inside');
+  Check(not (ffBold in d.EffectiveAt(DocPos(0, 5)).Flags), 'attrs after');
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 6), PropsFlag(ffBold, True));
+  Check(d.RunCount(0) = 1, 'all bold merges to 1 run');
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 6), PropsFlag(ffBold, False));
+  Check((d.RunCount(0) = 1) and not (ffBold in d.ResolveRun(0, 0).Flags), 'unbold');
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 6), Default(TCharProps), [cfBold]);
+  Check((d.RunCount(0) = 1) and (d.Run(0, 0).Fmt.Props.Has = []), 'clearing a field drops the override');
+  d.ApplyChar(DocPos(0, 1), DocPos(0, 3), PropsSize(48));
+  Check(d.ResolveRun(0, 1).SizeHalfPt = 48, 'size applied');
+  d.Undo;
+  Check(d.RunCount(0) = 1, 'undo format');
+
+  { insert inherits format; same format merges }
+  d.SetPlainText('');
+  e := d.InsertText(DocPos(0, 0), 'ab', bold);
+  e := d.InsertText(e, 'cd', bold);
+  Check(d.RunCount(0) = 1, 'same format merges on insert');
+  e := d.InsertText(DocPos(0, 2), 'X', a);
+  Check((d.RunCount(0) = 3) and (U(d.PlainText) = 'abXcd'), 'insert plain inside bold');
+
+  { empty paragraph remembers format; split keeps it }
+  d.SetPlainText('');
+  d.InsertText(DocPos(0, 0), 'x', bold);
+  d.InsertText(DocPos(0, 1), #10, bold);
+  Check(d.ParaCount = 2, 'new para');
+  Check(ffBold in d.EffectiveAt(DocPos(1, 0)).Flags, 'empty para keeps bold');
+  d.DeleteRange(DocPos(0, 0), DocPos(0, 1));
+  Check(ffBold in d.EffectiveAt(DocPos(0, 0)).Flags, 'emptied para keeps bold');
+
+  { formatting an empty paragraph sets what typing there gets }
+  d.SetPlainText('');
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 0), PropsFlag(ffBold, True));
+  Check(ffBold in d.EffectiveAt(DocPos(0, 0)).Flags, 'empty paragraph takes the format');
+
+  { ---- styles ---- }
+  d.SetPlainText('one'#10'two'#10'three');
+  Check(d.ParaStyleName(0) = 'Normal', 'default style is Normal');
+  d.SetParaStyle(0, 0, 'Heading 1');
+  Check(d.ParaRole(0) = 'heading', 'heading role');
+  Check(d.StyleOutline('Heading 1') = 1, 'outline level');
+  Check(d.ParaRole(1) = 'body', 'normal role');
+  at := d.EffectiveAt(DocPos(0, 1));
+  Check((ffBold in at.Flags) and (at.SizeHalfPt = 40), 'heading resolves bold 20pt');
+  Check(d.ParaStyle(0).SpaceBefore = 240, 'heading paragraph spacing from style');
+
+  { restyling a style changes all text that uses it, text keeps its style }
+  d.SetParaStyle(2, 2, 'Heading 1');
+  d.FindStyle('Heading 1', i);
+  s := d.StyleAt(i);
+  s.Char.SizeHalfPt := 60;
+  d.DefineStyle(s);
+  Check((d.EffectiveAt(DocPos(0, 1)).SizeHalfPt = 60) and (d.EffectiveAt(DocPos(2, 1)).SizeHalfPt = 60), 'restyle reaches all');
+  Check(d.ParaStyleName(2) = 'Heading 1', 'paragraph still says Heading 1');
+
+  { direct formatting overrides style, and survives restyle }
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 3), PropsSize(20));
+  Check(d.EffectiveAt(DocPos(0, 1)).SizeHalfPt = 20, 'direct size beats style');
+  d.ApplyPara(0, 0, ParaAlign(pgRight));
+  Check(d.ParaStyle(0).Align = pgRight, 'direct align');
+  d.SetParaStyle(0, 0, 'Normal');
+  Check(d.ParaStyle(0).Align = pgLeft, 'restyle clears direct paragraph props by default');
+
+  { Enter at the end of a heading starts the next style }
+  d.SetPlainText('');
+  d.SetParaStyle(0, 0, 'Heading 2');
+  d.InsertText(DocPos(0, 0), 'Title', a);
+  d.InsertText(DocPos(0, 5), #10, a);
+  Check((d.ParaStyleName(0) = 'Heading 2') and (d.ParaStyleName(1) = 'Normal'), 'next style after Enter');
+  d.InsertText(DocPos(0, 2), #10, a);
+  Check(d.ParaStyleName(1) = 'Heading 2', 'Enter in the middle keeps the style');
+
+  { custom styles: a Bible quote with a reference character style }
+  d.SetPlainText('For God so loved the world. John 3:16 KJV');
+  s := Default(TStyleDef);
+  s.Name := 'Bible Quote'; s.BasedOn := 'Quote'; s.NextStyle := 'Normal'; s.Role := 'bible-quote';
+  SetLength(s.Extra, 1); s.Extra[0].Key := 'mkw:source'; s.Extra[0].Value := 'scripture';
+  d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Bible Reference'; s.Kind := skCharacter; s.Role := 'bible-reference';
+  s.Char.Has := [cfBold, cfColor]; s.Char.Flags := [ffBold]; s.Char.Color := $800000;
+  d.DefineStyle(s);
+  d.SetParaStyle(0, 0, 'Bible Quote');
+  d.SetCharStyle(DocPos(0, 27), DocPos(0, 42), 'Bible Reference');
+  Check(d.ParaRole(0) = 'bible-quote', 'custom role');
+  Check(d.ParaStyle(0).LeftIndent = 720, 'inherits indent from Quote');
+  Check(d.RunCount(0) = 2, 'reference is its own run');
+  Check(d.Run(0, 1).Fmt.Style = 'Bible Reference', 'run knows its character style');
+  Check(d.StyleRole('Bible Reference') = 'bible-reference', 'char style role');
+  at := d.ResolveRun(0, 1);
+  Check((ffBold in at.Flags) and (ffItalic in at.Flags) and (at.Color = $800000), 'reference bold+colored, italic from the quote');
+  Check(not (ffBold in d.ResolveRun(0, 0).Flags) and (ffItalic in d.ResolveRun(0, 0).Flags), 'quote text italic only');
+  d.StyleAt(0);
+  d.Undo;
+  Check(d.RunCount(0) = 1, 'undo char style');
+
+  { a style that does not exist keeps its name and resolves to the defaults }
+  d.SetParaStyle(0, 0, 'Dictionary Entry');
+  Check((d.ParaStyleName(0) = 'Dictionary Entry') and (d.ParaStyle(0).LeftIndent = 0), 'unknown style tolerated');
+  s := Default(TStyleDef);
+  s.Name := 'Dictionary Entry'; s.Role := 'dictionary-entry'; s.Para.Has := [pfFirst, pfLeft];
+  s.Para.V.LeftIndent := 360; s.Para.V.FirstIndent := -360;
+  d.DefineStyle(s);
+  Check((d.ParaRole(0) = 'dictionary-entry') and (d.ParaStyle(0).FirstIndent = -360), 'defining it later applies to existing text');
+
+  { styles define parts; the model reports the required ones a paragraph lacks }
+  s := Default(TStyleDef);
+  s.Name := 'Headword'; s.Kind := skCharacter; s.Role := 'headword'; d.DefineStyle(s);
+  s.Name := 'Definition'; s.Role := 'definition'; d.DefineStyle(s);
+  s.Name := 'Sense Definition'; s.BasedOn := 'Definition'; d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Dictionary Entry'; s.Role := 'dictionary-entry';
+  SetLength(s.Parts, 3);
+  s.Parts[0].Name := 'headword'; s.Parts[0].CharStyle := 'Headword'; s.Parts[0].Required := True;
+  s.Parts[1].Name := 'part of speech'; s.Parts[1].CharStyle := 'Pos';
+  s.Parts[2].Name := 'definition'; s.Parts[2].CharStyle := 'Definition'; s.Parts[2].Required := True;
+  d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Compact Entry'; s.BasedOn := 'Dictionary Entry'; d.DefineStyle(s);
+  d.SetPlainText('serendipity: chance luck');
+  d.SetParaStyle(0, 0, 'Dictionary Entry');
+  Check(Length(d.ParaMissingParts(0)) = 2, 'both required parts missing');
+  d.SetCharStyle(DocPos(0, 0), DocPos(0, 11), 'Headword');
+  Check((Length(d.ParaMissingParts(0)) = 1) and (d.ParaMissingParts(0)[0] = 'definition'), 'definition still missing');
+  d.SetCharStyle(DocPos(0, 13), DocPos(0, 24), 'Sense Definition');
+  Check(Length(d.ParaMissingParts(0)) = 0, 'a style based on the part style counts');
+  d.SetParaStyle(0, 0, 'Compact Entry');
+  Check(Length(d.StyleParts('Compact Entry')) = 3, 'parts are inherited from the base style');
+  d.SetPlainText('x');
+  d.SetParaStyle(0, 0, 'Normal');
+  Check(Length(d.ParaMissingParts(0)) = 0, 'a style without parts needs none');
+
+  { cyclic basedOn terminates }
+  s := Default(TStyleDef);
+  s.Name := 'Loop A'; s.BasedOn := 'Loop B'; d.DefineStyle(s);
+  s.Name := 'Loop B'; s.BasedOn := 'Loop A'; d.DefineStyle(s);
+  d.SetParaStyle(0, 0, 'Loop A');
+  Check(d.ParaStyle(0).LinePercent = 100, 'cycle does not hang');
+
+  { GetText of a range }
+  d.SetPlainText('abc'#10'def'#10'ghi');
+  Check(U(d.GetText(DocPos(0, 1), DocPos(2, 2))) = 'bc'#10'def'#10'gh', 'range text');
+  Check(U(d.GetText(DocPos(2, 2), DocPos(0, 1))) = 'bc'#10'def'#10'gh', 'range text reversed');
+
+  { coalesced typing undoes as one step }
+  d.SetPlainText('');
+  d.Coalesce := True;
+  e := DocPos(0, 0);
+  for i := 1 to 5 do e := d.InsertText(e, 'x', a);
+  d.Coalesce := False;
+  Check(U(d.PlainText) = 'xxxxx', 'typed');
+  d.Undo;
+  Check((U(d.PlainText) = '') and not d.CanUndo, 'typing was one undo step');
+  d.Redo;
+  Check(U(d.PlainText) = 'xxxxx', 'redo typing');
+
+  d.SetPlainText('a'#13#10'b');
+  Check(d.ParaCount = 2, 'CRLF is one break');
+
+  d.Free;
+  if fails = 0 then WriteLn('all rich tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
+end.

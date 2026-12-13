@@ -1,0 +1,1181 @@
+unit uRich;
+{$mode objfpc}{$H+}
+{ Rich text document model for mkwrite. No GUI dependencies.
+
+  A document has a style sheet and a list of paragraphs.
+
+  Styles are named, have a kind (paragraph or character), may be based on another style, may name the style that
+  follows after Enter, and carry a semantic Role (an open string: 'title', 'heading', 'body', 'quote', or one of your
+  own such as 'bible-quote') and an outline level. A style also keeps an open list of extra key/value pairs, so
+  properties this program does not know survive a load and save.
+
+  A paragraph names its paragraph style and may carry direct paragraph properties that override it. A run is text
+  with a character style name and direct character properties. Direct properties are *overrides*: they say only
+  what differs from the style, so restyling changes all text that uses the style, and the text keeps knowing what
+  it is. What is shown is the resolution: document defaults, then the paragraph style chain, then the character
+  style chain, then direct properties (ResolveRun, ParaStyle).
+
+  Adjacent runs with equal format are always merged and empty runs dropped, except that an empty paragraph keeps one
+  empty run so it remembers the format typing should continue with.
+
+  Text is UnicodeString (UTF-16); positions are (paragraph, UTF-16 unit offset). In text passed in or out, #10
+  separates paragraphs. Sizes are in half points, indents and spacing in twips (1/20 pt), colors are $RRGGBB.
+
+  Every text or paragraph edit goes through ReplaceParas, which records the paragraphs it replaces, so Undo / Redo
+  are exact. Changes to the style sheet are not part of the undo log (yet). }
+
+interface
+
+uses SysUtils, Classes;
+
+type
+  TFontFlag = (ffBold, ffItalic, ffUnderline, ffStrike);
+  TFontFlags = set of TFontFlag;
+
+  { fully resolved character attributes, what is drawn }
+  TCharAttrs = record
+    FontName: string;
+    SizeHalfPt: Integer;
+    Flags: TFontFlags;
+    Color: Cardinal;
+  end;
+
+  TCharField = (cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike);
+  TCharFields = set of TCharField;
+
+  { character properties where each field may be unset (inherit): a field counts only if it is in Has }
+  TCharProps = record
+    Has: TCharFields;
+    FontName: string;
+    SizeHalfPt: Integer;
+    Flags: TFontFlags;      { for a flag field in Has: the flag is on when it is in Flags, off when not }
+    Color: Cardinal;
+  end;
+
+  TParaAlign = (pgLeft, pgCenter, pgRight, pgJustify);
+
+  { fully resolved paragraph properties }
+  TParaStyle = record
+    Align: TParaAlign;
+    LeftIndent, FirstIndent, RightIndent: Integer;   { twips; FirstIndent is relative to LeftIndent }
+    SpaceBefore, SpaceAfter: Integer;                { twips }
+    LinePercent: Integer;                            { 100 = single }
+  end;
+
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine);
+  TParaFields = set of TParaField;
+
+  TParaProps = record
+    Has: TParaFields;
+    V: TParaStyle;
+  end;
+
+  TStyleKind = (skParagraph, skCharacter);
+
+  TExtra = record
+    Key, Value: string;
+  end;
+
+  { a named part a paragraph of some style is made of, marked in the text by a character style (the parts of a
+    dictionary entry: Headword, Part of speech, Definition) }
+  TStylePart = record
+    Name: string;
+    CharStyle: string;
+    Required: Boolean;
+  end;
+  TStylePartArray = array of TStylePart;
+  TNameList = array of string;
+
+  TStyleDef = record
+    Name: string;
+    Kind: TStyleKind;
+    BasedOn: string;
+    NextStyle: string;       { paragraph styles: the style of the paragraph made by Enter at the end }
+    Role: string;            { semantic meaning, open: 'title', 'heading', 'body', 'quote', 'bible-quote', ... }
+    OutlineLevel: Integer;   { 0 = not in the outline, 1..9 = heading level }
+    Char: TCharProps;
+    Para: TParaProps;        { paragraph styles only }
+    Parts: TStylePartArray;  { paragraph styles: the parts a paragraph of this style is made of }
+    Extra: array of TExtra;
+  end;
+
+  TRunFormat = record
+    Style: string;           { character style name, '' = none }
+    Props: TCharProps;
+  end;
+
+  TRun = record
+    Text: UnicodeString;
+    Fmt: TRunFormat;
+  end;
+  TRunArray = array of TRun;
+
+  TPara = record
+    StyleName: string;
+    Direct: TParaProps;
+    Runs: TRunArray;
+  end;
+  TParaArray = array of TPara;
+
+  TDocPos = record
+    Para, Offset: Integer;
+  end;
+
+  TUndoEntry = record
+    First: Integer;       { first paragraph replaced }
+    Old: TParaArray;      { what was there before }
+    NewCount: Integer;    { how many paragraphs replaced it }
+  end;
+  TUndoStack = array of TUndoEntry;
+
+  TRichDoc = class
+  private
+    FParas: TParaArray;
+    FStyles: array of TStyleDef;
+    FUndo, FRedo: TUndoStack;
+    FDefault: TCharAttrs;
+    FDefaultStyle: TParaStyle;
+    FOnChange: TNotifyEvent;
+    FCoalesce: Boolean;
+    procedure RawSplice(First, Count: Integer; const NewParas: TParaArray);
+    procedure ReplaceParas(First, OldCount: Integer; const NewParas: TParaArray);
+    procedure Swap(var From, ToStack: TUndoStack);
+    procedure Changed;
+    function NewEmptyPara(const StyleName: string; const Fmt: TRunFormat): TPara;
+    procedure Chain(const Name: string; Kind: TStyleKind; out Idx: array of Integer; out N: Integer);
+  public
+    constructor Create;
+    procedure Clear;                      { one empty paragraph, default styles, no undo }
+
+    property DefaultAttrs: TCharAttrs read FDefault write FDefault;
+    property DefaultStyle: TParaStyle read FDefaultStyle write FDefaultStyle;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    { while True, an edit that replaces exactly the paragraphs the previous edit produced is merged into it, so a run
+      of typed characters undoes as one step }
+    property Coalesce: Boolean read FCoalesce write FCoalesce;
+
+    { style sheet }
+    procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
+    function StyleCount: Integer;
+    function StyleAt(i: Integer): TStyleDef;
+    function FindStyle(const Name: string; out Idx: Integer): Boolean;
+    procedure DefineStyle(const s: TStyleDef);   { adds, or replaces the style of that name }
+    procedure RemoveStyle(const Name: string);   { text that used it falls back to the defaults, the name is kept }
+    function StyleRole(const Name: string): string;          { own or inherited }
+    function StyleOutline(const Name: string): Integer;
+    function StyleIsA(const Name, Ancestor: string): Boolean;   { Name is Ancestor or based on it }
+    function StyleParts(const Name: string): TStylePartArray;   { own parts, else those of the nearest base }
+    function ParaMissingParts(i: Integer): TNameList;           { required parts the paragraph does not have }
+    procedure ClearStyles;                                      { no styles at all, for loading a file }
+
+    { reading }
+    function ParaCount: Integer;
+    function ParaAt(i: Integer): TPara;
+    procedure ReplaceAll(const Paras: TParaArray);     { the whole content, e.g. from a file; clears undo }
+    function ParaLength(i: Integer): Integer;
+    function ParaText(i: Integer): UnicodeString;
+    function ParaStyle(i: Integer): TParaStyle;        { resolved }
+    function ParaStyleName(i: Integer): string;
+    function ParaDirect(i: Integer): TParaProps;
+    function ParaRole(i: Integer): string;
+    function RunCount(i: Integer): Integer;
+    function Run(i, j: Integer): TRun;
+    function ResolveRun(i, j: Integer): TCharAttrs;
+    function ResolveFormat(i: Integer; const f: TRunFormat): TCharAttrs;
+    function Clamp(p: TDocPos): TDocPos;
+    function Compare(a, b: TDocPos): Integer;
+    function DocEnd: TDocPos;
+    function FormatAt(p: TDocPos): TRunFormat;     { what typing at p would get: the character before p }
+    function EffectiveAt(p: TDocPos): TCharAttrs;  { FormatAt, resolved }
+    function GetText(a, b: TDocPos): UnicodeString;
+    function PlainText: UnicodeString;
+
+    { editing; formats are kept consistent, undo is recorded }
+    procedure SetPlainText(const s: UnicodeString);
+    function InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;  { returns the end }
+    procedure DeleteRange(a, b: TDocPos);
+    { overlay direct character properties on a range; Drop removes direct properties of those fields }
+    procedure ApplyChar(a, b: TDocPos; const Props: TCharProps; Drop: TCharFields = []);
+    procedure SetCharStyle(a, b: TDocPos; const Name: string);
+    procedure ApplyPara(FirstPara, LastPara: Integer; const Props: TParaProps; Drop: TParaFields = []);
+    procedure SetParaStyle(FirstPara, LastPara: Integer; const Name: string; ClearDirect: Boolean = True);
+
+    function CanUndo: Boolean;
+    function CanRedo: Boolean;
+    procedure Undo;
+    procedure Redo;
+    procedure ClearUndo;
+  end;
+
+function DocPos(Para, Offset: Integer): TDocPos;
+function AttrsEqual(const a, b: TCharAttrs): Boolean;
+function PropsEqual(const a, b: TCharProps): Boolean;
+function ParaPropsEqual(const a, b: TParaProps): Boolean;
+function FormatEqual(const a, b: TRunFormat): Boolean;
+function EmptyFormat: TRunFormat;
+function PropsFont(const Name: string): TCharProps;
+function PropsSize(HalfPt: Integer): TCharProps;
+function PropsColor(Color: Cardinal): TCharProps;
+function PropsFlag(f: TFontFlag; On: Boolean): TCharProps;
+function ParaAlign(a: TParaAlign): TParaProps;
+function FlagField(f: TFontFlag): TCharField;
+function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
+procedure ResolveCharInto(var a: TCharAttrs; const p: TCharProps);
+procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
+
+implementation
+
+const
+  FlagFields: array[TFontFlag] of TCharField = (cfBold, cfItalic, cfUnderline, cfStrike);
+  MaxChain = 16;
+
+{ ===================================================================== small helpers }
+
+function DocPos(Para, Offset: Integer): TDocPos;
+begin
+  Result.Para := Para;
+  Result.Offset := Offset;
+end;
+
+function FlagField(f: TFontFlag): TCharField;
+begin
+  Result := FlagFields[f];
+end;
+
+function AttrsEqual(const a, b: TCharAttrs): Boolean;
+begin
+  Result := (a.SizeHalfPt = b.SizeHalfPt) and (a.Flags = b.Flags) and (a.Color = b.Color) and (a.FontName = b.FontName);
+end;
+
+{ only fields in Has count; flag bits of fields not in Has are ignored }
+function PropsEqual(const a, b: TCharProps): Boolean;
+var
+  f: TFontFlag;
+begin
+  Result := False;
+  if a.Has <> b.Has then Exit;
+  if (cfName in a.Has) and (a.FontName <> b.FontName) then Exit;
+  if (cfSize in a.Has) and (a.SizeHalfPt <> b.SizeHalfPt) then Exit;
+  if (cfColor in a.Has) and (a.Color <> b.Color) then Exit;
+  for f := Low(TFontFlag) to High(TFontFlag) do
+    if (FlagFields[f] in a.Has) and ((f in a.Flags) <> (f in b.Flags)) then Exit;
+  Result := True;
+end;
+
+function ParaPropsEqual(const a, b: TParaProps): Boolean;
+begin
+  Result := False;
+  if a.Has <> b.Has then Exit;
+  if (pfAlign in a.Has) and (a.V.Align <> b.V.Align) then Exit;
+  if (pfLeft in a.Has) and (a.V.LeftIndent <> b.V.LeftIndent) then Exit;
+  if (pfFirst in a.Has) and (a.V.FirstIndent <> b.V.FirstIndent) then Exit;
+  if (pfRight in a.Has) and (a.V.RightIndent <> b.V.RightIndent) then Exit;
+  if (pfBefore in a.Has) and (a.V.SpaceBefore <> b.V.SpaceBefore) then Exit;
+  if (pfAfter in a.Has) and (a.V.SpaceAfter <> b.V.SpaceAfter) then Exit;
+  if (pfLine in a.Has) and (a.V.LinePercent <> b.V.LinePercent) then Exit;
+  Result := True;
+end;
+
+function FormatEqual(const a, b: TRunFormat): Boolean;
+begin
+  Result := (a.Style = b.Style) and PropsEqual(a.Props, b.Props);
+end;
+
+function EmptyFormat: TRunFormat;
+begin
+  Result := Default(TRunFormat);
+end;
+
+function PropsFont(const Name: string): TCharProps;
+begin
+  Result := Default(TCharProps);
+  Result.Has := [cfName];
+  Result.FontName := Name;
+end;
+
+function PropsSize(HalfPt: Integer): TCharProps;
+begin
+  Result := Default(TCharProps);
+  Result.Has := [cfSize];
+  Result.SizeHalfPt := HalfPt;
+end;
+
+function PropsColor(Color: Cardinal): TCharProps;
+begin
+  Result := Default(TCharProps);
+  Result.Has := [cfColor];
+  Result.Color := Color;
+end;
+
+function PropsFlag(f: TFontFlag; On: Boolean): TCharProps;
+begin
+  Result := Default(TCharProps);
+  Result.Has := [FlagFields[f]];
+  if On then Result.Flags := [f];
+end;
+
+function ParaAlign(a: TParaAlign): TParaProps;
+begin
+  Result := Default(TParaProps);
+  Result.Has := [pfAlign];
+  Result.V.Align := a;
+end;
+
+{ base with the fields of over replaced; Drop drops fields of base first }
+function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
+var
+  f: TFontFlag;
+begin
+  Result := base;
+  Result.Has := Result.Has - Drop;
+  if cfName in over.Has then Result.FontName := over.FontName;
+  if cfSize in over.Has then Result.SizeHalfPt := over.SizeHalfPt;
+  if cfColor in over.Has then Result.Color := over.Color;
+  for f := Low(TFontFlag) to High(TFontFlag) do
+    if FlagFields[f] in over.Has then
+      if f in over.Flags then Include(Result.Flags, f) else Exclude(Result.Flags, f);
+  Result.Has := Result.Has + over.Has;
+  { keep the value fields of unset properties zero so that records compare and copy cleanly }
+  if not (cfName in Result.Has) then Result.FontName := '';
+  if not (cfSize in Result.Has) then Result.SizeHalfPt := 0;
+  if not (cfColor in Result.Has) then Result.Color := 0;
+  for f := Low(TFontFlag) to High(TFontFlag) do
+    if not (FlagFields[f] in Result.Has) then Exclude(Result.Flags, f);
+end;
+
+function OverlayPara(const base, over: TParaProps; Drop: TParaFields): TParaProps;
+begin
+  Result := base;
+  Result.Has := Result.Has - Drop;
+  if pfAlign in over.Has then Result.V.Align := over.V.Align;
+  if pfLeft in over.Has then Result.V.LeftIndent := over.V.LeftIndent;
+  if pfFirst in over.Has then Result.V.FirstIndent := over.V.FirstIndent;
+  if pfRight in over.Has then Result.V.RightIndent := over.V.RightIndent;
+  if pfBefore in over.Has then Result.V.SpaceBefore := over.V.SpaceBefore;
+  if pfAfter in over.Has then Result.V.SpaceAfter := over.V.SpaceAfter;
+  if pfLine in over.Has then Result.V.LinePercent := over.V.LinePercent;
+  Result.Has := Result.Has + over.Has;
+end;
+
+procedure ResolveCharInto(var a: TCharAttrs; const p: TCharProps);
+begin
+  if cfName in p.Has then a.FontName := p.FontName;
+  if cfSize in p.Has then a.SizeHalfPt := p.SizeHalfPt;
+  if cfColor in p.Has then a.Color := p.Color;
+  if cfBold in p.Has then if ffBold in p.Flags then Include(a.Flags, ffBold) else Exclude(a.Flags, ffBold);
+  if cfItalic in p.Has then if ffItalic in p.Flags then Include(a.Flags, ffItalic) else Exclude(a.Flags, ffItalic);
+  if cfUnderline in p.Has then if ffUnderline in p.Flags then Include(a.Flags, ffUnderline) else Exclude(a.Flags, ffUnderline);
+  if cfStrike in p.Has then if ffStrike in p.Flags then Include(a.Flags, ffStrike) else Exclude(a.Flags, ffStrike);
+end;
+
+procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
+begin
+  if pfAlign in p.Has then s.Align := p.V.Align;
+  if pfLeft in p.Has then s.LeftIndent := p.V.LeftIndent;
+  if pfFirst in p.Has then s.FirstIndent := p.V.FirstIndent;
+  if pfRight in p.Has then s.RightIndent := p.V.RightIndent;
+  if pfBefore in p.Has then s.SpaceBefore := p.V.SpaceBefore;
+  if pfAfter in p.Has then s.SpaceAfter := p.V.SpaceAfter;
+  if pfLine in p.Has then s.LinePercent := p.V.LinePercent;
+end;
+
+procedure AddRun(var Runs: TRunArray; const Text: UnicodeString; const Fmt: TRunFormat);
+begin
+  SetLength(Runs, Length(Runs) + 1);
+  Runs[High(Runs)].Text := Text;
+  Runs[High(Runs)].Fmt := Fmt;
+end;
+
+function RunsLength(const Runs: TRunArray): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(Runs) do Inc(Result, Length(Runs[i].Text));
+end;
+
+{ merge equal neighbours, drop empty runs; an all-empty paragraph keeps one empty run }
+procedure Normalize(var P: TPara; const Fallback: TRunFormat);
+var
+  Res: TRunArray;
+  i: Integer;
+  Keep: TRunFormat;
+begin
+  if Length(P.Runs) > 0 then Keep := P.Runs[0].Fmt else Keep := Fallback;
+  Res := nil;
+  for i := 0 to High(P.Runs) do
+  begin
+    if P.Runs[i].Text = '' then Continue;
+    if (Length(Res) > 0) and FormatEqual(Res[High(Res)].Fmt, P.Runs[i].Fmt) then
+      Res[High(Res)].Text := Res[High(Res)].Text + P.Runs[i].Text
+    else
+      AddRun(Res, P.Runs[i].Text, P.Runs[i].Fmt);
+  end;
+  if Length(Res) = 0 then AddRun(Res, '', Keep);
+  P.Runs := Res;
+end;
+
+{ cut a paragraph's runs at Off into a left and a right run list, both non-empty lists (maybe one empty run) }
+procedure SplitRuns(const P: TPara; Off: Integer; out L, R: TRunArray);
+var
+  i, rs, re: Integer;
+  Fb: TRunFormat;
+begin
+  L := nil;
+  R := nil;
+  Fb := P.Runs[0].Fmt;
+  rs := 0;
+  for i := 0 to High(P.Runs) do
+  begin
+    re := rs + Length(P.Runs[i].Text);
+    if re > rs then
+    begin
+      if re <= Off then AddRun(L, P.Runs[i].Text, P.Runs[i].Fmt)
+      else if rs >= Off then AddRun(R, P.Runs[i].Text, P.Runs[i].Fmt)
+      else
+      begin
+        AddRun(L, Copy(P.Runs[i].Text, 1, Off - rs), P.Runs[i].Fmt);
+        AddRun(R, Copy(P.Runs[i].Text, Off - rs + 1, re - Off), P.Runs[i].Fmt);
+      end;
+    end;
+    rs := re;
+  end;
+  if Length(L) = 0 then
+  begin
+    if Length(R) > 0 then AddRun(L, '', R[0].Fmt) else AddRun(L, '', Fb);
+  end;
+  if Length(R) = 0 then AddRun(R, '', L[High(L)].Fmt);
+end;
+
+procedure AppendRuns(var Dest: TRunArray; const Src: TRunArray);
+var
+  i: Integer;
+begin
+  for i := 0 to High(Src) do AddRun(Dest, Src[i].Text, Src[i].Fmt);
+end;
+
+{ change the format of Lo..Hi of a paragraph: overlay properties, and/or set the character style }
+procedure ChangeRange(var P: TPara; Lo, Hi: Integer; const Props: TCharProps; Drop: TCharFields;
+  SetStyle: Boolean; const StyleName: string);
+
+  procedure Change(var f: TRunFormat);
+  begin
+    f.Props := OverlayChar(f.Props, Props, Drop);
+    if SetStyle then f.Style := StyleName;
+  end;
+
+var
+  Res: TRunArray;
+  i, rs, re, a, b: Integer;
+  f: TRunFormat;
+begin
+  if RunsLength(P.Runs) = 0 then
+  begin
+    Change(P.Runs[0].Fmt);
+    Exit;
+  end;
+  Res := nil;
+  rs := 0;
+  for i := 0 to High(P.Runs) do
+  begin
+    re := rs + Length(P.Runs[i].Text);
+    a := rs;
+    if Lo > a then a := Lo;
+    b := re;
+    if Hi < b then b := Hi;
+    if a >= b then
+      AddRun(Res, P.Runs[i].Text, P.Runs[i].Fmt)
+    else
+    begin
+      if a > rs then AddRun(Res, Copy(P.Runs[i].Text, 1, a - rs), P.Runs[i].Fmt);
+      f := P.Runs[i].Fmt;
+      Change(f);
+      AddRun(Res, Copy(P.Runs[i].Text, a - rs + 1, b - a), f);
+      if b < re then AddRun(Res, Copy(P.Runs[i].Text, b - rs + 1, re - b), P.Runs[i].Fmt);
+    end;
+    rs := re;
+  end;
+  P.Runs := Res;
+  Normalize(P, P.Runs[0].Fmt);
+end;
+
+{ ===================================================================== TRichDoc }
+
+constructor TRichDoc.Create;
+begin
+  inherited Create;
+  FDefault := Default(TCharAttrs);
+  FDefault.FontName := 'Liberation Serif';
+  FDefault.SizeHalfPt := 24;      { 12 pt }
+  FDefaultStyle := Default(TParaStyle);
+  FDefaultStyle.LinePercent := 100;
+  Clear;
+end;
+
+function TRichDoc.NewEmptyPara(const StyleName: string; const Fmt: TRunFormat): TPara;
+begin
+  Result := Default(TPara);
+  Result.StyleName := StyleName;
+  AddRun(Result.Runs, '', Fmt);
+end;
+
+procedure TRichDoc.Clear;
+begin
+  ResetStyles;
+  SetLength(FParas, 1);
+  FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+  FUndo := nil;
+  FRedo := nil;
+  Changed;
+end;
+
+procedure TRichDoc.Changed;
+begin
+  if Assigned(FOnChange) then FOnChange(Self);
+end;
+
+{ ----- style sheet }
+
+procedure TRichDoc.ResetStyles;
+const
+  HSize: array[1..6] of Integer = (40, 32, 28, 26, 24, 24);
+var
+  s: TStyleDef;
+  i: Integer;
+begin
+  FStyles := nil;
+  s := Default(TStyleDef);
+  s.Name := 'Normal';
+  s.Role := 'body';
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'Title';
+  s.BasedOn := 'Normal';
+  s.NextStyle := 'Normal';
+  s.Role := 'title';
+  s.Char.Has := [cfSize, cfBold];
+  s.Char.SizeHalfPt := 56;
+  s.Char.Flags := [ffBold];
+  s.Para.Has := [pfAlign, pfAfter];
+  s.Para.V.Align := pgCenter;
+  s.Para.V.SpaceAfter := 240;
+  DefineStyle(s);
+
+  for i := 1 to 6 do
+  begin
+    s := Default(TStyleDef);
+    s.Name := 'Heading ' + IntToStr(i);
+    s.BasedOn := 'Normal';
+    s.NextStyle := 'Normal';
+    s.Role := 'heading';
+    s.OutlineLevel := i;
+    s.Char.Has := [cfSize, cfBold];
+    s.Char.SizeHalfPt := HSize[i];
+    s.Char.Flags := [ffBold];
+    if i = 6 then begin Include(s.Char.Has, cfItalic); Include(s.Char.Flags, ffItalic); end;
+    s.Para.Has := [pfBefore, pfAfter];
+    s.Para.V.SpaceBefore := 240;
+    s.Para.V.SpaceAfter := 120;
+    DefineStyle(s);
+  end;
+
+  s := Default(TStyleDef);
+  s.Name := 'Quote';
+  s.BasedOn := 'Normal';
+  s.Role := 'quote';
+  s.Char.Has := [cfItalic];
+  s.Char.Flags := [ffItalic];
+  s.Para.Has := [pfLeft, pfRight, pfBefore, pfAfter];
+  s.Para.V.LeftIndent := 720;
+  s.Para.V.RightIndent := 720;
+  s.Para.V.SpaceBefore := 120;
+  s.Para.V.SpaceAfter := 120;
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'Emphasis';
+  s.Kind := skCharacter;
+  s.Role := 'emphasis';
+  s.Char.Has := [cfItalic];
+  s.Char.Flags := [ffItalic];
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'Strong';
+  s.Kind := skCharacter;
+  s.Role := 'strong';
+  s.Char.Has := [cfBold];
+  s.Char.Flags := [ffBold];
+  DefineStyle(s);
+end;
+
+function TRichDoc.StyleCount: Integer;
+begin
+  Result := Length(FStyles);
+end;
+
+function TRichDoc.StyleAt(i: Integer): TStyleDef;
+begin
+  Result := FStyles[i];
+end;
+
+function TRichDoc.FindStyle(const Name: string; out Idx: Integer): Boolean;
+var
+  i: Integer;
+begin
+  Idx := -1;
+  for i := 0 to High(FStyles) do
+    if SameText(FStyles[i].Name, Name) then begin Idx := i; Exit(True); end;
+  Result := False;
+end;
+
+procedure TRichDoc.DefineStyle(const s: TStyleDef);
+var
+  i: Integer;
+begin
+  if FindStyle(s.Name, i) then FStyles[i] := s
+  else
+  begin
+    SetLength(FStyles, Length(FStyles) + 1);
+    FStyles[High(FStyles)] := s;
+  end;
+  Changed;
+end;
+
+procedure TRichDoc.RemoveStyle(const Name: string);
+var
+  i, j: Integer;
+begin
+  if not FindStyle(Name, i) then Exit;
+  for j := i to High(FStyles) - 1 do FStyles[j] := FStyles[j + 1];
+  SetLength(FStyles, Length(FStyles) - 1);
+  Changed;
+end;
+
+{ the styles of a basedOn chain, root first, at most MaxChain }
+procedure TRichDoc.Chain(const Name: string; Kind: TStyleKind; out Idx: array of Integer; out N: Integer);
+var
+  cur: string;
+  i, k, depth: Integer;
+  tmp: array[0..MaxChain - 1] of Integer;
+begin
+  N := 0;
+  cur := Name;
+  depth := 0;
+  while (cur <> '') and (depth < MaxChain) and FindStyle(cur, i) and (FStyles[i].Kind = Kind) do
+  begin
+    tmp[depth] := i;
+    Inc(depth);
+    cur := FStyles[i].BasedOn;
+  end;
+  for k := 0 to depth - 1 do Idx[k] := tmp[depth - 1 - k];
+  N := depth;
+end;
+
+function TRichDoc.StyleRole(const Name: string): string;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+  kd: TStyleKind;
+begin
+  Result := '';
+  for kd := Low(TStyleKind) to High(TStyleKind) do
+  begin
+    Chain(Name, kd, idx, n);
+    for k := n - 1 downto 0 do
+      if FStyles[idx[k]].Role <> '' then Exit(FStyles[idx[k]].Role);
+  end;
+end;
+
+function TRichDoc.StyleOutline(const Name: string): Integer;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+begin
+  Result := 0;
+  Chain(Name, skParagraph, idx, n);
+  for k := n - 1 downto 0 do
+    if FStyles[idx[k]].OutlineLevel > 0 then Exit(FStyles[idx[k]].OutlineLevel);
+end;
+
+function TRichDoc.StyleIsA(const Name, Ancestor: string): Boolean;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+  kd: TStyleKind;
+begin
+  Result := SameText(Name, Ancestor);
+  if Result then Exit;
+  for kd := Low(TStyleKind) to High(TStyleKind) do
+  begin
+    Chain(Name, kd, idx, n);
+    for k := 0 to n - 1 do
+      if SameText(FStyles[idx[k]].Name, Ancestor) then Exit(True);
+  end;
+end;
+
+function TRichDoc.StyleParts(const Name: string): TStylePartArray;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+begin
+  Result := nil;
+  Chain(Name, skParagraph, idx, n);
+  for k := n - 1 downto 0 do
+    if Length(FStyles[idx[k]].Parts) > 0 then Exit(FStyles[idx[k]].Parts);
+end;
+
+function TRichDoc.ParaMissingParts(i: Integer): TNameList;
+var
+  parts: TStylePartArray;
+  pi, j: Integer;
+  found: Boolean;
+begin
+  Result := nil;
+  parts := StyleParts(FParas[i].StyleName);
+  for pi := 0 to High(parts) do
+  begin
+    if not parts[pi].Required then Continue;
+    found := False;
+    for j := 0 to High(FParas[i].Runs) do
+      if (FParas[i].Runs[j].Text <> '') and StyleIsA(FParas[i].Runs[j].Fmt.Style, parts[pi].CharStyle) then
+      begin
+        found := True;
+        Break;
+      end;
+    if not found then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := parts[pi].Name;
+    end;
+  end;
+end;
+
+procedure TRichDoc.ClearStyles;
+begin
+  FStyles := nil;
+end;
+
+function TRichDoc.ParaAt(i: Integer): TPara;
+begin
+  Result := FParas[i];
+end;
+
+procedure TRichDoc.ReplaceAll(const Paras: TParaArray);
+var
+  i: Integer;
+begin
+  FParas := Copy(Paras, 0, Length(Paras));
+  if Length(FParas) = 0 then
+  begin
+    SetLength(FParas, 1);
+    FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+  end;
+  for i := 0 to High(FParas) do Normalize(FParas[i], EmptyFormat);
+  FUndo := nil;
+  FRedo := nil;
+  Changed;
+end;
+
+{ ----- undo }
+
+procedure TRichDoc.RawSplice(First, Count: Integer; const NewParas: TParaArray);
+var
+  Res: TParaArray;
+  i, n: Integer;
+begin
+  SetLength(Res, Length(FParas) - Count + Length(NewParas));
+  n := 0;
+  for i := 0 to First - 1 do begin Res[n] := FParas[i]; Inc(n); end;
+  for i := 0 to High(NewParas) do begin Res[n] := NewParas[i]; Inc(n); end;
+  for i := First + Count to High(FParas) do begin Res[n] := FParas[i]; Inc(n); end;
+  FParas := Res;
+end;
+
+procedure TRichDoc.ReplaceParas(First, OldCount: Integer; const NewParas: TParaArray);
+var
+  E: TUndoEntry;
+begin
+  if FCoalesce and (Length(FUndo) > 0) and (FUndo[High(FUndo)].First = First) and
+     (FUndo[High(FUndo)].NewCount = OldCount) and (Length(FRedo) = 0) then
+    FUndo[High(FUndo)].NewCount := Length(NewParas)
+  else
+  begin
+    E.First := First;
+    E.Old := Copy(FParas, First, OldCount);
+    E.NewCount := Length(NewParas);
+    SetLength(FUndo, Length(FUndo) + 1);
+    FUndo[High(FUndo)] := E;
+    FRedo := nil;
+  end;
+  RawSplice(First, OldCount, NewParas);
+  Changed;
+end;
+
+procedure TRichDoc.Swap(var From, ToStack: TUndoStack);
+var
+  E, Inv: TUndoEntry;
+begin
+  E := From[High(From)];
+  SetLength(From, Length(From) - 1);
+  Inv.First := E.First;
+  Inv.Old := Copy(FParas, E.First, E.NewCount);
+  Inv.NewCount := Length(E.Old);
+  RawSplice(E.First, E.NewCount, E.Old);
+  SetLength(ToStack, Length(ToStack) + 1);
+  ToStack[High(ToStack)] := Inv;
+  Changed;
+end;
+
+function TRichDoc.CanUndo: Boolean;
+begin
+  Result := Length(FUndo) > 0;
+end;
+
+function TRichDoc.CanRedo: Boolean;
+begin
+  Result := Length(FRedo) > 0;
+end;
+
+procedure TRichDoc.Undo;
+begin
+  if CanUndo then Swap(FUndo, FRedo);
+end;
+
+procedure TRichDoc.Redo;
+begin
+  if CanRedo then Swap(FRedo, FUndo);
+end;
+
+procedure TRichDoc.ClearUndo;
+begin
+  FUndo := nil;
+  FRedo := nil;
+end;
+
+{ ----- reading }
+
+function TRichDoc.ParaCount: Integer;
+begin
+  Result := Length(FParas);
+end;
+
+function TRichDoc.ParaLength(i: Integer): Integer;
+begin
+  Result := RunsLength(FParas[i].Runs);
+end;
+
+function TRichDoc.ParaText(i: Integer): UnicodeString;
+var
+  j: Integer;
+begin
+  Result := '';
+  for j := 0 to High(FParas[i].Runs) do Result := Result + FParas[i].Runs[j].Text;
+end;
+
+function TRichDoc.ParaStyle(i: Integer): TParaStyle;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+begin
+  Result := FDefaultStyle;
+  Chain(FParas[i].StyleName, skParagraph, idx, n);
+  for k := 0 to n - 1 do ResolveParaInto(Result, FStyles[idx[k]].Para);
+  ResolveParaInto(Result, FParas[i].Direct);
+end;
+
+function TRichDoc.ParaStyleName(i: Integer): string;
+begin
+  Result := FParas[i].StyleName;
+end;
+
+function TRichDoc.ParaDirect(i: Integer): TParaProps;
+begin
+  Result := FParas[i].Direct;
+end;
+
+function TRichDoc.ParaRole(i: Integer): string;
+begin
+  Result := StyleRole(FParas[i].StyleName);
+end;
+
+function TRichDoc.RunCount(i: Integer): Integer;
+begin
+  Result := Length(FParas[i].Runs);
+end;
+
+function TRichDoc.Run(i, j: Integer): TRun;
+begin
+  Result := FParas[i].Runs[j];
+end;
+
+function TRichDoc.ResolveFormat(i: Integer; const f: TRunFormat): TCharAttrs;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+begin
+  Result := FDefault;
+  Chain(FParas[i].StyleName, skParagraph, idx, n);
+  for k := 0 to n - 1 do ResolveCharInto(Result, FStyles[idx[k]].Char);
+  Chain(f.Style, skCharacter, idx, n);
+  for k := 0 to n - 1 do ResolveCharInto(Result, FStyles[idx[k]].Char);
+  ResolveCharInto(Result, f.Props);
+end;
+
+function TRichDoc.ResolveRun(i, j: Integer): TCharAttrs;
+begin
+  Result := ResolveFormat(i, FParas[i].Runs[j].Fmt);
+end;
+
+function TRichDoc.Clamp(p: TDocPos): TDocPos;
+begin
+  Result := p;
+  if Result.Para < 0 then Result := DocPos(0, 0);
+  if Result.Para > High(FParas) then Result := DocPos(High(FParas), ParaLength(High(FParas)));
+  if Result.Offset < 0 then Result.Offset := 0;
+  if Result.Offset > ParaLength(Result.Para) then Result.Offset := ParaLength(Result.Para);
+end;
+
+function TRichDoc.Compare(a, b: TDocPos): Integer;
+begin
+  if a.Para <> b.Para then Result := a.Para - b.Para else Result := a.Offset - b.Offset;
+end;
+
+function TRichDoc.DocEnd: TDocPos;
+begin
+  Result := DocPos(High(FParas), ParaLength(High(FParas)));
+end;
+
+function TRichDoc.FormatAt(p: TDocPos): TRunFormat;
+var
+  j, rs, re: Integer;
+begin
+  p := Clamp(p);
+  with FParas[p.Para] do
+  begin
+    if p.Offset = 0 then Exit(Runs[0].Fmt);
+    rs := 0;
+    for j := 0 to High(Runs) do
+    begin
+      re := rs + Length(Runs[j].Text);
+      if p.Offset <= re then Exit(Runs[j].Fmt);
+      rs := re;
+    end;
+    Result := Runs[High(Runs)].Fmt;
+  end;
+end;
+
+function TRichDoc.EffectiveAt(p: TDocPos): TCharAttrs;
+begin
+  p := Clamp(p);
+  Result := ResolveFormat(p.Para, FormatAt(p));
+end;
+
+function TRichDoc.GetText(a, b: TDocPos): UnicodeString;
+var
+  i, lo, hi: Integer;
+  t: UnicodeString;
+  p: TDocPos;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then begin p := a; a := b; b := p; end;
+  Result := '';
+  for i := a.Para to b.Para do
+  begin
+    t := ParaText(i);
+    lo := 0;
+    hi := Length(t);
+    if i = a.Para then lo := a.Offset;
+    if i = b.Para then hi := b.Offset;
+    if i > a.Para then Result := Result + #10;
+    Result := Result + Copy(t, lo + 1, hi - lo);
+  end;
+end;
+
+function TRichDoc.PlainText: UnicodeString;
+begin
+  Result := GetText(DocPos(0, 0), DocEnd);
+end;
+
+{ ----- editing }
+
+procedure TRichDoc.SetPlainText(const s: UnicodeString);
+begin
+  SetLength(FParas, 1);
+  FParas[0] := NewEmptyPara('Normal', EmptyFormat);
+  FUndo := nil;
+  FRedo := nil;
+  InsertText(DocPos(0, 0), s, EmptyFormat);
+  FUndo := nil;
+  Changed;
+end;
+
+function TRichDoc.InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;
+var
+  Segs: array of UnicodeString;
+  Txt: UnicodeString;
+  i, st, n, si: Integer;
+  L, R: TRunArray;
+  Res: TParaArray;
+  Src: TPara;
+begin
+  p := Clamp(p);
+  Txt := UnicodeStringReplace(s, #13#10, #10, [rfReplaceAll]);
+  Txt := UnicodeStringReplace(Txt, #13, #10, [rfReplaceAll]);
+  if Txt = '' then Exit(p);
+  Segs := nil;
+  st := 1;
+  for i := 1 to Length(Txt) + 1 do
+    if (i > Length(Txt)) or (Txt[i] = #10) then
+    begin
+      SetLength(Segs, Length(Segs) + 1);
+      Segs[High(Segs)] := Copy(Txt, st, i - st);
+      st := i + 1;
+    end;
+  Src := FParas[p.Para];
+  SplitRuns(Src, p.Offset, L, R);
+  n := Length(Segs);
+  SetLength(Res, n);
+  for i := 0 to n - 1 do
+  begin
+    Res[i] := Default(TPara);
+    Res[i].StyleName := Src.StyleName;
+    Res[i].Direct := Src.Direct;
+    if i = 0 then AppendRuns(Res[i].Runs, L);
+    AddRun(Res[i].Runs, Segs[i], Fmt);
+    if i = n - 1 then AppendRuns(Res[i].Runs, R);
+    Normalize(Res[i], Fmt);
+  end;
+  { Enter at the end of a paragraph starts the style that is meant to follow it (Heading 1 -> Normal) }
+  if (n > 1) and (RunsLength(R) = 0) and (Segs[n - 1] = '') and FindStyle(Src.StyleName, si) and
+     (FStyles[si].NextStyle <> '') then
+  begin
+    Res[n - 1].StyleName := FStyles[si].NextStyle;
+    Res[n - 1].Direct := Default(TParaProps);
+  end;
+  ReplaceParas(p.Para, 1, Res);
+  Result := DocPos(p.Para + n - 1, Length(Segs[n - 1]));
+  if n = 1 then Result.Offset := p.Offset + Length(Segs[0]);
+end;
+
+procedure TRichDoc.DeleteRange(a, b: TDocPos);
+var
+  L, R, Tmp: TRunArray;
+  Res: TParaArray;
+  First: TPara;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then DeleteRange(b, a)
+  else if Compare(a, b) < 0 then
+  begin
+    SplitRuns(FParas[a.Para], a.Offset, L, Tmp);
+    SplitRuns(FParas[b.Para], b.Offset, Tmp, R);
+    First := Default(TPara);
+    First.StyleName := FParas[a.Para].StyleName;
+    First.Direct := FParas[a.Para].Direct;
+    AppendRuns(First.Runs, L);
+    AppendRuns(First.Runs, R);
+    Normalize(First, EmptyFormat);
+    SetLength(Res, 1);
+    Res[0] := First;
+    ReplaceParas(a.Para, b.Para - a.Para + 1, Res);
+  end;
+end;
+
+procedure TRichDoc.ApplyChar(a, b: TDocPos; const Props: TCharProps; Drop: TCharFields);
+var
+  i, Lo, Hi: Integer;
+  Res: TParaArray;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then begin ApplyChar(b, a, Props, Drop); Exit; end;
+  if Compare(a, b) = 0 then
+  begin
+    { an empty paragraph remembers the format typing in it will get }
+    if ParaLength(a.Para) = 0 then
+    begin
+      Res := Copy(FParas, a.Para, 1);
+      ChangeRange(Res[0], 0, 0, Props, Drop, False, '');
+      ReplaceParas(a.Para, 1, Res);
+    end;
+    Exit;
+  end;
+  Res := Copy(FParas, a.Para, b.Para - a.Para + 1);
+  for i := 0 to High(Res) do
+  begin
+    Lo := 0;
+    Hi := RunsLength(Res[i].Runs);
+    if a.Para + i = a.Para then Lo := a.Offset;
+    if a.Para + i = b.Para then Hi := b.Offset;
+    ChangeRange(Res[i], Lo, Hi, Props, Drop, False, '');
+  end;
+  ReplaceParas(a.Para, Length(Res), Res);
+end;
+
+procedure TRichDoc.SetCharStyle(a, b: TDocPos; const Name: string);
+var
+  i, Lo, Hi: Integer;
+  Res: TParaArray;
+begin
+  a := Clamp(a);
+  b := Clamp(b);
+  if Compare(a, b) > 0 then begin SetCharStyle(b, a, Name); Exit; end;
+  if Compare(a, b) = 0 then
+  begin
+    if ParaLength(a.Para) = 0 then
+    begin
+      Res := Copy(FParas, a.Para, 1);
+      ChangeRange(Res[0], 0, 0, Default(TCharProps), [], True, Name);
+      ReplaceParas(a.Para, 1, Res);
+    end;
+    Exit;
+  end;
+  Res := Copy(FParas, a.Para, b.Para - a.Para + 1);
+  for i := 0 to High(Res) do
+  begin
+    Lo := 0;
+    Hi := RunsLength(Res[i].Runs);
+    if a.Para + i = a.Para then Lo := a.Offset;
+    if a.Para + i = b.Para then Hi := b.Offset;
+    ChangeRange(Res[i], Lo, Hi, Default(TCharProps), [], True, Name);
+  end;
+  ReplaceParas(a.Para, Length(Res), Res);
+end;
+
+procedure TRichDoc.ApplyPara(FirstPara, LastPara: Integer; const Props: TParaProps; Drop: TParaFields);
+var
+  i: Integer;
+  Res: TParaArray;
+begin
+  if FirstPara > LastPara then begin i := FirstPara; FirstPara := LastPara; LastPara := i; end;
+  if FirstPara < 0 then FirstPara := 0;
+  if LastPara > High(FParas) then LastPara := High(FParas);
+  if FirstPara > LastPara then Exit;
+  Res := Copy(FParas, FirstPara, LastPara - FirstPara + 1);
+  for i := 0 to High(Res) do Res[i].Direct := OverlayPara(Res[i].Direct, Props, Drop);
+  ReplaceParas(FirstPara, Length(Res), Res);
+end;
+
+procedure TRichDoc.SetParaStyle(FirstPara, LastPara: Integer; const Name: string; ClearDirect: Boolean);
+var
+  i: Integer;
+  Res: TParaArray;
+begin
+  if FirstPara > LastPara then begin i := FirstPara; FirstPara := LastPara; LastPara := i; end;
+  if FirstPara < 0 then FirstPara := 0;
+  if LastPara > High(FParas) then LastPara := High(FParas);
+  if FirstPara > LastPara then Exit;
+  Res := Copy(FParas, FirstPara, LastPara - FirstPara + 1);
+  for i := 0 to High(Res) do
+  begin
+    Res[i].StyleName := Name;
+    if ClearDirect then Res[i].Direct := Default(TParaProps);
+  end;
+  ReplaceParas(FirstPara, Length(Res), Res);
+end;
+
+end.

@@ -1,0 +1,173 @@
+program odt_test;
+{$mode objfpc}{$H+}
+uses SysUtils, Classes, Math, uRich, uOdt;
+var
+  fails: Integer = 0;
+procedure Check(c: Boolean; const msg: string);
+begin
+  if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
+end;
+
+function CP(const p: TCharProps): string;
+begin
+  Result := '';
+  if cfName in p.Has then Result += ' font=' + p.FontName;
+  if cfSize in p.Has then Result += ' size=' + IntToStr(p.SizeHalfPt);
+  if cfColor in p.Has then Result += ' color=' + IntToHex(p.Color, 6);
+  if cfBold in p.Has then Result += ' bold=' + BoolToStr(ffBold in p.Flags, True);
+  if cfItalic in p.Has then Result += ' italic=' + BoolToStr(ffItalic in p.Flags, True);
+  if cfUnderline in p.Has then Result += ' ul=' + BoolToStr(ffUnderline in p.Flags, True);
+  if cfStrike in p.Has then Result += ' strike=' + BoolToStr(ffStrike in p.Flags, True);
+end;
+
+function PP(const p: TParaProps): string;
+begin
+  Result := '';
+  if pfAlign in p.Has then Result += ' align=' + IntToStr(Ord(p.V.Align));
+  if pfLeft in p.Has then Result += ' left=' + IntToStr(p.V.LeftIndent);
+  if pfFirst in p.Has then Result += ' first=' + IntToStr(p.V.FirstIndent);
+  if pfRight in p.Has then Result += ' right=' + IntToStr(p.V.RightIndent);
+  if pfBefore in p.Has then Result += ' before=' + IntToStr(p.V.SpaceBefore);
+  if pfAfter in p.Has then Result += ' after=' + IntToStr(p.V.SpaceAfter);
+  if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
+end;
+
+{ everything the model holds, as text, to compare two documents }
+function Dump(d: TRichDoc): string;
+var
+  i, j: Integer;
+  s: TStyleDef;
+  r: TRun;
+begin
+  Result := 'default: ' + d.DefaultAttrs.FontName + ' ' + IntToStr(d.DefaultAttrs.SizeHalfPt) + LineEnding;
+  for i := 0 to d.StyleCount - 1 do
+  begin
+    s := d.StyleAt(i);
+    Result += 'style ' + s.Name + ' kind=' + IntToStr(Ord(s.Kind)) + ' based=' + s.BasedOn + ' next=' + s.NextStyle +
+      ' role=' + s.Role + ' outline=' + IntToStr(s.OutlineLevel) + ' char:' + CP(s.Char) + ' para:' + PP(s.Para);
+    for j := 0 to High(s.Parts) do
+      Result += ' part(' + s.Parts[j].Name + '/' + s.Parts[j].CharStyle + '/' + BoolToStr(s.Parts[j].Required, True) + ')';
+    for j := 0 to High(s.Extra) do
+      Result += ' extra(' + s.Extra[j].Key + '=' + s.Extra[j].Value + ')';
+    Result += LineEnding;
+  end;
+  for i := 0 to d.ParaCount - 1 do
+  begin
+    Result += 'para ' + d.ParaStyleName(i) + ' direct:' + PP(d.ParaDirect(i)) + LineEnding;
+    for j := 0 to d.RunCount(i) - 1 do
+    begin
+      r := d.Run(i, j);
+      Result += '  run [' + string(UTF8Encode(r.Text)) + '] cs=' + r.Fmt.Style + ' props:' + CP(r.Fmt.Props) + LineEnding;
+    end;
+  end;
+end;
+
+procedure FirstDiff(const a, b: string);
+var
+  i: Integer;
+begin
+  for i := 1 to Min(Length(a), Length(b)) do
+    if a[i] <> b[i] then
+    begin
+      WriteLn('first difference near: ...', Copy(a, Max(1, i - 60), 120));
+      WriteLn('                  vs: ...', Copy(b, Max(1, i - 60), 120));
+      Exit;
+    end;
+  WriteLn('lengths differ: ', Length(a), ' vs ', Length(b));
+end;
+
+var
+  d, e: TRichDoc;
+  f, fmt: TRunFormat;
+  s: TStyleDef;
+  at: TDocPos;
+  fn, a, b: string;
+  warns: TStringList;
+begin
+  fn := GetTempDir(False) + 'mkwrite_odt_test.odt';
+  d := TRichDoc.Create;
+  f := EmptyFormat;
+
+  s := Default(TStyleDef);
+  s.Name := 'Headword'; s.Kind := skCharacter; s.Role := 'headword';
+  s.Char.Has := [cfBold]; s.Char.Flags := [ffBold]; d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Definition'; s.Kind := skCharacter; s.Role := 'definition'; d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Dictionary Entry'; s.BasedOn := 'Normal'; s.NextStyle := 'Dictionary Entry'; s.Role := 'dictionary-entry';
+  s.Para.Has := [pfLeft, pfFirst]; s.Para.V.LeftIndent := 360; s.Para.V.FirstIndent := -360;
+  SetLength(s.Parts, 2);
+  s.Parts[0].Name := 'headword'; s.Parts[0].CharStyle := 'Headword'; s.Parts[0].Required := True;
+  s.Parts[1].Name := 'definition & sense'; s.Parts[1].CharStyle := 'Definition';
+  SetLength(s.Extra, 2);
+  s.Extra[0].Key := 'mkw:source'; s.Extra[0].Value := 'a "dictionary" <1>';
+  s.Extra[1].Key := 'x'; s.Extra[1].Value := 'y';
+  d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Bible Quote'; s.BasedOn := 'Quote'; s.NextStyle := 'Normal'; s.Role := 'bible-quote'; d.DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := '2nd Style: odd/name'; s.BasedOn := 'Normal'; s.Role := 'x'; d.DefineStyle(s);
+
+  d.SetPlainText('');
+  at := DocPos(0, 0);
+  at := d.InsertText(at, 'My Title'#10, f);
+  at := d.InsertText(at, 'Plain, ', f);
+  fmt := f; fmt.Style := 'Strong';
+  at := d.InsertText(at, 'strong', fmt);
+  fmt := f; fmt.Props := OverlayChar(PropsSize(31), PropsColor($C00000), []);
+  fmt.Props := OverlayChar(fmt.Props, PropsFlag(ffUnderline, True), []);
+  at := d.InsertText(at, ' big red underlined', fmt);
+  fmt := f; fmt.Style := 'Emphasis'; fmt.Props := PropsFlag(ffItalic, False);
+  at := d.InsertText(at, ' not italic emphasis', fmt);
+  at := d.InsertText(at, '  two  spaces,  leading and trailing   '#10, f);
+  at := d.InsertText(at, '   leading spaces and'#9'a tab & <angle> "quotes"'#10, f);
+  at := d.InsertText(at, 'Unicode: caf'#$00E9' '#$65E5#$672C#$8A9E' '#$D83D#$DE00' end'#10, f);
+  at := d.InsertText(at, 'headword: the definition'#10, f);
+  at := d.InsertText(at, 'Seek ye first the kingdom. Matthew 6:33'#10, f);
+  at := d.InsertText(at, ''#10, f);
+  at := d.InsertText(at, 'right aligned, spaced', f);
+  d.SetParaStyle(0, 0, 'Title');
+  d.SetParaStyle(2, 2, 'Heading 2');
+  d.SetParaStyle(4, 4, 'Dictionary Entry');
+  d.SetCharStyle(DocPos(4, 0), DocPos(4, 8), 'Headword');
+  d.SetCharStyle(DocPos(4, 10), DocPos(4, 24), 'Definition');
+  d.SetParaStyle(5, 5, 'Bible Quote');
+  d.SetParaStyle(6, 6, '2nd Style: odd/name');
+  d.ApplyPara(7, 7, ParaAlign(pgRight));
+  d.ApplyPara(40, 41, ParaAlign(pgRight));   { out of range is ignored }
+  fmt := EmptyFormat;
+  d.ApplyChar(DocPos(1, 0), DocPos(1, 3), PropsFont('DejaVu Sans'));
+  d.DefaultAttrs := d.DefaultAttrs;
+  d.ClearUndo;
+
+  SaveOdt(d, fn);
+  Check(FileExists(fn), 'file written');
+
+  e := TRichDoc.Create;
+  warns := TStringList.Create;
+  LoadOdt(e, fn, warns);
+  Check(warns.Count = 0, 'no warnings on our own file: ' + warns.Text);
+  a := Dump(d);
+  b := Dump(e);
+  Check(a = b, 'round trip equal');
+  with TStringList.Create do begin Text := a; SaveToFile(GetTempDir(False) + 'dump_a.txt'); Text := b; SaveToFile(GetTempDir(False) + 'dump_b.txt'); Free; end;
+  if a <> b then FirstDiff(a, b);
+  Check(Length(e.ParaMissingParts(4)) = 0, 'parts survive and are satisfied');
+  Check(e.StyleRole('Bible Quote') = 'bible-quote', 'custom role survives');
+  Check(e.ParaStyle(4).FirstIndent = -360, 'hanging indent survives');
+  e.Free;
+
+  { save again from the loaded copy is stable }
+  e := TRichDoc.Create;
+  LoadOdt(e, fn);
+  SaveOdt(e, fn + '2.odt');
+  d.Free;
+  d := TRichDoc.Create;
+  LoadOdt(d, fn + '2.odt');
+  Check(Dump(d) = Dump(e), 'second round trip equal');
+  DeleteFile(fn + '2.odt');
+  d.Free; e.Free; warns.Free;
+
+  if ParamStr(1) = 'keep' then WriteLn('(saved sample kept: ', fn, ')') else DeleteFile(fn);
+  if fails = 0 then WriteLn('all odt tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
+end.

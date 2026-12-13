@@ -1,0 +1,1104 @@
+unit uOdt;
+{$mode objfpc}{$H+}
+{ OpenDocument Text (.odt) load and save for TRichDoc. No GUI dependencies.
+
+  Save writes mimetype, META-INF/manifest.xml, styles.xml (document defaults and every named style) and content.xml
+  (automatic styles for direct formatting, then the paragraphs). Everything mkwrite adds that ODF has no place for goes
+  in the foreign namespace mkw (urn:mkwrite:1), which other programs ignore: a style's role, its parts, and its
+  extra key/value pairs. Names are stored the way LibreOffice does: a safe internal style:name (spaces and other
+  characters as _20_ ...) plus style:display-name with the real name.
+
+  Load reads what mkwrite writes and, as far as the model can hold it, files from LibreOffice and Word: named
+  paragraph and character styles, automatic styles, spans, spaces, tabs, headings. What the model has no place for
+  yet (tables, images, notes, list markers, page layout, links) is dropped or flattened to paragraphs and reported in
+  Warnings. }
+
+interface
+
+uses Classes, SysUtils, uRich;
+
+procedure SaveOdt(Doc: TRichDoc; const FileName: string);
+procedure LoadOdt(Doc: TRichDoc; const FileName: string; Warnings: TStrings = nil);
+
+implementation
+
+uses DOM, XMLRead, Zipper, zstream, Math;
+
+const
+  NS_MKW = 'urn:mkwrite:1';
+  MIME = 'application/vnd.oasis.opendocument.text';
+
+var
+  FS: TFormatSettings;
+
+{ ===================================================================== names and units }
+
+function W(const s: string): UnicodeString;
+begin
+  Result := UTF8Decode(s);
+end;
+
+function Utf(const s: UnicodeString): string;
+begin
+  Result := UTF8Encode(s);
+end;
+
+{ style names as ODF wants them: NCName characters only, the rest as _hex_ }
+function EncName(const n: string): string;
+var
+  u: UnicodeString;
+  i: Integer;
+  c: WideChar;
+begin
+  u := UTF8Decode(n);
+  Result := '';
+  for i := 1 to Length(u) do
+  begin
+    c := u[i];
+    if ((c >= 'A') and (c <= 'Z')) or ((c >= 'a') and (c <= 'z')) or (c = '_') or
+       ((i > 1) and (((c >= '0') and (c <= '9')) or (c = '-'))) then
+      Result := Result + string(c)
+    else
+      Result := Result + '_' + LowerCase(IntToHex(Ord(c), 2)) + '_';
+  end;
+  if Result = '' then Result := '_';
+end;
+
+function DecName(const n: string): string;
+var
+  i, j: Integer;
+  hex: string;
+  code: Integer;
+  u: UnicodeString;
+begin
+  u := '';
+  i := 1;
+  while i <= Length(n) do
+  begin
+    if n[i] = '_' then
+    begin
+      j := i + 1;
+      hex := '';
+      while (j <= Length(n)) and (n[j] in ['0'..'9', 'a'..'f', 'A'..'F']) do begin hex := hex + n[j]; Inc(j); end;
+      if (Length(hex) >= 2) and (j <= Length(n)) and (n[j] = '_') and TryStrToInt('$' + hex, code) then
+      begin
+        u := u + WideChar(code);
+        i := j + 1;
+        Continue;
+      end;
+    end;
+    u := u + WideChar(Ord(n[i]));
+    Inc(i);
+  end;
+  Result := Utf(u);
+end;
+
+function PtStr(twips: Integer): string;
+begin
+  Result := FormatFloat('0.##', twips / 20, FS) + 'pt';
+end;
+
+function SizeStr(halfPt: Integer): string;
+begin
+  Result := FormatFloat('0.#', halfPt / 2, FS) + 'pt';
+end;
+
+{ a length such as 12pt, 0.5in, 1.2cm, 10mm, 3pc, 16px into twips }
+function ParseLen(const str: string; out tw: Integer): Boolean;
+var
+  s, num, unit_: string;
+  i: Integer;
+  v: Double;
+begin
+  Result := False;
+  s := LowerCase(Trim(str));
+  i := 1;
+  while (i <= Length(s)) and (s[i] in ['0'..'9', '.', '-', '+']) do Inc(i);
+  num := Copy(s, 1, i - 1);
+  unit_ := Trim(Copy(s, i, MaxInt));
+  if not TryStrToFloat(num, v, FS) then Exit;
+  if (unit_ = 'pt') or (unit_ = '') then v := v * 20
+  else if unit_ = 'in' then v := v * 1440
+  else if unit_ = 'cm' then v := v * 566.929
+  else if unit_ = 'mm' then v := v * 56.6929
+  else if unit_ = 'pc' then v := v * 240
+  else if unit_ = 'px' then v := v * 15
+  else Exit;
+  tw := Round(v);
+  Result := True;
+end;
+
+function ParsePercent(const s: string; out pct: Integer): Boolean;
+var
+  v: Double;
+  t: string;
+begin
+  t := Trim(s);
+  Result := (t <> '') and (t[Length(t)] = '%') and TryStrToFloat(Copy(t, 1, Length(t) - 1), v, FS);
+  if Result then pct := Round(v);
+end;
+
+{ ===================================================================== DOM helpers }
+
+function Attr(el: TDOMElement; const name: string): string;
+begin
+  if el.HasAttribute(W(name)) then Result := Utf(el.GetAttribute(W(name))) else Result := '';
+end;
+
+function HasAttr(el: TDOMElement; const name: string): Boolean;
+begin
+  Result := el.HasAttribute(W(name));
+end;
+
+function TagOf(n: TDOMNode): string;
+begin
+  if n.NodeType = ELEMENT_NODE then Result := Utf(TDOMElement(n).TagName) else Result := '';
+end;
+
+function ChildEl(parent: TDOMNode; const tag: string): TDOMElement;
+var
+  n: TDOMNode;
+begin
+  Result := nil;
+  if parent = nil then Exit;
+  n := parent.FirstChild;
+  while n <> nil do
+  begin
+    if (n.NodeType = ELEMENT_NODE) and (TagOf(n) = tag) then Exit(TDOMElement(n));
+    n := n.NextSibling;
+  end;
+end;
+
+function NewEl(doc: TXMLDocument; parent: TDOMNode; const tag: string): TDOMElement;
+begin
+  Result := doc.CreateElement(W(tag));
+  parent.AppendChild(Result);
+end;
+
+{ ===================================================================== writing }
+
+procedure WriteCharProps(doc: TXMLDocument; parent: TDOMElement; const p: TCharProps);
+var
+  e: TDOMElement;
+
+  procedure Flag(f: TFontFlag; const a1, on1, off1: string);
+  begin
+    if FlagField(f) in p.Has then
+      if f in p.Flags then e.SetAttribute(W(a1), W(on1)) else e.SetAttribute(W(a1), W(off1));
+  end;
+
+begin
+  if p.Has = [] then Exit;
+  e := NewEl(doc, parent, 'style:text-properties');
+  if cfName in p.Has then e.SetAttribute('fo:font-family', W(p.FontName));
+  if cfSize in p.Has then e.SetAttribute('fo:font-size', W(SizeStr(p.SizeHalfPt)));
+  if cfColor in p.Has then e.SetAttribute('fo:color', W('#' + LowerCase(IntToHex(p.Color and $FFFFFF, 6))));
+  Flag(ffBold, 'fo:font-weight', 'bold', 'normal');
+  Flag(ffItalic, 'fo:font-style', 'italic', 'normal');
+  Flag(ffUnderline, 'style:text-underline-style', 'solid', 'none');
+  Flag(ffStrike, 'style:text-line-through-style', 'solid', 'none');
+  if (cfUnderline in p.Has) and (ffUnderline in p.Flags) then
+  begin
+    e.SetAttribute('style:text-underline-width', 'auto');
+    e.SetAttribute('style:text-underline-color', 'font-color');
+  end;
+end;
+
+procedure WriteParaProps(doc: TXMLDocument; parent: TDOMElement; const p: TParaProps);
+const
+  Al: array[TParaAlign] of string = ('start', 'center', 'end', 'justify');
+var
+  e: TDOMElement;
+begin
+  if p.Has = [] then Exit;
+  e := NewEl(doc, parent, 'style:paragraph-properties');
+  if pfAlign in p.Has then e.SetAttribute('fo:text-align', W(Al[p.V.Align]));
+  if pfLeft in p.Has then e.SetAttribute('fo:margin-left', W(PtStr(p.V.LeftIndent)));
+  if pfRight in p.Has then e.SetAttribute('fo:margin-right', W(PtStr(p.V.RightIndent)));
+  if pfFirst in p.Has then e.SetAttribute('fo:text-indent', W(PtStr(p.V.FirstIndent)));
+  if pfBefore in p.Has then e.SetAttribute('fo:margin-top', W(PtStr(p.V.SpaceBefore)));
+  if pfAfter in p.Has then e.SetAttribute('fo:margin-bottom', W(PtStr(p.V.SpaceAfter)));
+  if pfLine in p.Has then e.SetAttribute('fo:line-height', W(IntToStr(p.V.LinePercent) + '%'));
+end;
+
+procedure WriteStyleDef(doc: TXMLDocument; parent: TDOMElement; const d: TStyleDef);
+var
+  e, x: TDOMElement;
+  i: Integer;
+  fam: string;
+begin
+  e := NewEl(doc, parent, 'style:style');
+  if d.Kind = skParagraph then fam := 'paragraph' else fam := 'text';
+  e.SetAttribute('style:name', W(EncName(d.Name)));
+  if EncName(d.Name) <> d.Name then e.SetAttribute('style:display-name', W(d.Name));
+  e.SetAttribute('style:family', W(fam));
+  if d.BasedOn <> '' then e.SetAttribute('style:parent-style-name', W(EncName(d.BasedOn)));
+  if (d.Kind = skParagraph) and (d.NextStyle <> '') then e.SetAttribute('style:next-style-name', W(EncName(d.NextStyle)));
+  if d.Kind = skParagraph then e.SetAttribute('style:class', 'text');
+  if d.OutlineLevel > 0 then e.SetAttribute('style:default-outline-level', W(IntToStr(d.OutlineLevel)));
+  if d.Role <> '' then e.SetAttribute('mkw:role', W(d.Role));
+  if d.Kind = skParagraph then WriteParaProps(doc, e, d.Para);
+  WriteCharProps(doc, e, d.Char);
+  if Length(d.Parts) > 0 then
+  begin
+    x := NewEl(doc, e, 'mkw:parts');
+    for i := 0 to High(d.Parts) do
+      with NewEl(doc, x, 'mkw:part') do
+      begin
+        SetAttribute('mkw:name', W(d.Parts[i].Name));
+        SetAttribute('mkw:char-style', W(d.Parts[i].CharStyle));
+        if d.Parts[i].Required then SetAttribute('mkw:required', 'true');
+      end;
+  end;
+  for i := 0 to High(d.Extra) do
+    with NewEl(doc, e, 'mkw:extra') do
+    begin
+      SetAttribute('mkw:key', W(d.Extra[i].Key));
+      SetAttribute('mkw:value', W(d.Extra[i].Value));
+    end;
+end;
+
+type
+  TAutoPara = record
+    Name, Parent: string;
+    Props: TParaProps;
+  end;
+  TAutoText = record
+    Name, Parent: string;
+    Props: TCharProps;
+  end;
+
+{ the text of a run as text nodes, text:s for spaces ODF would collapse, text:tab for tabs }
+procedure AddText(doc: TXMLDocument; parent: TDOMElement; const t: UnicodeString; var prevSpace: Boolean);
+var
+  buf: UnicodeString;
+  i, n: Integer;
+  e: TDOMElement;
+
+  procedure Flush;
+  begin
+    if buf <> '' then parent.AppendChild(doc.CreateTextNode(buf));
+    buf := '';
+  end;
+
+begin
+  buf := '';
+  i := 1;
+  while i <= Length(t) do
+  begin
+    case t[i] of
+      ' ':
+        if prevSpace then
+        begin
+          n := 1;
+          while (i + n <= Length(t)) and (t[i + n] = ' ') do Inc(n);
+          Flush;
+          e := NewEl(doc, parent, 'text:s');
+          if n > 1 then e.SetAttribute('text:c', W(IntToStr(n)));
+          Inc(i, n - 1);
+        end
+        else begin buf := buf + ' '; prevSpace := True; end;
+      #9: begin Flush; NewEl(doc, parent, 'text:tab'); prevSpace := False; end;
+    else
+      begin buf := buf + t[i]; prevSpace := False; end;
+    end;
+    Inc(i);
+  end;
+  Flush;
+end;
+
+function NewDocRoot(const tag: string; out doc: TXMLDocument): TDOMElement;
+begin
+  doc := TXMLDocument.Create;
+  Result := doc.CreateElement(W(tag));
+  doc.AppendChild(Result);
+  Result.SetAttribute('xmlns:office', 'urn:oasis:names:tc:opendocument:xmlns:office:1.0');
+  Result.SetAttribute('xmlns:style', 'urn:oasis:names:tc:opendocument:xmlns:style:1.0');
+  Result.SetAttribute('xmlns:text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
+  Result.SetAttribute('xmlns:fo', 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0');
+  Result.SetAttribute('xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0');
+  Result.SetAttribute('xmlns:mkw', NS_MKW);
+  Result.SetAttribute('office:version', '1.2');
+end;
+
+procedure PutString(ms: TMemoryStream; const str: string);
+begin
+  if str <> '' then ms.WriteBuffer(str[1], Length(str));
+end;
+
+function ApplyDefaults(const a: TCharAttrs; const p: TCharProps): TCharAttrs;
+begin
+  Result := a;
+  ResolveCharInto(Result, p);
+end;
+
+function ApplyParaDefaults(const a: TParaStyle; const p: TParaProps): TParaStyle;
+begin
+  Result := a;
+  ResolveParaInto(Result, p);
+end;
+
+function XmlEsc(const t: UnicodeString; IsAttr: Boolean): UnicodeString;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 1 to Length(t) do
+    case t[i] of
+      '&': Result := Result + '&amp;';
+      '<': Result := Result + '&lt;';
+      '>': Result := Result + '&gt;';
+      '"': if IsAttr then Result := Result + '&quot;' else Result := Result + '"';
+      #9, #10, #13: if IsAttr then Result := Result + '&#' + IntToStr(Ord(t[i])) + ';' else Result := Result + t[i];
+    else
+      Result := Result + t[i];
+    end;
+end;
+
+{ our own serializer: FPC's XMLWrite indents elements whose first child is not text, and inside text:p that
+  indentation would turn into spaces }
+procedure WriteNode(n: TDOMNode; var outp: UnicodeString);
+var
+  i: Integer;
+  c, a: TDOMNode;
+begin
+  case n.NodeType of
+    ELEMENT_NODE:
+      begin
+        outp := outp + '<' + TDOMElement(n).TagName;
+        for i := 0 to n.Attributes.Length - 1 do
+        begin
+          a := n.Attributes.Item[i];
+          outp := outp + ' ' + a.NodeName + '="' + XmlEsc(a.NodeValue, True) + '"';
+        end;
+        c := n.FirstChild;
+        if c = nil then outp := outp + '/>'
+        else
+        begin
+          outp := outp + '>';
+          while c <> nil do begin WriteNode(c, outp); c := c.NextSibling; end;
+          outp := outp + '</' + TDOMElement(n).TagName + '>';
+        end;
+      end;
+    TEXT_NODE: outp := outp + XmlEsc(n.NodeValue, False);
+  end;
+end;
+
+procedure SaveXml(doc: TXMLDocument; ms: TMemoryStream);
+var
+  u: UnicodeString;
+begin
+  u := '';
+  WriteNode(doc.DocumentElement, u);
+  PutString(ms, '<?xml version="1.0" encoding="UTF-8"?>'#10 + Utf(u));
+  ms.Position := 0;
+end;
+
+procedure SaveOdt(Doc: TRichDoc; const FileName: string);
+var
+  sdoc, cdoc: TXMLDocument;
+  sroot, croot, styles, auto, body, text, ds, e: TDOMElement;
+  i, j, k: Integer;
+  autoP: array of TAutoPara;
+  autoT: array of TAutoText;
+  ms, mc, mm, mmime: TMemoryStream;
+  z: TZipper;
+  P: TPara;
+  pel, parent: TDOMElement;
+  pname, tname: string;
+  prevSpace: Boolean;
+  def: TStyleDef;
+  da: TCharProps;
+  dp: TParaProps;
+  R: TRun;
+
+  function ParaAutoName(const Parent: string; const props: TParaProps): string;
+  var
+    n: Integer;
+  begin
+    for n := 0 to High(autoP) do
+      if (autoP[n].Parent = Parent) and ParaPropsEqual(autoP[n].Props, props) then Exit(autoP[n].Name);
+    SetLength(autoP, Length(autoP) + 1);
+    autoP[High(autoP)].Name := 'P' + IntToStr(Length(autoP));
+    autoP[High(autoP)].Parent := Parent;
+    autoP[High(autoP)].Props := props;
+    Result := autoP[High(autoP)].Name;
+  end;
+
+  function TextAutoName(const Parent: string; const props: TCharProps): string;
+  var
+    n: Integer;
+  begin
+    for n := 0 to High(autoT) do
+      if (autoT[n].Parent = Parent) and PropsEqual(autoT[n].Props, props) then Exit(autoT[n].Name);
+    SetLength(autoT, Length(autoT) + 1);
+    autoT[High(autoT)].Name := 'T' + IntToStr(Length(autoT));
+    autoT[High(autoT)].Parent := Parent;
+    autoT[High(autoT)].Props := props;
+    Result := autoT[High(autoT)].Name;
+  end;
+
+begin
+  { ---- styles.xml }
+  sroot := NewDocRoot('office:document-styles', sdoc);
+  try
+    styles := NewEl(sdoc, sroot, 'office:styles');
+    ds := NewEl(sdoc, styles, 'style:default-style');
+    ds.SetAttribute('style:family', 'paragraph');
+    dp := Default(TParaProps);
+    dp.Has := [pfAlign, pfLeft, pfRight, pfFirst, pfBefore, pfAfter, pfLine];
+    dp.V := Doc.DefaultStyle;
+    WriteParaProps(sdoc, ds, dp);
+    da := Default(TCharProps);
+    da.Has := [cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike];
+    da.FontName := Doc.DefaultAttrs.FontName;
+    da.SizeHalfPt := Doc.DefaultAttrs.SizeHalfPt;
+    da.Color := Doc.DefaultAttrs.Color;
+    da.Flags := Doc.DefaultAttrs.Flags;
+    WriteCharProps(sdoc, ds, da);
+    for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
+    ms := TMemoryStream.Create;
+    SaveXml(sdoc, ms);
+  finally
+    sdoc.Free;
+  end;
+
+  { ---- content.xml }
+  croot := NewDocRoot('office:document-content', cdoc);
+  mc := TMemoryStream.Create;
+  try
+    auto := NewEl(cdoc, croot, 'office:automatic-styles');
+    body := NewEl(cdoc, croot, 'office:body');
+    text := NewEl(cdoc, body, 'office:text');
+    for i := 0 to Doc.ParaCount - 1 do
+    begin
+      P := Doc.ParaAt(i);
+      if P.Direct.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), P.Direct)
+      else pname := EncName(P.StyleName);
+      if Doc.StyleOutline(P.StyleName) > 0 then
+      begin
+        pel := NewEl(cdoc, text, 'text:h');
+        pel.SetAttribute('text:outline-level', W(IntToStr(Doc.StyleOutline(P.StyleName))));
+      end
+      else pel := NewEl(cdoc, text, 'text:p');
+      pel.SetAttribute('text:style-name', W(pname));
+      prevSpace := True;
+      for j := 0 to High(P.Runs) do
+      begin
+        R := P.Runs[j];
+        if (R.Text = '') and not ((Doc.ParaLength(i) = 0) and not FormatEqual(R.Fmt, EmptyFormat)) then Continue;
+        if (R.Fmt.Style = '') and (R.Fmt.Props.Has = []) then
+          AddText(cdoc, pel, R.Text, prevSpace)
+        else
+        begin
+          if R.Fmt.Props.Has = [] then tname := EncName(R.Fmt.Style)
+          else if R.Fmt.Style = '' then tname := TextAutoName('', R.Fmt.Props)
+          else tname := TextAutoName(EncName(R.Fmt.Style), R.Fmt.Props);
+          e := NewEl(cdoc, pel, 'text:span');
+          e.SetAttribute('text:style-name', W(tname));
+          AddText(cdoc, e, R.Text, prevSpace);
+        end;
+      end;
+    end;
+    for k := 0 to High(autoP) do
+    begin
+      e := NewEl(cdoc, auto, 'style:style');
+      e.SetAttribute('style:name', W(autoP[k].Name));
+      e.SetAttribute('style:family', 'paragraph');
+      if autoP[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoP[k].Parent));
+      WriteParaProps(cdoc, e, autoP[k].Props);
+    end;
+    for k := 0 to High(autoT) do
+    begin
+      e := NewEl(cdoc, auto, 'style:style');
+      e.SetAttribute('style:name', W(autoT[k].Name));
+      e.SetAttribute('style:family', 'text');
+      if autoT[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoT[k].Parent));
+      WriteCharProps(cdoc, e, autoT[k].Props);
+    end;
+    SaveXml(cdoc, mc);
+  finally
+    cdoc.Free;
+  end;
+
+  { ---- manifest, mimetype, zip }
+  mm := TMemoryStream.Create;
+  mmime := TMemoryStream.Create;
+  z := TZipper.Create;
+  try
+    PutString(mmime, MIME);
+    PutString(mm,
+      '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+      '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'#10 +
+      ' <manifest:file-entry manifest:full-path="/" manifest:media-type="' + MIME + '"/>'#10 +
+      ' <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'#10 +
+      ' <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>'#10 +
+      '</manifest:manifest>'#10);
+    mmime.Position := 0;
+    mm.Position := 0;
+    mc.Position := 0;
+    ms.Position := 0;
+    { the mimetype entry comes first and is stored, not compressed, so file(1) and other programs can recognise it }
+    z.Entries.AddFileEntry(mmime, 'mimetype').CompressionLevel := clnone;
+    z.Entries.AddFileEntry(mm, 'META-INF/manifest.xml');
+    z.Entries.AddFileEntry(mc, 'content.xml');
+    z.Entries.AddFileEntry(ms, 'styles.xml');
+    if FileExists(FileName) then DeleteFile(FileName);
+    z.SaveToFile(FileName);
+  finally
+    z.Free;
+    mm.Free;
+    mmime.Free;
+    ms.Free;
+    mc.Free;
+  end;
+end;
+
+{ ===================================================================== reading }
+
+type
+  TStyleInfo = class
+    Name, Display, Family, Parent, Next, Role: string;
+    Outline: Integer;
+    Char: TCharProps;
+    SizePct: Integer;       { font-size given as a percentage of the parent's }
+    Para: TParaProps;
+    Parts: TStylePartArray;
+    Extra: array of TExtra;
+    Auto: Boolean;
+  end;
+
+  { collects the files of the zip in memory }
+  TZipSink = class
+    Names: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    procedure OnCreate(Sender: TObject; var AStream: TStream; AItem: TFullZipFileEntry);
+    procedure OnDone(Sender: TObject; var AStream: TStream; AItem: TFullZipFileEntry);
+    function Get(const Name: string): TMemoryStream;
+  end;
+
+constructor TZipSink.Create;
+begin
+  Names := TStringList.Create;
+  Names.CaseSensitive := True;
+end;
+
+destructor TZipSink.Destroy;
+var
+  i: Integer;
+begin
+  for i := 0 to Names.Count - 1 do Names.Objects[i].Free;
+  Names.Free;
+  inherited Destroy;
+end;
+
+procedure TZipSink.OnCreate(Sender: TObject; var AStream: TStream; AItem: TFullZipFileEntry);
+begin
+  AStream := TMemoryStream.Create;
+end;
+
+procedure TZipSink.OnDone(Sender: TObject; var AStream: TStream; AItem: TFullZipFileEntry);
+begin
+  { the stream is ours now }
+  AStream.Position := 0;
+  Names.AddObject(AItem.ArchiveFileName, AStream);
+end;
+
+function TZipSink.Get(const Name: string): TMemoryStream;
+var
+  i: Integer;
+begin
+  i := Names.IndexOf(Name);
+  if i < 0 then Result := nil else
+  begin
+    Result := TMemoryStream(Names.Objects[i]);
+    Result.Position := 0;
+  end;
+end;
+
+{ parse with whitespace kept: a lone space between two spans is text }
+function ParseXml(ms: TMemoryStream): TXMLDocument;
+var
+  parser: TDOMParser;
+  src: TXMLInputSource;
+begin
+  parser := TDOMParser.Create;
+  try
+    parser.Options.PreserveWhitespace := True;
+    src := TXMLInputSource.Create(ms);
+    try
+      parser.Parse(src, Result);
+    finally
+      src.Free;
+    end;
+  finally
+    parser.Free;
+  end;
+end;
+
+function FontFamily(const v: string): string;
+var
+  p: Integer;
+begin
+  Result := v;
+  p := Pos(',', Result);
+  if p > 0 then Result := Copy(Result, 1, p - 1);
+  Result := Trim(Result);
+  while (Result <> '') and ((Result[1] = '''') or (Result[1] = '"')) do Delete(Result, 1, 1);
+  while (Result <> '') and ((Result[Length(Result)] = '''') or (Result[Length(Result)] = '"')) do
+    Delete(Result, Length(Result), 1);
+end;
+
+procedure LoadOdt(Doc: TRichDoc; const FileName: string; Warnings: TStrings);
+var
+  sink: TZipSink;
+  uz: TUnZipper;
+  sdoc, cdoc: TXMLDocument;
+  infos, fonts: TStringList;
+  defChar: TCharProps;
+  defPara: TParaProps;
+  haveDef: Boolean;
+  paras: TParaArray;
+  saved: TNotifyEvent;
+  root: TDOMNode;
+  i: Integer;
+
+  procedure Warn(const msg: string);
+  begin
+    if (Warnings <> nil) and (Warnings.IndexOf(msg) < 0) then Warnings.Add(msg);
+  end;
+
+  procedure ReadFonts(r: TDOMNode);
+  var
+    d, f: TDOMNode;
+  begin
+    d := ChildEl(r, 'office:font-face-decls');
+    if d = nil then Exit;
+    f := d.FirstChild;
+    while f <> nil do
+    begin
+      if TagOf(f) = 'style:font-face' then
+        fonts.Values[Attr(TDOMElement(f), 'style:name')] := FontFamily(Attr(TDOMElement(f), 'svg:font-family'));
+      f := f.NextSibling;
+    end;
+  end;
+
+  function ReadChar(tp: TDOMElement; out pct: Integer): TCharProps;
+  var
+    v: string;
+    tw: Integer;
+    c: Cardinal;
+    wt: Integer;
+  begin
+    Result := Default(TCharProps);
+    pct := 0;
+    if tp = nil then Exit;
+    v := Attr(tp, 'fo:font-family');
+    if (v = '') and HasAttr(tp, 'style:font-name') then v := fonts.Values[Attr(tp, 'style:font-name')];
+    if v <> '' then begin Include(Result.Has, cfName); Result.FontName := FontFamily(v); end;
+    v := Attr(tp, 'fo:font-size');
+    if v <> '' then
+      if ParseLen(v, tw) then begin Include(Result.Has, cfSize); Result.SizeHalfPt := Round(tw / 10); end
+      else ParsePercent(v, pct);
+    v := Attr(tp, 'fo:color');
+    if (Length(v) = 7) and (v[1] = '#') and TryStrToDWord('$' + Copy(v, 2, 6), c) then
+    begin Include(Result.Has, cfColor); Result.Color := c; end;
+    v := Attr(tp, 'fo:font-weight');
+    if v <> '' then
+    begin
+      Include(Result.Has, cfBold);
+      wt := StrToIntDef(v, -1);
+      if (v = 'bold') or (wt >= 600) then Include(Result.Flags, ffBold);
+    end;
+    v := Attr(tp, 'fo:font-style');
+    if v <> '' then
+    begin
+      Include(Result.Has, cfItalic);
+      if (v = 'italic') or (v = 'oblique') then Include(Result.Flags, ffItalic);
+    end;
+    v := Attr(tp, 'style:text-underline-style');
+    if v <> '' then
+    begin
+      Include(Result.Has, cfUnderline);
+      if v <> 'none' then Include(Result.Flags, ffUnderline);
+    end;
+    v := Attr(tp, 'style:text-line-through-style');
+    if v <> '' then
+    begin
+      Include(Result.Has, cfStrike);
+      if v <> 'none' then Include(Result.Flags, ffStrike);
+    end;
+  end;
+
+  function ReadPara(pp: TDOMElement): TParaProps;
+  var
+    v: string;
+    tw, pc: Integer;
+  begin
+    Result := Default(TParaProps);
+    if pp = nil then Exit;
+    v := Attr(pp, 'fo:text-align');
+    if v <> '' then
+    begin
+      Include(Result.Has, pfAlign);
+      if v = 'center' then Result.V.Align := pgCenter
+      else if (v = 'end') or (v = 'right') then Result.V.Align := pgRight
+      else if v = 'justify' then Result.V.Align := pgJustify
+      else Result.V.Align := pgLeft;
+    end;
+    if ParseLen(Attr(pp, 'fo:margin'), tw) then
+    begin
+      Result.Has := Result.Has + [pfLeft, pfRight, pfBefore, pfAfter];
+      Result.V.LeftIndent := tw; Result.V.RightIndent := tw; Result.V.SpaceBefore := tw; Result.V.SpaceAfter := tw;
+    end;
+    if ParseLen(Attr(pp, 'fo:margin-left'), tw) then begin Include(Result.Has, pfLeft); Result.V.LeftIndent := tw; end;
+    if ParseLen(Attr(pp, 'fo:margin-right'), tw) then begin Include(Result.Has, pfRight); Result.V.RightIndent := tw; end;
+    if ParseLen(Attr(pp, 'fo:text-indent'), tw) then begin Include(Result.Has, pfFirst); Result.V.FirstIndent := tw; end;
+    if ParseLen(Attr(pp, 'fo:margin-top'), tw) then begin Include(Result.Has, pfBefore); Result.V.SpaceBefore := tw; end;
+    if ParseLen(Attr(pp, 'fo:margin-bottom'), tw) then begin Include(Result.Has, pfAfter); Result.V.SpaceAfter := tw; end;
+    if ParsePercent(Attr(pp, 'fo:line-height'), pc) then begin Include(Result.Has, pfLine); Result.V.LinePercent := pc; end;
+  end;
+
+  procedure ParseStyleEl(el: TDOMElement; IsAuto: Boolean);
+  var
+    info: TStyleInfo;
+    fam: string;
+    x, c: TDOMNode;
+    k: Integer;
+  begin
+    fam := Attr(el, 'style:family');
+    if (fam <> 'paragraph') and (fam <> 'text') then Exit;
+    info := TStyleInfo.Create;
+    info.Auto := IsAuto;
+    info.Family := fam;
+    info.Name := Attr(el, 'style:name');
+    info.Display := Attr(el, 'style:display-name');
+    info.Parent := Attr(el, 'style:parent-style-name');
+    info.Next := Attr(el, 'style:next-style-name');
+    info.Outline := StrToIntDef(Attr(el, 'style:default-outline-level'), 0);
+    info.Role := Attr(el, 'mkw:role');
+    info.Char := ReadChar(ChildEl(el, 'style:text-properties'), info.SizePct);
+    info.Para := ReadPara(ChildEl(el, 'style:paragraph-properties'));
+    x := ChildEl(el, 'mkw:parts');
+    if x <> nil then
+    begin
+      c := x.FirstChild;
+      while c <> nil do
+      begin
+        if TagOf(c) = 'mkw:part' then
+        begin
+          SetLength(info.Parts, Length(info.Parts) + 1);
+          info.Parts[High(info.Parts)].Name := Attr(TDOMElement(c), 'mkw:name');
+          info.Parts[High(info.Parts)].CharStyle := Attr(TDOMElement(c), 'mkw:char-style');
+          info.Parts[High(info.Parts)].Required := Attr(TDOMElement(c), 'mkw:required') = 'true';
+        end;
+        c := c.NextSibling;
+      end;
+    end;
+    c := el.FirstChild;
+    while c <> nil do
+    begin
+      if TagOf(c) = 'mkw:extra' then
+      begin
+        k := Length(info.Extra);
+        SetLength(info.Extra, k + 1);
+        info.Extra[k].Key := Attr(TDOMElement(c), 'mkw:key');
+        info.Extra[k].Value := Attr(TDOMElement(c), 'mkw:value');
+      end;
+      c := c.NextSibling;
+    end;
+    infos.AddObject(fam + '|' + info.Name, info);
+  end;
+
+  procedure ParseStyleList(parent: TDOMNode; IsAuto: Boolean);
+  var
+    c: TDOMNode;
+    pc: Integer;
+  begin
+    if parent = nil then Exit;
+    c := parent.FirstChild;
+    while c <> nil do
+    begin
+      if TagOf(c) = 'style:style' then ParseStyleEl(TDOMElement(c), IsAuto)
+      else if (TagOf(c) = 'style:default-style') and (Attr(TDOMElement(c), 'style:family') = 'paragraph') then
+      begin
+        defChar := ReadChar(ChildEl(c, 'style:text-properties'), pc);
+        defPara := ReadPara(ChildEl(c, 'style:paragraph-properties'));
+        haveDef := True;
+      end;
+      c := c.NextSibling;
+    end;
+  end;
+
+  function FindInfo(const fam, name: string): TStyleInfo;
+  var
+    k: Integer;
+  begin
+    k := infos.IndexOf(fam + '|' + name);
+    if k < 0 then Result := nil else Result := TStyleInfo(infos.Objects[k]);
+  end;
+
+  function RealName(const fam, name: string): string;
+  var
+    inf: TStyleInfo;
+  begin
+    if name = '' then Exit('');
+    inf := FindInfo(fam, name);
+    if (inf <> nil) and (inf.Display <> '') then Result := inf.Display else Result := DecName(name);
+    if (fam = 'paragraph') and (Result = 'Standard') then Result := 'Normal';
+  end;
+
+  { the font size of a style in half points, following percentages up the basedOn chain }
+  function EffSize(inf: TStyleInfo; depth: Integer): Integer;
+  var
+    par: TStyleInfo;
+    base: Integer;
+  begin
+    Result := 0;
+    if cfSize in inf.Char.Has then Exit(inf.Char.SizeHalfPt);
+    if (inf.SizePct > 0) and (depth < 16) then
+    begin
+      par := FindInfo(inf.Family, inf.Parent);
+      if par <> nil then base := EffSize(par, depth + 1) else base := 0;
+      if base = 0 then base := Doc.DefaultAttrs.SizeHalfPt;
+      Result := base * inf.SizePct div 100;
+    end;
+  end;
+
+  procedure DefineNamedStyles;
+  var
+    k, sz: Integer;
+    inf: TStyleInfo;
+    d: TStyleDef;
+  begin
+    for k := 0 to infos.Count - 1 do
+    begin
+      inf := TStyleInfo(infos.Objects[k]);
+      if inf.Auto then Continue;
+      d := Default(TStyleDef);
+      d.Name := RealName(inf.Family, inf.Name);
+      if inf.Family = 'paragraph' then d.Kind := skParagraph else d.Kind := skCharacter;
+      d.BasedOn := RealName(inf.Family, inf.Parent);
+      d.NextStyle := RealName(inf.Family, inf.Next);
+      d.Role := inf.Role;
+      d.OutlineLevel := inf.Outline;
+      if (d.Role = '') and (inf.Outline > 0) then d.Role := 'heading';
+      d.Char := inf.Char;
+      sz := EffSize(inf, 0);
+      if sz > 0 then begin Include(d.Char.Has, cfSize); d.Char.SizeHalfPt := sz; end;
+      if d.Kind = skParagraph then d.Para := inf.Para;
+      d.Parts := inf.Parts;
+      d.Extra := inf.Extra;
+      Doc.DefineStyle(d);
+    end;
+  end;
+
+  { ---- body }
+
+  procedure AddPara(el: TDOMElement);
+  var
+    P: TPara;
+    sname: string;
+    inf: TStyleInfo;
+    prevSpace, lineBreak, haveEmpty: Boolean;
+    f0, emptyFmt: TRunFormat;
+
+    procedure Emit(const t: UnicodeString; const f: TRunFormat);
+    begin
+      if t = '' then Exit;
+      SetLength(P.Runs, Length(P.Runs) + 1);
+      P.Runs[High(P.Runs)].Text := t;
+      P.Runs[High(P.Runs)].Fmt := f;
+    end;
+
+    function SpanFormat(span: TDOMElement; const outer: TRunFormat): TRunFormat;
+    var
+      si: TStyleInfo;
+      nm: string;
+    begin
+      Result := outer;
+      nm := Attr(span, 'text:style-name');
+      if nm = '' then Exit;
+      si := FindInfo('text', nm);
+      if si = nil then begin Result.Style := DecName(nm); Exit; end;
+      if si.Auto then
+      begin
+        if si.Parent <> '' then Result.Style := RealName('text', si.Parent);
+        Result.Props := OverlayChar(Result.Props, si.Char, []);
+      end
+      else Result.Style := RealName('text', nm);
+    end;
+
+    procedure Walk(node: TDOMNode; const f: TRunFormat);
+    var
+      c: TDOMNode;
+      t, buf: UnicodeString;
+      k, cnt: Integer;
+      tag: string;
+    begin
+      c := node.FirstChild;
+      while c <> nil do
+      begin
+        case c.NodeType of
+          TEXT_NODE, CDATA_SECTION_NODE:
+            begin
+              t := c.NodeValue;
+              buf := '';
+              for k := 1 to Length(t) do
+                if (t[k] = ' ') or (t[k] = #9) or (t[k] = #10) or (t[k] = #13) then
+                begin
+                  if not prevSpace then begin buf := buf + ' '; prevSpace := True; end;
+                end
+                else begin buf := buf + t[k]; prevSpace := False; end;
+              Emit(buf, f);
+            end;
+          ELEMENT_NODE:
+            begin
+              tag := TagOf(c);
+              if tag = 'text:span' then
+              begin
+                if c.FirstChild = nil then begin emptyFmt := SpanFormat(TDOMElement(c), f); haveEmpty := True; end
+                else Walk(c, SpanFormat(TDOMElement(c), f));
+              end
+              else if tag = 'text:s' then
+              begin
+                cnt := StrToIntDef(Attr(TDOMElement(c), 'text:c'), 1);
+                Emit(UnicodeString(StringOfChar(' ', cnt)), f);
+                prevSpace := False;
+              end
+              else if tag = 'text:tab' then begin Emit(#9, f); prevSpace := False; end
+              else if tag = 'text:line-break' then
+              begin
+                Emit(' ', f);
+                prevSpace := True;
+                lineBreak := True;
+              end
+              else if (tag = 'text:note') or (tag = 'office:annotation') then Warn('notes and comments were skipped')
+              else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
+              else if (tag = 'text:bookmark') or (tag = 'text:bookmark-start') or (tag = 'text:bookmark-end') or
+                      (tag = 'text:soft-page-break') then
+              else
+              begin
+                if tag = 'text:a' then Warn('links were turned into plain text');
+                Walk(c, f);
+              end;
+            end;
+        end;
+        c := c.NextSibling;
+      end;
+    end;
+
+  begin
+    P := Default(TPara);
+    P.StyleName := 'Normal';
+    f0 := EmptyFormat;
+    sname := Attr(el, 'text:style-name');
+    if sname <> '' then
+    begin
+      inf := FindInfo('paragraph', sname);
+      if inf = nil then P.StyleName := DecName(sname)
+      else if inf.Auto then
+      begin
+        if inf.Parent <> '' then P.StyleName := RealName('paragraph', inf.Parent);
+        P.Direct := inf.Para;
+        f0.Props := inf.Char;
+      end
+      else P.StyleName := RealName('paragraph', sname);
+    end;
+    prevSpace := True;
+    lineBreak := False;
+    haveEmpty := False;
+    emptyFmt := f0;
+    Walk(el, f0);
+    if lineBreak then Warn('line breaks were turned into spaces');
+    if Length(P.Runs) = 0 then
+    begin
+      SetLength(P.Runs, 1);
+      if haveEmpty then P.Runs[0].Fmt := emptyFmt else P.Runs[0].Fmt := f0;
+    end;
+    SetLength(paras, Length(paras) + 1);
+    paras[High(paras)] := P;
+  end;
+
+  procedure WalkBlocks(node: TDOMNode);
+  var
+    c: TDOMNode;
+    tag: string;
+  begin
+    c := node.FirstChild;
+    while c <> nil do
+    begin
+      if c.NodeType = ELEMENT_NODE then
+      begin
+        tag := TagOf(c);
+        if (tag = 'text:p') or (tag = 'text:h') then AddPara(TDOMElement(c))
+        else if Copy(tag, 1, 9) = 'text:list' then begin Warn('list markers and numbering were dropped'); WalkBlocks(c); end
+        else if Copy(tag, 1, 6) = 'table:' then begin Warn('tables were turned into plain paragraphs'); WalkBlocks(c); end
+        else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
+        else if (Copy(tag, 1, 5) = 'text:') and ((Copy(tag, Length(tag) - 5, 6) = '-decls') or (tag = 'text:tracked-changes')) then
+        else if tag = 'office:forms' then
+        else WalkBlocks(c);
+      end;
+      c := c.NextSibling;
+    end;
+  end;
+
+begin
+  sink := TZipSink.Create;
+  uz := TUnZipper.Create;
+  infos := TStringList.Create;
+  infos.CaseSensitive := True;
+  fonts := TStringList.Create;
+  sdoc := nil;
+  cdoc := nil;
+  paras := nil;
+  haveDef := False;
+  defChar := Default(TCharProps);
+  defPara := Default(TParaProps);
+  try
+    uz.FileName := FileName;
+    uz.OnCreateStream := @sink.OnCreate;
+    uz.OnDoneStream := @sink.OnDone;
+    uz.UnZipAllFiles;
+    if sink.Get('content.xml') = nil then raise Exception.Create('Not an OpenDocument text file (no content.xml)');
+    cdoc := ParseXml(sink.Get('content.xml'));
+    if sink.Get('styles.xml') <> nil then sdoc := ParseXml(sink.Get('styles.xml'));
+
+    if sdoc <> nil then ReadFonts(sdoc.DocumentElement);
+    ReadFonts(cdoc.DocumentElement);
+    if sdoc <> nil then ParseStyleList(ChildEl(sdoc.DocumentElement, 'office:styles'), False);
+    ParseStyleList(ChildEl(cdoc.DocumentElement, 'office:styles'), False);
+    ParseStyleList(ChildEl(cdoc.DocumentElement, 'office:automatic-styles'), True);
+
+    saved := Doc.OnChange;
+    Doc.OnChange := nil;
+    try
+      Doc.ResetStyles;
+      if haveDef then
+      begin
+        Doc.DefaultAttrs := ApplyDefaults(Doc.DefaultAttrs, defChar);
+        Doc.DefaultStyle := ApplyParaDefaults(Doc.DefaultStyle, defPara);
+      end;
+      DefineNamedStyles;
+      root := ChildEl(ChildEl(cdoc.DocumentElement, 'office:body'), 'office:text');
+      if root <> nil then WalkBlocks(root);
+    finally
+      Doc.OnChange := saved;
+    end;
+    Doc.ReplaceAll(paras);
+  finally
+    for i := 0 to infos.Count - 1 do infos.Objects[i].Free;
+    infos.Free;
+    fonts.Free;
+    sdoc.Free;
+    cdoc.Free;
+    uz.Free;
+    sink.Free;
+  end;
+end;
+
+initialization
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+end.
