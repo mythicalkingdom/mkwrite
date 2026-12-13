@@ -402,6 +402,12 @@ begin
   Flush;
 end;
 
+function ImageFileName(Id: Integer; const Mime: string): string;
+begin
+  if Mime = 'image/png' then Result := 'Pictures/img' + IntToStr(Id) + '.png'
+  else Result := 'Pictures/img' + IntToStr(Id) + '.jpg';
+end;
+
 function NewDocRoot(const tag: string; out doc: TXMLDocument): TDOMElement;
 begin
   doc := TXMLDocument.Create;
@@ -412,6 +418,7 @@ begin
   Result.SetAttribute('xmlns:text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
   Result.SetAttribute('xmlns:fo', 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0');
   Result.SetAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  Result.SetAttribute('xmlns:draw', 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0');
   Result.SetAttribute('xmlns:table', 'urn:oasis:names:tc:opendocument:xmlns:table:1.0');
   Result.SetAttribute('xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0');
   Result.SetAttribute('xmlns:mkw', NS_MKW);
@@ -498,6 +505,10 @@ var
   i, j, k: Integer;
   autoP: array of TAutoPara;
   autoT: array of TAutoText;
+  pics: string;
+  ims: TMemoryStream;
+  imStreams: TList;
+  usedImages: array of Integer;    { the pictures in the text: each goes into Pictures/ once }
   colWidths: array of Integer;     { the table columns widths in use: each gets a style }
   ms, mc, mm, mmime: TMemoryStream;
   z: TZipper;
@@ -580,6 +591,41 @@ var
       items[n] := NewEl(cd, lists[n], 'text:list-item');
     end;
 
+    { a picture is a frame anchored as a character: it stays in the line like a letter }
+    procedure WriteImage(host: TDOMElement; const Fmt: TRunFormat);
+    var
+      n: Integer;
+      known: Boolean;
+      fr, im, dsc: TDOMElement;
+      d2: TDocImage;
+    begin
+      known := False;
+      for n := 0 to High(usedImages) do
+        if usedImages[n] = Fmt.Image then known := True;
+      if not known then
+      begin
+        SetLength(usedImages, Length(usedImages) + 1);
+        usedImages[High(usedImages)] := Fmt.Image;
+      end;
+      d2 := Doc.ImageAt(Fmt.Image);
+      fr := NewEl(cd, host, 'draw:frame');
+      fr.SetAttribute('draw:style-name', 'MkwImage');
+      fr.SetAttribute('draw:name', W('Image' + IntToStr(Fmt.Image)));
+      fr.SetAttribute('text:anchor-type', 'as-char');
+      fr.SetAttribute('svg:width', W(FormatFloat('0.####', Fmt.ImgW / 1440, FS) + 'in'));
+      fr.SetAttribute('svg:height', W(FormatFloat('0.####', Fmt.ImgH / 1440, FS) + 'in'));
+      im := NewEl(cd, fr, 'draw:image');
+      im.SetAttribute('xlink:href', W(ImageFileName(Fmt.Image, d2.Mime)));
+      im.SetAttribute('xlink:type', 'simple');
+      im.SetAttribute('xlink:show', 'embed');
+      im.SetAttribute('xlink:actuate', 'onLoad');
+      if d2.Alt <> '' then
+      begin
+        dsc := NewEl(cd, fr, 'svg:desc');
+        dsc.AppendChild(cd.CreateTextNode(W(d2.Alt)));
+      end;
+    end;
+
     procedure WriteOne(i: Integer);
     var
       j: Integer;
@@ -639,7 +685,12 @@ var
           target := NewEl(cd, host, 'text:span');
           target.SetAttribute('text:style-name', W(tname));
         end;
-        if R.Fmt.Field <> fkNone then
+        if R.Fmt.Image <> 0 then
+        begin
+          WriteImage(target, R.Fmt);
+          prevSpace := False;
+        end
+        else if R.Fmt.Field <> fkNone then
         begin
           if R.Fmt.Field = fkPage then ftag := 'text:page-number' else ftag := 'text:page-count';
           fe := NewEl(cd, target, ftag);
@@ -784,6 +835,20 @@ begin
       if autoT[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoT[k].Parent));
       WriteCharProps(cdoc, e, autoT[k].Props);
     end;
+    if Length(usedImages) > 0 then
+    begin
+      e := NewEl(cdoc, auto, 'style:style');
+      e.SetAttribute('style:name', 'MkwImage');
+      e.SetAttribute('style:family', 'graphic');
+      ds := NewEl(cdoc, e, 'style:graphic-properties');
+      ds.SetAttribute('style:vertical-pos', 'top');
+      ds.SetAttribute('style:vertical-rel', 'baseline');
+      ds.SetAttribute('style:horizontal-pos', 'center');
+      ds.SetAttribute('style:horizontal-rel', 'paragraph');
+      ds.SetAttribute('style:wrap', 'none');
+      ds.SetAttribute('fo:margin-left', '0in');
+      ds.SetAttribute('fo:margin-right', '0in');
+    end;
     { table styles: the table itself, the cells with and without borders, a style for the width of each column }
     if Length(colWidths) > 0 then
     begin
@@ -839,14 +904,20 @@ begin
   mm := TMemoryStream.Create;
   mmime := TMemoryStream.Create;
   z := TZipper.Create;
+  imStreams := TList.Create;
   try
     PutString(mmime, MIME);
+    pics := '';
+    for k := 0 to High(usedImages) do
+      pics := pics + ' <manifest:file-entry manifest:full-path="' + ImageFileName(usedImages[k], Doc.ImageAt(usedImages[k]).Mime) +
+        '" manifest:media-type="' + Doc.ImageAt(usedImages[k]).Mime + '"/>'#10;
     PutString(mm,
       '<?xml version="1.0" encoding="UTF-8"?>'#10 +
       '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">'#10 +
       ' <manifest:file-entry manifest:full-path="/" manifest:media-type="' + MIME + '"/>'#10 +
       ' <manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'#10 +
       ' <manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/>'#10 +
+      pics +
       '</manifest:manifest>'#10);
     mmime.Position := 0;
     mm.Position := 0;
@@ -857,9 +928,20 @@ begin
     z.Entries.AddFileEntry(mm, 'META-INF/manifest.xml');
     z.Entries.AddFileEntry(mc, 'content.xml');
     z.Entries.AddFileEntry(ms, 'styles.xml');
+    for k := 0 to High(usedImages) do
+    begin
+      ims := TMemoryStream.Create;
+      imStreams.Add(ims);
+      if Length(Doc.ImageAt(usedImages[k]).Data) > 0 then
+        ims.WriteBuffer(Doc.ImageAt(usedImages[k]).Data[1], Length(Doc.ImageAt(usedImages[k]).Data));
+      ims.Position := 0;
+      z.Entries.AddFileEntry(ims, ImageFileName(usedImages[k], Doc.ImageAt(usedImages[k]).Mime));
+    end;
     if FileExists(FileName) then DeleteFile(FileName);
     z.SaveToFile(FileName);
   finally
+    for k := 0 to imStreams.Count - 1 do TObject(imStreams[k]).Free;
+    imStreams.Free;
     z.Free;
     mm.Free;
     mmime.Free;
@@ -972,6 +1054,7 @@ var
   sink: TZipSink;
   uz: TUnZipper;
   sdoc, cdoc: TXMLDocument;
+  imageIds: TStringList;                     { href of a picture in the file = its number in the document }
   colStyles: TStringList;                    { table-column style name = width in twips }
   borderedCells: TStringList;                { names of cell styles that have a border }
   tableSeq: Integer;                         { tables so far in the body }
@@ -1376,6 +1459,52 @@ var
       P.Runs[High(P.Runs)].Fmt := f;
     end;
 
+    { a picture: kept where it is in the text, at its size; one that was floating or anchored to the page is put in the text }
+    procedure Frame(fr: TDOMElement; const f: TRunFormat);
+    var
+      im: TDOMNode;
+      href: string;
+      ms: TMemoryStream;
+      data: RawByteString;
+      id, k, w, h: Integer;
+      ff: TRunFormat;
+      alt: TDOMNode;
+    begin
+      im := ChildEl(fr, 'draw:image');
+      if im = nil then begin Warn('drawings and text boxes were skipped'); Exit; end;
+      href := Attr(TDOMElement(im), 'xlink:href');
+      id := 0;
+      k := imageIds.IndexOf(href);
+      if k >= 0 then id := PtrInt(imageIds.Objects[k])
+      else
+      begin
+        ms := sink.Get(href);
+        if ms <> nil then
+        begin
+          SetLength(data, ms.Size);
+          if ms.Size > 0 then ms.ReadBuffer(data[1], ms.Size);
+          alt := ChildEl(fr, 'svg:desc');
+          if alt = nil then alt := ChildEl(fr, 'svg:title');
+          if alt <> nil then id := Doc.AddImage(data, string(UTF8Encode(UnicodeString(alt.TextContent))))
+          else id := Doc.AddImage(data, '');
+          if id > 0 then imageIds.AddObject(href, TObject(PtrInt(id)));
+        end;
+      end;
+      if id = 0 then begin Warn('pictures that are not PNG or JPEG files were skipped'); Exit; end;
+      if not (ParseLen(Attr(fr, 'svg:width'), w) and ParseLen(Attr(fr, 'svg:height'), h)) then begin w := 0; h := 0; end;
+      ff := f;
+      if (Attr(fr, 'text:anchor-type') <> 'as-char') and (Attr(fr, 'text:anchor-type') <> '') then
+        Warn('pictures that float were put in the text');
+      if w <= 0 then w := Doc.ImageAt(id).PxW * 15;
+      if h <= 0 then h := Round(w * Doc.ImageAt(id).PxH / Doc.ImageAt(id).PxW);
+      ff.Field := fkNone;
+      ff.Image := id;
+      ff.ImgW := w;
+      ff.ImgH := h;
+      Emit(UnicodeString(ImageChar), ff);
+      prevSpace := False;
+    end;
+
     function SpanFormat(span: TDOMElement; const outer: TRunFormat): TRunFormat;
     var
       si: TStyleInfo;
@@ -1447,7 +1576,8 @@ var
                 lineBreak := True;
               end
               else if (tag = 'text:note') or (tag = 'office:annotation') then Warn('notes and comments were skipped')
-              else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
+              else if tag = 'draw:frame' then Frame(TDOMElement(c), f)
+              else if Copy(tag, 1, 5) = 'draw:' then Warn('drawings were skipped')
               else if (tag = 'text:bookmark') or (tag = 'text:bookmark-start') or (tag = 'text:bookmark-end') or
                       (tag = 'text:soft-page-break') then
               else
@@ -1741,6 +1871,7 @@ begin
   fonts := TStringList.Create;
   listStyles := TStringList.Create;
   colStyles := TStringList.Create;
+  imageIds := TStringList.Create;
   borderedCells := TStringList.Create;
   tableSeq := 0;
   needPara := False;
@@ -1779,6 +1910,7 @@ begin
     Doc.OnChange := nil;
     try
       Doc.ResetStyles;
+      Doc.ClearImages;
       if haveDef then
       begin
         Doc.DefaultAttrs := ApplyDefaults(Doc.DefaultAttrs, defChar);
@@ -1827,6 +1959,7 @@ begin
     fonts.Free;
     listStyles.Free;
     colStyles.Free;
+    imageIds.Free;
     borderedCells.Free;
     sdoc.Free;
     cdoc.Free;

@@ -3,6 +3,21 @@ program odt_test;
 uses SysUtils, Classes, Math, uRich, uOdt;
 var
   fails: Integer = 0;
+function LoadFile(const fn: string): RawByteString;
+var
+  fs: TFileStream;
+begin
+  Result := '';
+  if not FileExists(fn) then Exit;
+  fs := TFileStream.Create(fn, fmOpenRead);
+  try
+    SetLength(Result, fs.Size);
+    if fs.Size > 0 then fs.ReadBuffer(Result[1], fs.Size);
+  finally
+    fs.Free;
+  end;
+end;
+
 procedure Check(c: Boolean; const msg: string);
 begin
   if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
@@ -72,9 +87,12 @@ begin
     for j := 0 to d.RunCount(i) - 1 do
     begin
       r := d.Run(i, j);
-      Result += '  run [' + string(UTF8Encode(r.Text)) + '] cs=' + r.Fmt.Style + ' link=' + r.Fmt.Link + ' props:' + CP(r.Fmt.Props) + LineEnding;
+      Result += '  run [' + string(UTF8Encode(r.Text)) + '] cs=' + r.Fmt.Style + ' link=' + r.Fmt.Link + ' img=' + IntToStr(r.Fmt.Image) + 'x' + IntToStr(r.Fmt.ImgW) + 'x' + IntToStr(r.Fmt.ImgH) + ' props:' + CP(r.Fmt.Props) + LineEnding;
     end;
   end;
+  for i := 1 to d.ImageCount do
+    Result += 'image ' + IntToStr(i) + ' ' + d.ImageAt(i).Mime + ' ' + IntToStr(Length(d.ImageAt(i).Data)) + ' ' +
+      IntToStr(d.ImageAt(i).PxW) + 'x' + IntToStr(d.ImageAt(i).PxH) + ' alt=' + d.ImageAt(i).Alt + LineEnding;
 end;
 
 procedure FirstDiff(const a, b: string);
@@ -98,6 +116,7 @@ var
   at: TDocPos;
   fn, a, b: string;
   tpr: TTableProps;
+  im1, im2: Integer;
   warns: TStringList;
   pg: TPageSetup;
   pr: TParaProps;
@@ -304,6 +323,31 @@ begin
   Check(e.InTable(1) and (e.TableRows(1) = 3) and (e.TableProps(1).HeaderRows = 1) and e.TableProps(1).Borders and (e.TableProps(1).Cols[0] = 3000), 'its shape');
   e.Free;
   if ParamStr(1) = 'keep' then WriteLn('(table sample kept: ', fn, 'T.odt)') else DeleteFile(fn + 'T.odt');
+
+  { ---- images ---- }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('A picture here: '#10'and a second one'#10'in a cell');
+  im1 := d.AddImage(LoadFile('tests/data/test.png'), 'A red to blue gradient & more <b>');
+  im2 := d.AddImage(LoadFile('tests/data/test.jpg'), '');
+  d.InsertImage(DocPos(0, 16), im1, 2400, 1200, EmptyFormat);
+  d.InsertText(DocPos(0, 17), ' and text after', EmptyFormat);
+  d.InsertImage(DocPos(1, 0), im2, 1800, 2400, EmptyFormat);
+  d.InsertImage(DocPos(1, 1), im1, 3000, 1500, EmptyFormat);
+  d.SetParaStyle(1, 1, 'Normal');
+  d.ApplyPara(1, 1, ParaAlign(pgCenter));
+  d.InsertTable(2, 1, 1);
+  d.InsertImage(DocPos(3, 0), im2, 900, 1200, EmptyFormat);
+  SaveOdt(d, fn + 'I.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'I.odt', warns);
+  Check(Dump(e) = Dump(d), 'pictures survive a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check(warns.Count = 0, 'no warnings for pictures: ' + warns.Text);
+  Check((e.ImageCount = 2) and (e.ImageAt(1).Data = d.ImageAt(1).Data) and (e.ImageAt(2).Data = d.ImageAt(2).Data), 'the picture files come back byte for byte');
+  e.Free;
+  if ParamStr(1) = 'keep' then WriteLn('(picture sample kept: ', fn, 'I.odt)') else DeleteFile(fn + 'I.odt');
 
   d.Free; warns.Free;
 

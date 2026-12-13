@@ -1,6 +1,6 @@
 program layout_test;
 {$mode objfpc}{$H+}
-uses SysUtils, uRich, uLayout;
+uses Classes, SysUtils, uRich, uLayout;
 
 type
   { 6 px per character at 12 pt (scaled with the size), line height 16 px at 12 pt }
@@ -22,6 +22,21 @@ end;
 
 var
   fails: Integer = 0;
+function LoadFile(const fn: string): RawByteString;
+var
+  fs: TFileStream;
+begin
+  Result := '';
+  if not FileExists(fn) then Exit;
+  fs := TFileStream.Create(fn, fmOpenRead);
+  try
+    SetLength(Result, fs.Size);
+    if fs.Size > 0 then fs.ReadBuffer(Result[1], fs.Size);
+  finally
+    fs.Free;
+  end;
+end;
+
 procedure Check(c: Boolean; const msg: string);
 begin
   if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
@@ -47,6 +62,7 @@ var
   fh: Integer;
   dst: TParaStyle;
   tpr: TTableProps;
+  im: Integer;
   bx: array of TBox;
   ok: Boolean;
 begin
@@ -279,6 +295,41 @@ begin
     if (L.Lines[i].Page = 1) and L.Lines[i].InCell then begin k := i; Break; end;
   Check(not L.Lines[k].Repeated, 'without a header row nothing is repeated');
 
+  { ---- images ---- }
+  d.SetPlainText('before'#10#10'after');
+  im := d.AddImage(LoadFile('tests/data/test.png'), 'x');
+  d.InsertImage(DocPos(1, 0), im, 1500, 750, EmptyFormat);       { 100 x 50 px }
+  d.SetParaStyle(1, 1, 'Normal');
+  L.Run;
+  i := L.ParaFirst[1];
+  Check((L.Lines[i].Segs[0].Image = im) and (L.Lines[i].Segs[0].W = 100) and (L.Lines[i].Segs[0].ImgH = 50), 'a picture is a segment of its size');
+  Check(L.Lines[i].H >= 50, 'the line is as tall as the picture: ' + IntToStr(L.Lines[i].H));
+  Check(L.Lines[i].Asc >= 50, 'it stands on the baseline');
+  Check(L.Lines[L.ParaFirst[2]].Y >= L.Lines[i].Y + 50, 'the next paragraph follows it');
+  d.ResizeImage(DocPos(1, 0), 30000, 15000);
+  L.Run;
+  i := L.ParaFirst[1];
+  Check((L.Lines[i].Segs[0].W = 624) and (L.Lines[i].Segs[0].ImgH = 312), 'wider than the line: made smaller, same shape: ' + IntToStr(L.Lines[i].Segs[0].W));
+  d.ResizeImage(DocPos(1, 0), 3000, 60000);
+  L.Run;
+  i := L.ParaFirst[1];
+  Check(L.Lines[i].Segs[0].ImgH <= L.PageH - L.MarginT - L.MarginB, 'taller than the page: made smaller');
+  { several pictures: whole lines move to the next page, nothing splits }
+  d.ResizeImage(DocPos(1, 0), 3000, 1500);
+  for k := 1 to 12 do
+  begin
+    d.InsertText(DocPos(d.ParaCount - 1, 0), #10, EmptyFormat);
+    d.InsertImage(DocPos(d.ParaCount - 1, 0), im, 6000, 3000, EmptyFormat);
+  end;
+  L.Run;
+  Check(L.PageCount >= 2, 'pictures run onto a second page');
+  ok := True;
+  for i := 0 to High(L.Lines) do
+    if (L.Lines[i].Y + L.Lines[i].H > L.PageH - L.MarginB) and (i > 0) and (L.Lines[i].Page = L.Lines[i - 1].Page) then ok := False;
+  Check(ok, 'no line runs below the bottom margin');
+  { text typed before a picture on another paragraph leaves it where it is relative to its own paragraph }
+  d.SetPlainText('a'#10 + UnicodeString(ImageChar));
+  Check(d.ParaCount = 2, 'a plain character, not a picture');
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

@@ -81,6 +81,15 @@ begin
   Check(d.LinkAt(DocPos(0, Length(d.ParaText(0)) - 3)) = 'http://y.org', 'an autolink');
   Check(w.Count = 1, 'warns only about the image: ' + w.Text);
 
+  w.Clear;
+  ImportMarkdown(d, 'A ![the gradient](test.png "title") here, ![gone](nofile.png) and ![web](http://x.org/a.png).', w, 'tests/data');
+  Check((d.ImageCount = 1) and (d.ImageAt(1).Alt = 'the gradient') and (d.ImageAt(1).PxW = 200), 'a local picture is loaded');
+  Check((d.Run(0, 1).Fmt.Image = 1) and (d.ParaText(0)[3] = ImageChar), 'and put in the text');
+  Check(Pos('gone and web', d.ParaText(0)) > 0, 'missing and web pictures become their description: ' + d.ParaText(0));
+  Check(w.Count = 1, 'one warning for those: ' + w.Text);
+  ImportMarkdown(d, '![x](tests/data/test.jpg)', w, '');
+  Check((d.ImageCount = 1) and (d.ImageAt(1).Mime = 'image/jpeg'), 'a path from the working folder, a JPEG');
+
   Imp('a \*literal\* star'#10#10'| a | b |'#10'|---|---|'#10'| 1 | 2 |'#10#10'---'#10'end');
   Check(d.ParaText(0) = 'a *literal* star', 'escapes');
   Check(d.InTable(1) and (d.TableRows(1) = 2) and (Length(d.TableProps(1).Cols) = 2) and (d.TableProps(1).HeaderRows = 1), 'a real table with a header row');

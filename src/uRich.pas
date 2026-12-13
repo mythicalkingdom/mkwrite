@@ -27,7 +27,7 @@ unit uRich;
 
 interface
 
-uses SysUtils, Classes;
+uses SysUtils, Classes, uImage;
 
 type
   TFontFlag = (ffBold, ffItalic, ffUnderline, ffStrike);
@@ -129,7 +129,17 @@ type
     Style: string;           { character style name, '' = none }
     Props: TCharProps;
     Field: TFieldKind;       { fkNone for ordinary text; a field run is always exactly one character, FieldChar }
+    Image: Integer;          { 0 = text; else the number of a picture of the document (AddImage): a run is then exactly one character, ImageChar }
+    ImgW, ImgH: Integer;     { the size the picture is shown at, in twips }
     Link: string;            { target of a hyperlink (an address, UTF-8), '' = not a link; looks come from the character style Hyperlink }
+  end;
+
+  { a picture kept in the document file: the bytes of a PNG or JPEG file }
+  TDocImage = record
+    Data: RawByteString;
+    Mime: string;            { image/png or image/jpeg }
+    PxW, PxH: Integer;       { size in pixels }
+    Alt: string;             { text for those who cannot see it (UTF-8) }
   end;
 
   TRun = record
@@ -167,6 +177,7 @@ type
 
 const
   FieldChar: WideChar = '#';
+  ImageChar: WideChar = #$FFFC;
 
 type
   TUndoEntry = record
@@ -195,6 +206,7 @@ type
     FRoot: TRichDoc;             { nil for the document; the document for its header and footer }
     FHeader, FFooter: TRichDoc;
     FStoryStyle: string;
+    FImages: array of TDocImage;     { only on the document: headers and footers use its pictures }
     function Root: TRichDoc;
     function GetDefault: TCharAttrs;
     procedure SetDefault(const v: TCharAttrs);
@@ -311,6 +323,16 @@ type
     { editing; formats are kept consistent, undo is recorded }
     procedure SetPlainText(const s: UnicodeString);
     function InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;  { returns the end }
+    { pictures: AddImage keeps the bytes (0 if they are not a PNG or JPEG file); InsertImage puts one in the text at a
+      size in twips (0 = its natural size at 96 dpi, made to fit MaxW if that is above 0) }
+    function AddImage(const Data: RawByteString; const Alt: string): Integer;
+    function ImageCount: Integer;
+    function ImageAt(Id: Integer): TDocImage;
+    procedure SetImageAlt(Id: Integer; const Alt: string);
+    procedure ClearImages;
+    function InsertImage(p: TDocPos; Id, WTw, HTw: Integer; const Fmt: TRunFormat): TDocPos;
+    { a different size for the picture at p (a run of one character) }
+    procedure ResizeImage(p: TDocPos; WTw, HTw: Integer);
     function InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
     procedure DeleteRange(a, b: TDocPos);
     { overlay direct character properties on a range; Drop removes direct properties of those fields }
@@ -458,7 +480,7 @@ end;
 
 function FormatEqual(const a, b: TRunFormat): Boolean;
 begin
-  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
+  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Image = b.Image) and (a.ImgW = b.ImgW) and (a.ImgH = b.ImgH) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
 end;
 
 function EmptyFormat: TRunFormat;
@@ -604,7 +626,7 @@ begin
   for i := 0 to High(P.Runs) do
   begin
     if P.Runs[i].Text = '' then Continue;
-    if (Length(Res) > 0) and FormatEqual(Res[High(Res)].Fmt, P.Runs[i].Fmt) and (P.Runs[i].Fmt.Field = fkNone) then
+    if (Length(Res) > 0) and FormatEqual(Res[High(Res)].Fmt, P.Runs[i].Fmt) and (P.Runs[i].Fmt.Field = fkNone) and (P.Runs[i].Fmt.Image = 0) then
       Res[High(Res)].Text := Res[High(Res)].Text + P.Runs[i].Text
     else
       AddRun(Res, P.Runs[i].Text, P.Runs[i].Fmt);
@@ -811,6 +833,7 @@ begin
   end;
   SetLength(FParas, 1);
   FParas[0] := NewEmptyPara(FStoryStyle, EmptyFormat);
+  if FRoot = nil then FImages := nil;
   FUndo := nil;
   FRedo := nil;
   Changed;
@@ -1665,10 +1688,103 @@ end;
 function TRichDoc.InsertText(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;
 var
   f: TRunFormat;
+  txt: UnicodeString;
+  k: Integer;
 begin
   f := Fmt;
   f.Field := fkNone;      { typing next to a field does not continue the field }
-  Result := InsertRaw(p, s, f);
+  f.Image := 0;
+  f.ImgW := 0;
+  f.ImgH := 0;
+  { a picture's place holder is no text: it is dropped from what is typed or pasted }
+  txt := s;
+  k := Pos(ImageChar, txt);
+  while k > 0 do
+  begin
+    Delete(txt, k, 1);
+    k := Pos(ImageChar, txt);
+  end;
+  Result := InsertRaw(p, txt, f);
+end;
+
+function TRichDoc.AddImage(const Data: RawByteString; const Alt: string): Integer;
+var
+  w, h: Integer;
+  mime: string;
+  R: TRichDoc;
+begin
+  Result := 0;
+  if not ImageInfo(Data, mime, w, h) then Exit;
+  R := Root;
+  SetLength(R.FImages, Length(R.FImages) + 1);
+  R.FImages[High(R.FImages)].Data := Data;
+  R.FImages[High(R.FImages)].Mime := mime;
+  R.FImages[High(R.FImages)].PxW := w;
+  R.FImages[High(R.FImages)].PxH := h;
+  R.FImages[High(R.FImages)].Alt := Alt;
+  Result := Length(R.FImages);
+end;
+
+function TRichDoc.ImageCount: Integer;
+begin
+  Result := Length(Root.FImages);
+end;
+
+function TRichDoc.ImageAt(Id: Integer): TDocImage;
+begin
+  if (Id >= 1) and (Id <= Length(Root.FImages)) then Result := Root.FImages[Id - 1]
+  else Result := Default(TDocImage);
+end;
+
+procedure TRichDoc.SetImageAlt(Id: Integer; const Alt: string);
+begin
+  if (Id >= 1) and (Id <= Length(Root.FImages)) then Root.FImages[Id - 1].Alt := Alt;
+end;
+
+procedure TRichDoc.ClearImages;
+begin
+  Root.FImages := nil;
+end;
+
+function TRichDoc.InsertImage(p: TDocPos; Id, WTw, HTw: Integer; const Fmt: TRunFormat): TDocPos;
+var
+  f: TRunFormat;
+  im: TDocImage;
+begin
+  Result := p;
+  if (Id < 1) or (Id > Length(Root.FImages)) then Exit;
+  im := Root.FImages[Id - 1];
+  if WTw <= 0 then WTw := im.PxW * 15;
+  if HTw <= 0 then HTw := Round(WTw * im.PxH / im.PxW);
+  f := Fmt;
+  f.Field := fkNone;
+  f.Image := Id;
+  f.ImgW := WTw;
+  f.ImgH := HTw;
+  Result := InsertRaw(p, UnicodeString(ImageChar), f);
+end;
+
+procedure TRichDoc.ResizeImage(p: TDocPos; WTw, HTw: Integer);
+var
+  Res: TParaArray;
+  k, n, off: Integer;
+begin
+  if (p.Para < 0) or (p.Para >= Length(FParas)) or (WTw < 60) or (HTw < 60) then Exit;
+  Res := Copy(FParas, p.Para, 1);
+  Res[0].Runs := Copy(Res[0].Runs, 0, Length(Res[0].Runs));      { not shared with the paragraph that undo keeps }
+  off := 0;
+  for k := 0 to High(Res[0].Runs) do
+  begin
+    n := Length(Res[0].Runs[k].Text);
+    if (off = p.Offset) and (Res[0].Runs[k].Fmt.Image <> 0) then
+    begin
+      Res[0].Runs[k].Fmt.ImgW := WTw;
+      Res[0].Runs[k].Fmt.ImgH := HTw;
+      ReplaceParas(p.Para, 1, Res);
+      Exit;
+    end;
+    Inc(off, n);
+  end;
 end;
 
 function TRichDoc.InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;

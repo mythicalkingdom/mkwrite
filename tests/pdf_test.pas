@@ -6,6 +6,22 @@ uses SysUtils, Classes, uRich, uPdf;
 
 var
   fails: Integer = 0;
+  im, im2: Integer;
+function LoadFile(const fn: string): RawByteString;
+var
+  fs: TFileStream;
+begin
+  Result := '';
+  if not FileExists(fn) then Exit;
+  fs := TFileStream.Create(fn, fmOpenRead);
+  try
+    SetLength(Result, fs.Size);
+    if fs.Size > 0 then fs.ReadBuffer(Result[1], fs.Size);
+  finally
+    fs.Free;
+  end;
+end;
+
 procedure Check(c: Boolean; const msg: string);
 begin
   if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
@@ -106,6 +122,22 @@ begin
     Check((Pos('cellone', txt) > 0) and (Pos('cellfour', txt) > 0) and (Pos('Below', txt) > 0), 'table text is in the PDF: ' + txt);
     Check((Pos('cellone', txt) < Pos('celltwo', txt)) and (Pos('celltwo', txt) < Pos('cellfour', txt)), 'in reading order');
     Check(Pos('cellone', txt) < Pos('cellthree', txt), 'row by row');
+  end;
+  d.Free;
+  { pictures }
+  d := TRichDoc.Create;
+  d.SetPlainText('Before the picture'#10'x'#10'After the pictures');
+  im := d.AddImage(LoadFile('tests/data/test.png'), 'png');
+  im2 := d.AddImage(LoadFile('tests/data/test.jpg'), 'jpg');
+  d.InsertImage(DocPos(1, 0), im, 3000, 1500, EmptyFormat);
+  d.InsertImage(DocPos(1, 1), im2, 1500, 2000, EmptyFormat);
+  d.DeleteRange(DocPos(1, 2), DocPos(1, 3));
+  fn := 'build/test/pics.pdf';
+  ExportPdf(d, fn);
+  if Sh('pdfinfo ' + fn, 'build/test/info3.txt') <> '' then
+  begin
+    txt := Sh('pdfimages -list ' + fn, 'build/test/img.txt');
+    if txt <> '' then Check((Pos(' 200   100 ', txt) > 0) and (Pos(' 120   160 ', txt) > 0), 'both pictures are in the PDF: ' + txt);
   end;
   d.Free;
   if fails = 0 then WriteLn('all pdf tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

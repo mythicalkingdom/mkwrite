@@ -35,6 +35,8 @@ type
     FDragOff: Integer;
     FLayout: TLayout;
     FMeasure: TCanvasMeasurer;
+    FPics: array of TBGRABitmap;      { decoded pictures of the document, by number }
+    FPicData: array of RawByteString; { the bytes each was made from: a different document has different bytes }
     FDirty: Boolean;
     FScrollY: Integer;
     FAnchor, FCaret: TDocPos;
@@ -56,6 +58,7 @@ type
     procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs);
     function ThumbRect(out R: TRect): Boolean;
     procedure DragBarTo(Y: Integer);
+    procedure DrawPicture(B: TBGRABitmap; Id, x, y, w, h: Integer);
     procedure DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
     procedure DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
     function InHeaderFooterArea(x, y: Integer): Boolean;
@@ -142,6 +145,10 @@ type
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
     procedure SetLineSpacing(Percent: Integer);     { of the paragraphs of the selection }
     procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
+    { pictures }
+    function InsertPicture(const FileName: string; out Err: string): Boolean;     { at the caret, at its natural size or the width of the text }
+    function PictureAtSelection(out Id, WTw, HTw: Integer): Boolean;              { the selection is exactly one picture }
+    procedure SetPictureSize(WTw, HTw: Integer; const Alt: string);                { of the selected picture }
     function InTable: Boolean;                          { the caret is in a table cell }
     procedure InsertTable(Rows, Cols: Integer);         { after the paragraph of the caret }
     procedure TableCommand(Op: TTableOp);
@@ -226,10 +233,13 @@ begin
 end;
 
 destructor TRichView.Destroy;
+var
+  i: Integer;
 begin
   FDoc.OnChange := nil;
   FLayout.Free;
   FMeasure.Free;
+  for i := 0 to High(FPics) do FPics[i].Free;
   if FOwnsDoc then FDoc.Free;
   FBmp.Free;
   FMz.Free;
@@ -269,6 +279,45 @@ begin
   CaretMoved;
 end;
 
+procedure TRichView.DrawPicture(B: TBGRABitmap; Id, x, y, w, h: Integer);
+var
+  ms: TMemoryStream;
+  src: TBGRABitmap;
+  im: TDocImage;
+begin
+  if (Id < 1) or (Id > FDoc.ImageCount) then Exit;
+  if Length(FPics) < Id then
+  begin
+    SetLength(FPics, Id);
+    SetLength(FPicData, Id);
+  end;
+  im := FDoc.ImageAt(Id);
+  if (FPics[Id - 1] = nil) or (Pointer(FPicData[Id - 1]) <> Pointer(im.Data)) then
+  begin
+    FreeAndNil(FPics[Id - 1]);
+    FPicData[Id - 1] := im.Data;
+    ms := TMemoryStream.Create;
+    try
+      ms.WriteBuffer(im.Data[1], Length(im.Data));
+      ms.Position := 0;
+      try
+        FPics[Id - 1] := TBGRABitmap.Create(ms);
+      except
+        FPics[Id - 1] := nil;
+      end;
+    finally
+      ms.Free;
+    end;
+  end;
+  src := FPics[Id - 1];
+  if src = nil then
+  begin
+    B.Rectangle(x, y, x + w, y + h, BGRA(160, 160, 160), dmSet);       { a picture that cannot be read }
+    Exit;
+  end;
+  B.StretchPutImage(Rect(x, y, x + w, y + h), src, dmDrawWithTransparency);
+end;
+
 procedure TRichView.DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
 var
   i, n, asc, dsc: Integer;
@@ -285,6 +334,12 @@ begin
     end;
     for n := 0 to High(Arr[i].Segs) do
     begin
+      if Arr[i].Segs[n].Image <> 0 then
+      begin
+        DrawPicture(B, Arr[i].Segs[n].Image, ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - Arr[i].Segs[n].ImgH,
+          Arr[i].Segs[n].W, Arr[i].Segs[n].ImgH);
+        Continue;
+      end;
       BmpFont(B, Arr[i].Segs[n].Attrs);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
       B.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Segs[n].Text),
@@ -612,6 +667,14 @@ begin
     end;
     for n := 0 to High(L.Segs) do
     begin
+      if L.Segs[n].Image <> 0 then
+      begin
+        DrawPicture(FBmp, L.Segs[n].Image, pl + L.X0 + L.Segs[n].X, ly + L.Asc - L.Segs[n].ImgH, L.Segs[n].W, L.Segs[n].ImgH);
+        { a selected picture is tinted, so it can be seen to be selected }
+        if sel and (FDoc.Compare(DocPos(L.Para, L.Segs[n].StartOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.Segs[n].EndOff), sb) <= 0) then
+          FBmp.FillRect(pl + L.X0 + L.Segs[n].X, ly + L.Asc - L.Segs[n].ImgH, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.Asc, PixA(Theme.Accent, 90), dmDrawWithTransparency);
+        Continue;
+      end;
       if L.Segs[n].IsField then      { shade fields so they read as fields }
         FBmp.FillRect(pl + L.X0 + L.Segs[n].X, ly, pl + L.X0 + L.Segs[n].X + L.Segs[n].W, ly + L.H, BGRA(0, 0, 0, 28), dmDrawWithTransparency);
       BmpFont(FBmp, L.Segs[n].Attrs);
@@ -1100,6 +1163,83 @@ begin
   StateChanged;
 end;
 
+function TRichView.InsertPicture(const FileName: string; out Err: string): Boolean;
+var
+  fs: TFileStream;
+  data: RawByteString;
+  id, w, bodyW: Integer;
+  ps: TPageSetup;
+  im: TDocImage;
+begin
+  Result := False;
+  Err := '';
+  try
+    fs := TFileStream.Create(FileName, fmOpenRead or fmShareDenyWrite);
+    try
+      if fs.Size > 40 * 1024 * 1024 then begin Err := 'The file is too large (over 40 MB)'; Exit; end;
+      SetLength(data, fs.Size);
+      if fs.Size > 0 then fs.ReadBuffer(data[1], fs.Size);
+    finally
+      fs.Free;
+    end;
+  except
+    on E: Exception do begin Err := E.Message; Exit; end;
+  end;
+  id := FDoc.AddImage(data, ChangeFileExt(ExtractFileName(FileName), ''));
+  if id = 0 then begin Err := 'Only PNG and JPEG pictures can be inserted'; Exit; end;
+  im := FDoc.ImageAt(id);
+  ps := FDoc.PageSetup;
+  bodyW := ps.Width - ps.MarginLeft - ps.MarginRight;
+  w := im.PxW * 15;
+  if w > bodyW then w := bodyW;
+  FTyping := False;
+  if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+  FCaret := FDoc.InsertImage(FCaret, id, w, 0, InsertFormat);
+  FAnchor := FCaret;
+  FGoalX := -1;
+  FPendingValid := False;
+  CaretMoved;
+  Result := True;
+end;
+
+function TRichView.PictureAtSelection(out Id, WTw, HTw: Integer): Boolean;
+var
+  a, b: TDocPos;
+  k, off, n: Integer;
+begin
+  Result := False;
+  Id := 0;
+  WTw := 0;
+  HTw := 0;
+  SelBounds(a, b);
+  if (a.Para <> b.Para) or (b.Offset - a.Offset <> 1) then Exit;
+  off := 0;
+  for k := 0 to FDoc.RunCount(a.Para) - 1 do
+  begin
+    n := Length(FDoc.Run(a.Para, k).Text);
+    if (off = a.Offset) and (FDoc.Run(a.Para, k).Fmt.Image <> 0) then
+    begin
+      Id := FDoc.Run(a.Para, k).Fmt.Image;
+      WTw := FDoc.Run(a.Para, k).Fmt.ImgW;
+      HTw := FDoc.Run(a.Para, k).Fmt.ImgH;
+      Exit(True);
+    end;
+    Inc(off, n);
+  end;
+end;
+
+procedure TRichView.SetPictureSize(WTw, HTw: Integer; const Alt: string);
+var
+  id, w, h: Integer;
+  a, b: TDocPos;
+begin
+  if not PictureAtSelection(id, w, h) then Exit;
+  SelBounds(a, b);
+  FTyping := False;
+  FDoc.SetImageAlt(id, Alt);
+  FDoc.ResizeImage(a, WTw, HTw);
+end;
+
 function TRichView.InTable: Boolean;
 begin
   Result := FDoc.InTable(FCaret.Para);
@@ -1364,6 +1504,8 @@ procedure TRichView.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: In
 var
   tr: TRect;
   pos: TDocPos;
+  li, n, mx, my: Integer;
+  ln: TLine;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
@@ -1389,6 +1531,25 @@ begin
   end;
   SetCaret(PosFromXY(X, Y), ssShift in Shift);
   FDragging := True;
+  { a click on a picture selects it }
+  if not (ssShift in Shift) then
+  begin
+    EnsureLayout;
+    mx := X - PageLeft;
+    my := Y + FScrollY;
+    li := FLayout.LineAtXY(PageAtY(my), mx, my - PageTop(PageAtY(my)));
+    ln := FLayout.Lines[li];
+    for n := 0 to High(ln.Segs) do
+      if (ln.Segs[n].Image <> 0) and (mx >= ln.X0 + ln.Segs[n].X) and (mx < ln.X0 + ln.Segs[n].X + ln.Segs[n].W) and
+         (my >= LineTop(ln) + ln.Asc - ln.Segs[n].ImgH) and (my < LineTop(ln) + ln.Asc) then
+      begin
+        FAnchor := DocPos(ln.Para, ln.Segs[n].StartOff);
+        FCaret := DocPos(ln.Para, ln.Segs[n].EndOff);
+        FDragging := False;
+        CaretMoved;
+        Break;
+      end;
+  end;
 end;
 
 procedure TRichView.MouseMove(Shift: TShiftState; X, Y: Integer);

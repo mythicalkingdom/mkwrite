@@ -13,7 +13,7 @@ unit uMarkdown;
     `code`                          character style Code
     ~~strike~~                      direct strike-through
     [text](url), <url>              a hyperlink (character style Hyperlink)
-    ![alt](url)                     the alt text (there are no images yet)
+    ![alt](file)                    a picture, when it is a PNG or JPEG file that can be found; else the alt text
     tables                          real tables: the first row is the header row
     horizontal rules                dropped
 
@@ -23,7 +23,9 @@ interface
 
 uses SysUtils, Classes, uRich;
 
-procedure ImportMarkdown(Doc: TRichDoc; const Text: UnicodeString; Warnings: TStrings = nil);
+{ BaseDir: where a picture given by a relative path is looked for; pictures that are not files there (web addresses,
+  missing files, other kinds than PNG and JPEG) are replaced by their description }
+procedure ImportMarkdown(Doc: TRichDoc; const Text: UnicodeString; Warnings: TStrings = nil; const BaseDir: string = '');
 
 implementation
 
@@ -32,6 +34,7 @@ type
     Text: UnicodeString;
     Strong, Emph, Strike, Code: Boolean;
     Link: string;                { UTF-8 }
+    Image: string;               { a picture: the path or address it came from (UTF-8); Text is its description }
   end;
   TSpanArray = array of TSpan;
 
@@ -48,11 +51,13 @@ type
   private
     FParas: array of TMdPara;
     FTables, FRules, FImages: Boolean;
+    FBase: string;
     procedure Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; const Link: string; var Spans: TSpanArray);
     procedure Emit(const AStyle: string; ALevel: Integer; const AText: UnicodeString; Raw: Boolean);
     procedure Blocks(const L: TLines; Quote: Boolean);
+    function LoadPicture(Doc: TRichDoc; const Path: string; const Alt: UnicodeString): Integer;
   public
-    procedure Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings);
+    procedure Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings; const BaseDir: string);
   end;
 
 function IsAlnum(c: WideChar): Boolean;
@@ -384,8 +389,11 @@ begin
           url := Copy(s, j + 2, r - j - 2);
           if c = '!' then
           begin
-            FImages := True;
-            Inline(inner, Strong, Emph, Strike, Link, Spans);
+            url := Trim(url);
+            if Pos(' ', url) > 0 then url := Copy(url, 1, Pos(' ', url) - 1);
+            if (Length(url) > 1) and (url[1] = '<') and (url[Length(url)] = '>') then url := Copy(url, 2, Length(url) - 2);
+            AddSpan(Spans, inner, False, False, False, False, '');
+            Spans[High(Spans)].Image := UTF8Encode(url);
           end
           else
           begin
@@ -704,7 +712,34 @@ begin
   end;
 end;
 
-procedure TImporter.Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings);
+{ the number of the picture a Markdown image points to, 0 if there is none: it must be a local PNG or JPEG file }
+function TImporter.LoadPicture(Doc: TRichDoc; const Path: string; const Alt: UnicodeString): Integer;
+var
+  fn: string;
+  fs: TFileStream;
+  data: RawByteString;
+begin
+  Result := 0;
+  fn := StringReplace(Path, '%20', ' ', [rfReplaceAll]);
+  if (fn = '') or (Pos('://', fn) > 0) or (Copy(fn, 1, 5) = 'data:') then Exit;
+  if (fn[1] <> '/') and (FBase <> '') then fn := IncludeTrailingPathDelimiter(FBase) + fn;
+  if not FileExists(fn) then Exit;
+  try
+    fs := TFileStream.Create(fn, fmOpenRead or fmShareDenyWrite);
+    try
+      if fs.Size > 40 * 1024 * 1024 then Exit;
+      SetLength(data, fs.Size);
+      if fs.Size > 0 then fs.ReadBuffer(data[1], fs.Size);
+    finally
+      fs.Free;
+    end;
+  except
+    Exit;
+  end;
+  Result := Doc.AddImage(data, string(UTF8Encode(Alt)));
+end;
+
+procedure TImporter.Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings; const BaseDir: string);
 var
   lines: TLines;
   t: UnicodeString;
@@ -712,7 +747,9 @@ var
   e: TDocPos;
   f: TRunFormat;
   lp: TParaProps;
+  id: Integer;
 begin
+  FBase := BaseDir;
   { split into lines }
   t := UnicodeString(StringReplace(StringReplace(string(Text), #13#10, #10, [rfReplaceAll]), #13, #10, [rfReplaceAll]));
   lines := nil;
@@ -752,6 +789,16 @@ begin
         end
         else if Emph then f.Style := 'Emphasis';
         f.Link := Link;
+        if Image <> '' then
+        begin
+          id := LoadPicture(Doc, Image, Text);
+          if id > 0 then
+          begin
+            e := Doc.InsertImage(e, id, 0, 0, f);
+            Continue;
+          end;
+          FImages := True;
+        end;
         if Strike then f.Props := OverlayChar(f.Props, PropsFlag(ffStrike, True), []);
         e := Doc.InsertText(e, Text, f);
       end;
@@ -774,17 +821,17 @@ begin
   begin
     if FTables then Warnings.Add('Tables inside quotes were imported as plain rows of text.');
     if FRules then Warnings.Add('Horizontal rules were dropped.');
-    if FImages then Warnings.Add('Images were replaced by their description.');
+    if FImages then Warnings.Add('Images that could not be loaded (web addresses, missing files, other kinds than PNG and JPEG) were replaced by their description.');
   end;
 end;
 
-procedure ImportMarkdown(Doc: TRichDoc; const Text: UnicodeString; Warnings: TStrings);
+procedure ImportMarkdown(Doc: TRichDoc; const Text: UnicodeString; Warnings: TStrings; const BaseDir: string);
 var
   imp: TImporter;
 begin
   imp := TImporter.Create;
   try
-    imp.Run(Text, Doc, Warnings);
+    imp.Run(Text, Doc, Warnings, BaseDir);
   finally
     imp.Free;
   end;

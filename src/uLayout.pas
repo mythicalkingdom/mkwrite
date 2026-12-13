@@ -24,6 +24,8 @@ type
     Text: UnicodeString;         { for a field: the value shown, which stands for one source character }
     Attrs: TCharAttrs;           { resolved }
     IsField: Boolean;
+    Image: Integer;              { a picture (its number in the document): W is its width and ImgH its height in pixels }
+    ImgH: Integer;
     Link: string;                { the hyperlink the text belongs to, '' = none }
   end;
 
@@ -115,6 +117,7 @@ type
     Start, SrcLen: Integer;      { the source characters it stands for }
     Attrs: TCharAttrs;
     IsField: Boolean;
+    Image, ImgW, ImgH: Integer;
     Link: string;
   end;
 var
@@ -134,7 +137,7 @@ var
   procedure Flush(IsLast: Boolean);
   var
     L: TLine;
-    n, m, x, maxAsc, maxDesc, contentW, tw, extra, asc, desc: Integer;
+    n, m, x, maxAsc, maxDesc, fontAsc, contentW, tw, extra, asc, desc: Integer;
     sg: TSeg;
     merged: Boolean;
   begin
@@ -160,19 +163,28 @@ var
         L.Segs[m + 1].Text := cur[n].Text;
         L.Segs[m + 1].Attrs := cur[n].Attrs;
         L.Segs[m + 1].IsField := cur[n].IsField;
+        L.Segs[m + 1].Image := cur[n].Image;
+        L.Segs[m + 1].ImgH := cur[n].ImgH;
+        if cur[n].Image <> 0 then L.Segs[m + 1].W := cur[n].ImgW;
         L.Segs[m + 1].Link := cur[n].Link;
       end;
     end;
     maxAsc := 0;
     maxDesc := 0;
+    fontAsc := 0;
     x := 0;
     for n := 0 to High(L.Segs) do
     begin
       FMeasure.Metrics(L.Segs[n].Attrs, asc, desc);
-      if asc > maxAsc then maxAsc := asc;
+      if asc > fontAsc then fontAsc := asc;
       if desc > maxDesc then maxDesc := desc;
       L.Segs[n].X := x;
-      L.Segs[n].W := FMeasure.Width(L.Segs[n].Attrs, L.Segs[n].Text);
+      if L.Segs[n].Image <> 0 then
+      begin
+        { a picture stands on the baseline }
+        if L.Segs[n].ImgH > maxAsc then maxAsc := L.Segs[n].ImgH;
+      end
+      else L.Segs[n].W := FMeasure.Width(L.Segs[n].Attrs, L.Segs[n].Text);
       Inc(x, L.Segs[n].W);
     end;
     if Length(L.Segs) = 0 then
@@ -180,6 +192,7 @@ var
       { empty paragraph: the height of its remembered attributes }
       FMeasure.Metrics(FDoc.ResolveRun(i, 0), maxAsc, maxDesc);
     end;
+    if fontAsc > maxAsc then maxAsc := fontAsc;
     contentW := x;
     if Length(L.Segs) > 0 then
     begin
@@ -189,7 +202,7 @@ var
       while (k > 0) and (sg.Text[k] = ' ') do begin Inc(tw); Dec(k); end;
       if tw > 0 then Dec(contentW, sg.W - FMeasure.Width(sg.Attrs, Copy(sg.Text, 1, k)));
     end;
-    extra := (maxAsc + maxDesc) * (pct - 100) div 100;
+    extra := (fontAsc + maxDesc) * (pct - 100) div 100;
     L.Asc := maxAsc + extra;
     L.H := maxAsc + maxDesc + extra;
     if Length(L.Segs) > 0 then
@@ -260,6 +273,40 @@ begin
   for j := 0 to FDoc.RunCount(i) - 1 do
   begin
     R := FDoc.Run(i, j);
+    if R.Fmt.Image <> 0 then
+    begin
+      SetLength(atoms, Length(atoms) + 1);
+      with atoms[High(atoms)] do
+      begin
+        Text := UnicodeString(ImageChar);
+        Start := base;
+        SrcLen := Length(R.Text);
+        IsField := True;
+        Image := R.Fmt.Image;
+        ImgW := TwipsToPx(R.Fmt.ImgW);
+        ImgH := TwipsToPx(R.Fmt.ImgH);
+        if ImgW < 4 then ImgW := 4;
+        if ImgH < 4 then ImgH := 4;
+        { never wider than the line or taller than the page: the picture is made smaller, keeping its shape }
+        if ImgW > avail - firstL then
+        begin
+          ImgH := ImgH * (avail - firstL) div ImgW;
+          ImgW := avail - firstL;
+        end;
+        k := PageH - MarginT - MarginB;
+        if (not Flat) and (k > 0) and (ImgH > k) then
+        begin
+          ImgW := ImgW * k div ImgH;
+          ImgH := k;
+        end;
+        if ImgW < 4 then ImgW := 4;
+        if ImgH < 4 then ImgH := 4;
+        Link := R.Fmt.Link;
+        Attrs := FDoc.ResolveRun(i, j);
+      end;
+      Inc(base, Length(R.Text));
+      Continue;
+    end;
     if R.Fmt.Field <> fkNone then
     begin
       SetLength(atoms, Length(atoms) + 1);
@@ -299,10 +346,18 @@ begin
   while ai < nAtoms do
   begin
     a := atoms[ai];
-    wFull := FMeasure.Width(a.Attrs, a.Text);
-    k := Length(a.Text);
-    while (k > 0) and (a.Text[k] = ' ') do Dec(k);
-    wTrim := FMeasure.Width(a.Attrs, Copy(a.Text, 1, k));
+    if a.Image <> 0 then
+    begin
+      wFull := a.ImgW;
+      wTrim := a.ImgW;
+    end
+    else
+    begin
+      wFull := FMeasure.Width(a.Attrs, a.Text);
+      k := Length(a.Text);
+      while (k > 0) and (a.Text[k] = ' ') do Dec(k);
+      wTrim := FMeasure.Width(a.Attrs, Copy(a.Text, 1, k));
+    end;
     if firstLine then we := avail - firstL else we := avail;
     if (curW + wTrim > we) and (Length(cur) > 0) then
     begin

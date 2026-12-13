@@ -20,7 +20,7 @@ procedure ExportPdf(Doc: TRichDoc; const FileName: string);
 
 implementation
 
-uses fppdf, fpttf;
+uses fppdf, fpttf, FPImage, FPReadPNG, FPReadJPEG;
 
 const
   PxToPt = 0.75;          { layout pixels are 1/96 inch, PDF points are 1/72 inch }
@@ -139,17 +139,50 @@ type
     FPdf: TPDFDocument;
     FFonts: TPdfFonts;
     FPage: TPDFPage;
+    FDoc: TRichDoc;
+    FImgIdx: array of Integer;       { the PDF picture number of each picture of the document, -1 = not added yet }
+    function PdfImage(Id: Integer): Integer;
     function FontIndex(const a: TCharAttrs): Integer;
   public
-    constructor Create(APdf: TPDFDocument; AFonts: TPdfFonts);
+    constructor Create(APdf: TPDFDocument; AFonts: TPdfFonts; ADoc: TRichDoc);
     procedure Begin_(Width, Height: Integer);
     procedure Lines(const Arr: TLineArray; ox, oy: Integer);
     procedure Box(const B: TBox);
   end;
 
-constructor TPageWriter.Create(APdf: TPDFDocument; AFonts: TPdfFonts);
+function TPageWriter.PdfImage(Id: Integer): Integer;
+var
+  ms: TMemoryStream;
+  im: TDocImage;
+begin
+  Result := -1;
+  if (Id < 1) or (Id > Length(FImgIdx)) then Exit;
+  if FImgIdx[Id - 1] >= 0 then Exit(FImgIdx[Id - 1]);
+  im := FDoc.ImageAt(Id);
+  ms := TMemoryStream.Create;
+  try
+    ms.WriteBuffer(im.Data[1], Length(im.Data));
+    ms.Position := 0;
+    try
+      if im.Mime = 'image/png' then Result := FPdf.Images.AddFromStream(ms, TFPReaderPNG, False)
+      else Result := FPdf.Images.AddFromStream(ms, TFPReaderJPEG, False);
+    except
+      Result := -1;      { a picture that cannot be read is left out }
+    end;
+  finally
+    ms.Free;
+  end;
+  FImgIdx[Id - 1] := Result;
+end;
+
+constructor TPageWriter.Create(APdf: TPDFDocument; AFonts: TPdfFonts; ADoc: TRichDoc);
+var
+  k: Integer;
 begin
   inherited Create;
+  FDoc := ADoc;
+  SetLength(FImgIdx, ADoc.ImageCount);
+  for k := 0 to High(FImgIdx) do FImgIdx[k] := -1;
   FPdf := APdf;
   FFonts := AFonts;
 end;
@@ -192,7 +225,7 @@ end;
 
 procedure TPageWriter.Lines(const Arr: TLineArray; ox, oy: Integer);
 var
-  i, n: Integer;
+  i, n, k: Integer;
   s: TSeg;
 begin
   for i := 0 to High(Arr) do
@@ -206,6 +239,13 @@ begin
     for n := 0 to High(Arr[i].Segs) do
     begin
       s := Arr[i].Segs[n];
+      if s.Image <> 0 then
+      begin
+        k := PdfImage(s.Image);
+        if k >= 0 then
+          FPage.DrawImage((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, s.W * PxToPt, s.ImgH * PxToPt, k);
+        Continue;
+      end;
       if s.Text = '' then Continue;
       FPage.SetFont(FontIndex(s.Attrs), PdfPoints(s.Attrs));
       FPage.SetColor(s.Attrs.Color and $FFFFFF, False);
@@ -234,7 +274,7 @@ begin
   Fonts := TPdfFonts.Create;
   Meas := TPdfMeasurer.Create(Fonts);
   Lay := TLayout.Create(Doc, Meas);
-  W := TPageWriter.Create(Pdf, Fonts);
+  W := TPageWriter.Create(Pdf, Fonts, Doc);
   try
     Lay.Run;
     ps := Doc.PageSetup;

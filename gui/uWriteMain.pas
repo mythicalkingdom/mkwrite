@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps);
 
   TMainForm = class(TForm)
   private
@@ -54,6 +54,8 @@ type
     procedure DoExportPdf;
     procedure EditLink;
     procedure InsertTable;
+    procedure InsertPicture;
+    procedure PictureProps;
     procedure LinkClicked(Sender: TObject; const URL: string);
     procedure DoClose(Sender: TObject; var CanClose: Boolean);
     procedure LoadDemo;
@@ -193,6 +195,12 @@ begin
   FMenu.AddSep;
   Item('Styles...', cmStyles);
   Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
+  FMenu.AddMenu('Insert');
+  Item('Picture...', cmInsertPicture);
+  Item('Picture Size and Description...', cmPictureProps);
+  FMenu.AddSep;
+  Item('Table...', cmInsertTable);
+  Item('Link...', cmLink);
   FMenu.AddMenu('Table');
   Item('Insert Table...', cmInsertTable);
   FMenu.AddSep;
@@ -310,6 +318,8 @@ begin
     cmSpace200: FView.SetLineSpacing(200);
     cmUnlink: FView.SetLinkTarget('', '');
     cmInsertTable: InsertTable;
+    cmInsertPicture: InsertPicture;
+    cmPictureProps: PictureProps;
     cmRowAbove: FView.TableCommand(toRowAbove);
     cmRowBelow: FView.TableCommand(toRowBelow);
     cmColLeft: FView.TableCommand(toColLeft);
@@ -573,7 +583,7 @@ begin
       else if (LowerCase(ExtractFileExt(Fn)) = '.md') or (LowerCase(ExtractFileExt(Fn)) = '.markdown') then
       begin
         sl.LoadFromFile(Fn);
-        ImportMarkdown(FView.Doc, UTF8Decode(sl.Text), warns);
+        ImportMarkdown(FView.Doc, UTF8Decode(sl.Text), warns, ExtractFilePath(ExpandFileName(Fn)));
         FView.DocumentReplaced;
         { an import is a new, unsaved document: Save must not overwrite the Markdown file }
         FFileName := '';
@@ -627,6 +637,39 @@ begin
   FModified := False;
   UpdateTitle;
   Result := True;
+end;
+
+procedure TMainForm.InsertPicture;
+var
+  dlg: TOpenDialog;
+  err: string;
+begin
+  CloseFlatPopups;
+  dlg := TOpenDialog.Create(Self);
+  try
+    dlg.Title := 'Insert Picture';
+    dlg.Filter := 'Pictures (*.png;*.jpg;*.jpeg)|*.png;*.PNG;*.jpg;*.JPG;*.jpeg;*.JPEG|All files|*';
+    if dlg.Execute then
+      if not FView.InsertPicture(dlg.FileName, err) then
+        MessageDlg('Insert Picture', err, mtError, [mbOK], 0);
+  finally
+    dlg.Free;
+  end;
+end;
+
+procedure TMainForm.PictureProps;
+var
+  id, w, h: Integer;
+  alt: string;
+begin
+  CloseFlatPopups;
+  if not FView.PictureAtSelection(id, w, h) then
+  begin
+    FNotice := 'Click a picture to select it first';
+    Exit;
+  end;
+  alt := FView.Doc.ImageAt(id).Alt;
+  if PictureDialog(Self, w, h, alt) then FView.SetPictureSize(w, h, alt);
 end;
 
 procedure TMainForm.InsertTable;

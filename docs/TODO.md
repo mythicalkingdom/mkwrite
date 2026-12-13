@@ -12,9 +12,13 @@
   cells, vertical alignment, a bold header row by style, a table in headers and footers.
 - Links: bookmarks and links inside the document (`#name`), a hand cursor when hovering with Ctrl, and
   link checking. (Links to web and mail addresses work: Format > Link, Ctrl+K; Ctrl+click opens them.)
-- Images in the model, layout, ODT and PDF. Images and tables stay in the flow (inline or block, aligned and sized,
-  never positioned by x/y), so they move only with their neighbours. They cannot be split across pages and get
-  "keep with next" so a caption stays with its image. A Figure style with required parts (Image, Caption).
+- Pictures, beyond the first version (Insert > Picture..., PNG and JPEG, inline in the text, sized, ODT, PDF and
+  Markdown import work; a picture is a one-character object that never splits and moves only with its text): "keep
+  with next" so a caption stays with its picture; a Figure style with required parts (Image, Caption); block-level
+  pictures (a paragraph that is only a picture) with their own alignment commands and a size relative to the page;
+  dragging the corners to resize; cropping; GIF/BMP/SVG; pictures in headers and footers; copy and paste of pictures
+  (they are dropped from copied text); the description is not shown anywhere but the dialog and ODT/PDF-free;
+  pictures that are not PNG or JPEG inside ODT files are skipped with a warning; unused pictures are dropped when saving.
 - Floating images with text wrap, later, in the CSS `float: left/right` way: anchored at the top of a specific
   paragraph (the anchor is shown), never leaving that paragraph's page, no free dragging. Word and ODT files with
   floating objects are pulled into the flow with a warning.

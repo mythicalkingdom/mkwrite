@@ -1,8 +1,23 @@
 program rich_test;
 {$mode objfpc}{$H+}
-uses SysUtils, uRich;
+uses SysUtils, Classes, uRich;
 var
   fails: Integer = 0;
+function LoadFile(const fn: string): RawByteString;
+var
+  fs: TFileStream;
+begin
+  Result := '';
+  if not FileExists(fn) then Exit;
+  fs := TFileStream.Create(fn, fmOpenRead);
+  try
+    SetLength(Result, fs.Size);
+    if fs.Size > 0 then fs.ReadBuffer(Result[1], fs.Size);
+  finally
+    fs.Free;
+  end;
+end;
+
 procedure Check(c: Boolean; const msg: string);
 begin
   if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
@@ -24,6 +39,9 @@ begin
 end;
 
 var
+  pngData, jpgData: RawByteString;
+  im, im2: Integer;
+  ip: TDocPos;
   tp, wsum: Integer;
   pr_: TTableProps;
   pa, pb: TDocPos;
@@ -493,6 +511,39 @@ begin
   Check((d.ParaCount = 2) and (d.ParaText(0) = 'bef'), 'delete the table');
   d.Undo;
   Check(d.InTable(2), 'undo');
+
+  { ---- images ---- }
+  d.Clear;
+  d.SetPlainText('one two');
+  pngData := LoadFile('tests/data/test.png');
+  jpgData := LoadFile('tests/data/test.jpg');
+  Check(pngData <> '', 'test picture present');
+  im := d.AddImage(pngData, 'a gradient');
+  Check((im = 1) and (d.ImageAt(1).PxW = 200) and (d.ImageAt(1).PxH = 100) and (d.ImageAt(1).Mime = 'image/png'), 'a PNG is recognised');
+  im2 := d.AddImage(jpgData, '');
+  Check((im2 = 2) and (d.ImageAt(2).PxW = 120) and (d.ImageAt(2).PxH = 160) and (d.ImageAt(2).Mime = 'image/jpeg'), 'a JPEG too');
+  Check(d.AddImage('not a picture at all, just text', '') = 0, 'other data is refused');
+  d.ClearUndo;
+  ip := d.InsertImage(DocPos(0, 3), 1, 0, 0, EmptyFormat);
+  Check((ip.Offset = 4) and (d.ParaLength(0) = 8) and (d.ParaText(0)[4] = ImageChar), 'a picture is one character');
+  Check((d.Run(0, 1).Fmt.Image = 1) and (d.Run(0, 1).Fmt.ImgW = 3000) and (d.Run(0, 1).Fmt.ImgH = 1500), 'at its natural size: 200 px = 3000 twips');
+  Check(d.RunCount(0) = 3, 'text, picture, text');
+  d.InsertText(DocPos(0, 4), 'typed', EmptyFormat);
+  Check((d.RunCount(0) = 3) and (d.Run(0, 2).Fmt.Image = 0) and (d.Run(0, 2).Text = 'typed two'), 'typing next to a picture is text');
+  d.InsertText(DocPos(0, 0), 'x' + ImageChar + 'y', EmptyFormat);
+  Check(d.ParaText(0)[1] = 'x', 'a picture character in typed text is dropped');
+  Check(d.PlainText <> '', 'plain text');
+  d.Undo; d.Undo;
+  Check(d.ParaLength(0) = 8, 'undo');
+  d.ResizeImage(DocPos(0, 3), 1500, 750);
+  Check((d.Run(0, 1).Fmt.ImgW = 1500) and (d.Run(0, 1).Fmt.ImgH = 750), 'a new size');
+
+  d.Undo;
+  Check(d.Run(0, 1).Fmt.ImgW = 3000, 'undo of the size');
+  d.DeleteRange(DocPos(0, 3), DocPos(0, 4));
+  Check((d.ParaText(0) = 'one two') and (d.RunCount(0) = 1), 'delete the picture');
+  d.Clear;
+  Check(d.ImageCount = 0, 'a cleared document has no pictures');
 
   { ---- links ---- }
   d.Clear;

@@ -6,6 +6,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 - `src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
                     footers, fields, edits, undo (no GUI)
 - `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
+- `src/uImage.pas`  what is needed to know of a PNG or JPEG file (kind, size) without decoding it
 - `src/uOdt.pas`    ODT load/save of the model (no GUI)
 - `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, links, tables, code blocks; one way)
 - `src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
