@@ -1,0 +1,256 @@
+unit uPdf;
+{$mode objfpc}{$H+}
+{ PDF export. The document is laid out with uLayout, measured with the real TrueType fonts it will be written with
+  (so the lines break in the PDF where the layout broke them), and each page is drawn with fcl-pdf: text with the
+  fonts embedded as subsets, underline and strike-through, colours, the header and footer with their page numbers.
+
+  Fonts are found by name and bold/italic among the TrueType fonts installed on the system. A family or style that is
+  not installed is replaced by the nearest thing that is (the regular face of the family, then a list of common
+  families, then any font at all), so an export always works, though it may not look exactly like the screen. }
+
+interface
+
+uses SysUtils, Classes, uRich, uLayout;
+
+type
+  EPdfError = class(Exception);
+
+{ write Doc to FileName as PDF }
+procedure ExportPdf(Doc: TRichDoc; const FileName: string);
+
+implementation
+
+uses fppdf, fpttf;
+
+const
+  PxToPt = 0.75;          { layout pixels are 1/96 inch, PDF points are 1/72 inch }
+  Fallbacks: array[0..6] of string = ('Liberation Serif', 'DejaVu Serif', 'Times New Roman', 'Liberation Sans',
+    'DejaVu Sans', 'Arial', 'FreeSerif');
+
+var
+  CacheReady: Boolean = False;
+
+{ fcl-pdf of FPC 3.2 takes whole point sizes, so that is what the layout measures with too (10.5 pt becomes 11 pt) }
+function PdfPoints(const a: TCharAttrs): Integer;
+begin
+  Result := (a.SizeHalfPt + 1) div 2;
+  if Result < 1 then Result := 1;
+end;
+
+procedure EnsureFontCache;
+begin
+  if CacheReady then Exit;
+  gTTFontCache.DPI := 96;                 { widths come out in layout pixels }
+  gTTFontCache.ReadStandardFonts;
+  gTTFontCache.BuildFontCache;
+  CacheReady := True;
+end;
+
+type
+  { finds a font file for a name and style, and measures with it }
+  TPdfFonts = class
+  private
+    FItems: TStringList;      { key -> TFPFontCacheItem }
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Find(const Name: string; Bold, Italic: Boolean): TFPFontCacheItem;
+  end;
+
+  TPdfMeasurer = class(TTextMeasurer)
+  private
+    FFonts: TPdfFonts;
+  public
+    constructor Create(AFonts: TPdfFonts);
+    function Width(const a: TCharAttrs; const s: UnicodeString): Integer; override;
+    procedure Metrics(const a: TCharAttrs; out Asc, Desc: Integer); override;
+  end;
+
+constructor TPdfFonts.Create;
+begin
+  inherited Create;
+  FItems := TStringList.Create;
+  FItems.CaseSensitive := False;
+  FItems.Sorted := True;
+end;
+
+destructor TPdfFonts.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+function TPdfFonts.Find(const Name: string; Bold, Italic: Boolean): TFPFontCacheItem;
+var
+  key: string;
+  i, k: Integer;
+  fam: string;
+begin
+  key := Format('%s|%d|%d', [Name, Ord(Bold), Ord(Italic)]);
+  k := FItems.IndexOf(key);
+  if k >= 0 then Exit(TFPFontCacheItem(FItems.Objects[k]));
+  EnsureFontCache;
+  Result := gTTFontCache.Find(Name, Bold, Italic);
+  if Result = nil then Result := gTTFontCache.Find(Name, False, False);     { the style is not installed }
+  i := 0;
+  while (Result = nil) and (i <= High(Fallbacks)) do
+  begin
+    fam := Fallbacks[i];
+    Result := gTTFontCache.Find(fam, Bold, Italic);
+    if Result = nil then Result := gTTFontCache.Find(fam, False, False);
+    Inc(i);
+  end;
+  if (Result = nil) and (gTTFontCache.Count > 0) then Result := gTTFontCache.Items[0];
+  if Result = nil then raise EPdfError.Create('No TrueType fonts were found on this system');
+  FItems.AddObject(key, Result);
+end;
+
+constructor TPdfMeasurer.Create(AFonts: TPdfFonts);
+begin
+  inherited Create;
+  FFonts := AFonts;
+end;
+
+function TPdfMeasurer.Width(const a: TCharAttrs; const s: UnicodeString): Integer;
+begin
+  if s = '' then Exit(0);
+  Result := Round(FFonts.Find(a.FontName, ffBold in a.Flags, ffItalic in a.Flags).TextWidth(UTF8Encode(s), PdfPoints(a)));
+end;
+
+procedure TPdfMeasurer.Metrics(const a: TCharAttrs; out Asc, Desc: Integer);
+var
+  it: TFPFontCacheItem;
+  upm: Integer;
+  px: Double;
+begin
+  it := FFonts.Find(a.FontName, ffBold in a.Flags, ffItalic in a.Flags);
+  upm := it.FontData.Head.UnitsPerEm;
+  if upm <= 0 then upm := 1000;
+  px := PdfPoints(a) * 96 / 72;
+  Asc := Round(it.FontData.Ascender * px / upm);
+  { the font's ascent and descent plus the usual leading, which makes the lines as far apart as on screen }
+  Desc := Round(Abs(it.FontData.Descender) * px / upm + 0.1 * px);
+  if Asc < 1 then Asc := 1;
+end;
+
+type
+  TPageWriter = class
+  private
+    FPdf: TPDFDocument;
+    FFonts: TPdfFonts;
+    FPage: TPDFPage;
+    function FontIndex(const a: TCharAttrs): Integer;
+  public
+    constructor Create(APdf: TPDFDocument; AFonts: TPdfFonts);
+    procedure Begin_(Width, Height: Integer);
+    procedure Lines(const Arr: TLineArray; ox, oy: Integer);
+  end;
+
+constructor TPageWriter.Create(APdf: TPDFDocument; AFonts: TPdfFonts);
+begin
+  inherited Create;
+  FPdf := APdf;
+  FFonts := AFonts;
+end;
+
+function TPageWriter.FontIndex(const a: TCharAttrs): Integer;
+var
+  it: TFPFontCacheItem;
+begin
+  it := FFonts.Find(a.FontName, ffBold in a.Flags, ffItalic in a.Flags);
+  Result := FPdf.AddFont(it.FileName, it.PostScriptName);
+end;
+
+procedure TPageWriter.Begin_(Width, Height: Integer);
+var
+  pp: TPDFPaper;
+begin
+  FPage := FPdf.Pages.AddPage;
+  pp.W := Round(Width * PxToPt);
+  pp.H := Round(Height * PxToPt);
+  FillChar(pp.Printable, SizeOf(pp.Printable), 0);
+  FPage.Paper := pp;
+  FPage.UnitOfMeasure := uomPixels;      { fcl-pdf's "pixels" are points }
+  FPdf.Sections[0].AddPage(FPage);
+end;
+
+procedure TPageWriter.Lines(const Arr: TLineArray; ox, oy: Integer);
+var
+  i, n: Integer;
+  s: TSeg;
+begin
+  for i := 0 to High(Arr) do
+    for n := 0 to High(Arr[i].Segs) do
+    begin
+      s := Arr[i].Segs[n];
+      if s.Text = '' then Continue;
+      FPage.SetFont(FontIndex(s.Attrs), PdfPoints(s.Attrs));
+      FPage.SetColor(s.Attrs.Color and $FFFFFF, False);
+      FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
+        0, ffUnderline in s.Attrs.Flags, ffStrike in s.Attrs.Flags);
+    end;
+end;
+
+procedure ExportPdf(Doc: TRichDoc; const FileName: string);
+var
+  Pdf: TPDFDocument;
+  Fonts: TPdfFonts;
+  Meas: TPdfMeasurer;
+  Lay: TLayout;
+  W: TPageWriter;
+  pg, i, h: Integer;
+  PageLines, ls: TLineArray;
+  ps: TPageSetup;
+  fs: TFileStream;
+begin
+  Pdf := TPDFDocument.Create(nil);
+  Fonts := TPdfFonts.Create;
+  Meas := TPdfMeasurer.Create(Fonts);
+  Lay := TLayout.Create(Doc, Meas);
+  W := TPageWriter.Create(Pdf, Fonts);
+  try
+    Lay.Run;
+    ps := Doc.PageSetup;
+    Pdf.Options := [poPageOriginAtTop, poCompressText, poCompressFonts, poSubsetFont];
+    Pdf.Infos.Producer := 'mkwrite';
+    Pdf.Infos.CreationDate := Now;
+    Pdf.StartDocument;
+    Pdf.Sections.AddSection;
+    for pg := 0 to Lay.PageCount - 1 do
+    begin
+      W.Begin_(Lay.PageW, Lay.PageH);
+      PageLines := nil;
+      for i := 0 to High(Lay.Lines) do
+        if Lay.Lines[i].Page = pg then
+        begin
+          SetLength(PageLines, Length(PageLines) + 1);
+          PageLines[High(PageLines)] := Lay.Lines[i];
+        end;
+      W.Lines(PageLines, 0, 0);
+      if Doc.HasHeader then
+      begin
+        Lay.HeaderLines(pg + 1, Lay.PageCount, ls, h);
+        W.Lines(ls, Lay.MarginL, TwipsToPx(ps.HeaderDistance));
+      end;
+      if Doc.HasFooter then
+      begin
+        Lay.FooterLines(pg + 1, Lay.PageCount, ls, h);
+        W.Lines(ls, Lay.MarginL, Lay.PageH - TwipsToPx(ps.FooterDistance) - h);
+      end;
+    end;
+    fs := TFileStream.Create(FileName, fmCreate);
+    try
+      Pdf.SaveToStream(fs);
+    finally
+      fs.Free;
+    end;
+  finally
+    W.Free;
+    Lay.Free;
+    Meas.Free;
+    Fonts.Free;
+    Pdf.Free;
+  end;
+end;
+
+end.

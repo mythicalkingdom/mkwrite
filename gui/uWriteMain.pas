@@ -6,10 +6,10 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, Math,
-  uRich, uOdt, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uTheme, uFlat;
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle);
 
@@ -50,6 +50,7 @@ type
     procedure OpenFile(const Fn: string);
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
+    procedure DoExportPdf;
     procedure DoClose(Sender: TObject; var CanClose: Boolean);
     procedure LoadDemo;
   public
@@ -139,6 +140,7 @@ begin
   Item('Save', cmSave, VK_S, [ssCtrl]);
   Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
   FMenu.AddSep;
+  Item('Export as PDF...', cmExportPdf);
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
@@ -226,6 +228,7 @@ begin
         end;
     cmSave: DoSave(False);
     cmSaveAs: DoSave(True);
+    cmExportPdf: DoExportPdf;
     cmPageSetup:
       begin
         ps := FView.Doc.PageSetup;
@@ -535,6 +538,27 @@ begin
   FModified := False;
   UpdateTitle;
   Result := True;
+end;
+
+procedure TMainForm.DoExportPdf;
+begin
+  with TSaveDialog.Create(Self) do
+  try
+    Filter := 'PDF document|*.pdf';
+    DefaultExt := 'pdf';
+    if FFileName <> '' then FileName := ChangeFileExt(FFileName, '.pdf');
+    if not Execute then Exit;
+    Screen.Cursor := crHourGlass;
+    try
+      ExportPdf(FView.Doc, FileName);
+      FNotice := 'Exported ' + ExtractFileName(FileName);
+    except
+      on E: Exception do ShowMessage('Cannot export ' + FileName + ': ' + E.Message);
+    end;
+    Screen.Cursor := crDefault;
+  finally
+    Free;
+  end;
 end;
 
 function TMainForm.DoSave(AsNew: Boolean): Boolean;

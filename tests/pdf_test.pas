@@ -1,0 +1,86 @@
+program pdf_test;
+{$mode objfpc}{$H+}
+{ Writes a PDF of a small two-page document and checks it. With poppler's pdfinfo / pdftotext installed the result is
+  also read back: page count, page size and the text of both pages including the header and footer fields. }
+uses SysUtils, Classes, uRich, uPdf;
+
+var
+  fails: Integer = 0;
+procedure Check(c: Boolean; const msg: string);
+begin
+  if not c then begin WriteLn('FAIL: ', msg); Inc(fails); end;
+end;
+
+function Sh(const cmd, outFile: string): string;
+var
+  sl: TStringList;
+begin
+  Result := '';
+  if ExecuteProcess('/bin/sh', ['-c', cmd + ' > ' + outFile + ' 2>&1']) <> 0 then Exit;
+  sl := TStringList.Create;
+  try
+    sl.LoadFromFile(outFile);
+    Result := sl.Text;
+  finally
+    sl.Free;
+  end;
+end;
+
+var
+  d: TRichDoc;
+  a, f: TRunFormat;
+  e: TDocPos;
+  i: Integer;
+  fn, info, txt: string;
+  fs: TFileStream;
+  head: array[0..4] of Char;
+begin
+  d := TRichDoc.Create;
+  d.DefineSampleStyles;
+  a := EmptyFormat;
+  e := d.InsertText(DocPos(0, 0), 'Export test'#10, a);
+  f := a; f.Style := 'Strong';
+  e := d.InsertText(e, 'Some strong text', f);
+  e := d.InsertText(e, ' and ordinary text with a caf'#$E9' and an umlaut '#$FC'.'#10, a);
+  f := a; f.Props := PropsFlag(ffUnderline, True);
+  e := d.InsertText(e, 'Underlined and coloured', f);
+  e := d.InsertText(e, #10, a);
+  for i := 1 to 60 do
+    e := d.InsertText(e, 'Line number ' + IntToStr(i) + ' of the long list that must run onto a second page.'#10, a);
+  d.SetParaStyle(0, 0, 'Title');
+  d.Header.InsertText(DocPos(0, 0), 'Running header', EmptyFormat);
+  d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);
+  d.Footer.InsertField(DocPos(0, 5), fkPage, EmptyFormat);
+  d.Footer.InsertText(DocPos(0, 6), ' of ', EmptyFormat);
+  d.Footer.InsertField(DocPos(0, 10), fkPages, EmptyFormat);
+
+  ForceDirectories('build/test');
+  fn := 'build/test/out.pdf';
+  ExportPdf(d, fn);
+  fs := TFileStream.Create(fn, fmOpenRead);
+  try
+    FillChar(head, SizeOf(head), 0);
+    fs.Read(head, 5);
+    Check(head = '%PDF-', 'the file is a PDF');
+    Check(fs.Size > 2000, 'and not empty');
+  finally
+    fs.Free;
+  end;
+  info := Sh('pdfinfo ' + fn, 'build/test/info.txt');
+  if info = '' then
+    WriteLn('(pdfinfo not available: the PDF was not read back)')
+  else
+  begin
+    Check(Pos('Pages:           2', info) > 0, 'two pages: ' + info);
+    Check(Pos('612 x 792', info) > 0, 'Letter size: ' + info);
+    txt := Sh('pdftotext -layout ' + fn + ' -', 'build/test/out.txt');
+    Check(Pos('Export test', txt) > 0, 'the title is in the PDF');
+    Check(Pos('caf'#$C3#$A9, txt) > 0, 'accented letters survive');
+    Check(Pos('Line number 1 ', txt) > 0, 'the text is there');
+    Check(Pos('Running header', txt) > 0, 'header');
+    Check(Pos('Page 1 of 2', txt) > 0, 'footer of page 1: ' + txt);
+    Check(Pos('Page 2 of 2', txt) > 0, 'footer of page 2');
+  end;
+  d.Free;
+  if fails = 0 then WriteLn('all pdf tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
+end.
