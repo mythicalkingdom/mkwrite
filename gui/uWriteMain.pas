@@ -58,6 +58,8 @@ type
 implementation
 
 constructor TMainForm.Create(AOwner: TComponent);
+var
+  da: TCharAttrs;
 begin
   inherited CreateNew(AOwner);
   Scaled := False;
@@ -86,6 +88,10 @@ begin
   FView.OnModified := @ViewModified;
   FView.OnHeaderFooter := @HeaderFooterRequest;
   FView.OnMouseDown := @ViewMouse;
+  { the default font of a new document: a serif face that this system has }
+  da := FView.Doc.DefaultAttrs;
+  da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
+  FView.Doc.DefaultAttrs := da;
   BuildMenus;
   ApplyTheme;
   OnCloseQuery := @DoClose;

@@ -1,10 +1,19 @@
 # mkwrite - a word processor in Free Pascal / Lazarus (started from the mkeditg editor core)
-#   make        build build/mkwrite (needs Lazarus, BGRABitmap and BGRAControls)
+#   make        build build/mkwrite (needs Lazarus, BGRABitmap and BGRAControls, see README.md)
+#   make win    cross-compile build/mkwrite.exe (64 bit Windows) on Linux (tools/cross-win64.sh)
+#   make test   unit tests of the model, ODT and layout (plain fpc, no GUI)
 #   make clean
 .DEFAULT_GOAL := all
+WS ?= gtk2
+
 all:
 	mkdir -p build/gui-units
-	lazbuild --ws=gtk2 gui/mkwrite.lpi
+	lazbuild --ws=$(WS) gui/mkwrite.lpi
+
+win:
+	tools/cross-win64.sh
+
+.PHONY: all win clean test
 clean:
 	rm -rf build
 

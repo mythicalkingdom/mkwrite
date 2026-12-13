@@ -110,6 +110,7 @@ type
     procedure PageSetupChanged;
     procedure ThemeChanged;
     function CaretPage: Integer;
+    function CaretLine: TLine;
     function PageCount: Integer;
     procedure LoadText(const s: UnicodeString);
     procedure DocumentReplaced;             { call after the document was loaded into Doc from a file }
@@ -418,10 +419,18 @@ begin
   Result := FLayout.PageCount;
 end;
 
+function TRichView.CaretLine: TLine;
+var
+  i: Integer;
+begin
+  i := LineIndexOf(FCaret);        { runs the layout if needed, before the array is read }
+  Result := FLayout.Lines[i];
+end;
+
 function TRichView.CaretPage: Integer;
 begin
   EnsureLayout;
-  Result := FLayout.Lines[LineIndexOf(FCaret)].Page + 1;
+  Result := CaretLine.Page + 1;
 end;
 
 procedure TRichView.UpdateBar;
@@ -466,7 +475,7 @@ end;
 procedure TRichView.Resize;
 begin
   inherited Resize;
-  FDirty := True;
+  if not FDirty then UpdateBar;   { the layout is in page units and does not depend on the window size }
   Redraw;
 end;
 
@@ -577,7 +586,7 @@ begin
   FBmp.Draw(Canvas, 0, 0, True);
   if Focused and FCaretOn and (not HasSel) then
   begin
-    cl := FLayout.Lines[LineIndexOf(FCaret)];
+    cl := CaretLine;
     cx := PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset);
     sy := LineTop(cl) - FScrollY;
     Canvas.Pen.Color := clBlack;
@@ -643,7 +652,7 @@ var
   ltop, bot, mx: Integer;
 begin
   EnsureLayout;
-  L := FLayout.Lines[LineIndexOf(FCaret)];
+  L := CaretLine;
   ltop := LineTop(L);
   bot := ltop + L.H;
   if ltop < FScrollY + 8 then FScrollY := Max(0, ltop - 8)
@@ -989,10 +998,10 @@ begin
     VK_NEXT: MoveVertical(Max(1, ClientHeight div 20), ext);
     VK_HOME:
       if ctrl then SetCaret(DocPos(0, 0), ext)
-      else begin L := FLayout.Lines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, L.StartOff), ext); end;
+      else begin L := CaretLine; SetCaret(DocPos(L.Para, L.StartOff), ext); end;
     VK_END:
       if ctrl then SetCaret(FDoc.DocEnd, ext)
-      else begin L := FLayout.Lines[LineIndexOf(FCaret)]; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
+      else begin L := CaretLine; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
     VK_RETURN:
       begin
         InsertString(#10, False);
