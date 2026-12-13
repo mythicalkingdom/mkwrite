@@ -390,7 +390,9 @@ var
   c: TDocPos;
   i, words: Integer;
   t: UnicodeString;
-  inWord: Boolean;
+  inWord, noticeShown: Boolean;
+  missing: TNameList;
+  ms: string;
 begin
   a := FView.CurrentAttrs;
   st := FView.CurrentStyle;
@@ -420,7 +422,8 @@ begin
   for i := 1 to Length(t) do
     if (t[i] = ' ') or (t[i] = #10) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
-  if FNotice <> '' then
+  noticeShown := FNotice <> '';
+  if noticeShown then
   begin
     FStatus.LeftText := FNotice;
     FNotice := '';
@@ -428,6 +431,17 @@ begin
   else
     FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
   FStatus.RightText := Format('%d words', [words]);
+  missing := FView.Doc.ParaMissingParts(c.Para);
+  if (Length(missing) > 0) and not noticeShown then
+  begin
+    ms := '';
+    for i := 0 to High(missing) do
+    begin
+      if i > 0 then ms := ms + ', ';
+      ms := ms + missing[i];
+    end;
+    FStatus.LeftText := FStatus.LeftText + '     Missing: ' + ms;
+  end;
 end;
 
 procedure TMainForm.HeaderFooterRequest(Sender: TObject);
@@ -551,22 +565,7 @@ var
 begin
   d := FView.Doc;
   a := EmptyFormat;
-  { styles of our own: a Bible quote with a reference part, and a dictionary entry with a headword }
-  s := Default(TStyleDef);
-  s.Name := 'Bible Quote'; s.BasedOn := 'Quote'; s.NextStyle := 'Normal'; s.Role := 'bible-quote';
-  d.DefineStyle(s);
-  s := Default(TStyleDef);
-  s.Name := 'Bible Reference'; s.Kind := skCharacter; s.Role := 'bible-reference';
-  s.Char.Has := [cfBold, cfColor]; s.Char.Flags := [ffBold]; s.Char.Color := $0000A0;
-  d.DefineStyle(s);
-  s := Default(TStyleDef);
-  s.Name := 'Dictionary Entry'; s.BasedOn := 'Normal'; s.Role := 'dictionary-entry';
-  s.Para.Has := [pfLeft, pfFirst]; s.Para.V.LeftIndent := 360; s.Para.V.FirstIndent := -360;
-  d.DefineStyle(s);
-  s := Default(TStyleDef);
-  s.Name := 'Headword'; s.Kind := skCharacter; s.Role := 'headword';
-  s.Char.Has := [cfBold]; s.Char.Flags := [ffBold];
-  d.DefineStyle(s);
+  d.DefineSampleStyles;        { Bible Quote and Dictionary Entry, with their parts }
 
   e := d.InsertText(DocPos(0, 0), 'A word processor in Pascal'#10, a);
   e := d.InsertText(e, 'Styles'#10, a);
@@ -581,7 +580,18 @@ begin
   e := d.InsertText(e, ', and big red text', f);
   e := d.InsertText(e, ' all wrapped onto the lines of the page. Every paragraph here knows its style, so changing Heading 1 or Quote restyles all of it.'#10, a);
   e := d.InsertText(e, 'Seek ye first the kingdom of God, and his righteousness; and all these things shall be added unto you. Matthew 6:33 KJV'#10, a);
-  e := d.InsertText(e, 'serendipity (n.) the occurrence of events by chance in a happy way.'#10, a);
+  { a dictionary entry: headword, pronunciation, part of speech, then the definition }
+  f := a; f.Style := 'Headword';
+  e := d.InsertText(e, 'serendipity', f);
+  f := a; f.Style := 'Pronunciation';
+  e := d.InsertText(e, ' /ser-en-DIP-i-tee/ ', f);
+  f := a; f.Style := 'Part of Speech';
+  e := d.InsertText(e, 'noun', f);
+  e := d.InsertText(e, ' the occurrence of events by chance in a happy way.'#10, a);
+  { an entry that is missing its required part of speech }
+  f := a; f.Style := 'Headword';
+  e := d.InsertText(e, 'ephemeral', f);
+  e := d.InsertText(e, ' lasting for a very short time.'#10, a);
   e := d.InsertText(e, 'A centered line', a);
   d.SetParaStyle(0, 0, 'Title');
   d.SetParaStyle(1, 1, 'Heading 1');
@@ -589,12 +599,12 @@ begin
   q := Length('Seek ye first the kingdom of God, and his righteousness; and all these things shall be added unto you. ');
   d.SetCharStyle(DocPos(3, q), DocPos(3, d.ParaLength(3)), 'Bible Reference');
   d.SetParaStyle(4, 4, 'Dictionary Entry');
-  d.SetCharStyle(DocPos(4, 0), DocPos(4, 11), 'Headword');
-  d.ApplyPara(5, 5, ParaAlign(pgCenter));
+  d.SetParaStyle(5, 5, 'Dictionary Entry');
+  d.ApplyPara(6, 6, ParaAlign(pgCenter));
   m := Default(TParaProps);
   m.Has := [pfBreak];
   m.V.BreakBefore := True;
-  d.ApplyPara(5, 5, m);
+  d.ApplyPara(6, 6, m);
   d.Header.InsertText(DocPos(0, 0), 'A word processor in Pascal', EmptyFormat);
   d.Header.ApplyPara(0, 0, ParaAlign(pgRight));
   d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);

@@ -390,6 +390,22 @@ begin
   d.FindStyle('Bible Quote', i);
   Check(ParaPropsEqual(d.StyleAt(i).Para, quoteParas), 'and the paragraph style was not touched');
 
+  { ---- the sample styles: nested parts ---- }
+  d.Clear;
+  d.DefineSampleStyles;
+  Check(d.FindStyle('Bible Quote', i) and (Length(d.StyleAt(i).Parts) = 1) and d.StyleAt(i).Parts[0].Required, 'Bible Quote has a required Reference part');
+  Check(d.FindStyle('Dictionary Entry', i) and (Length(d.StyleAt(i).Parts) = 3), 'Dictionary Entry has three parts');
+  Check(d.StyleRole('Bible Reference') = 'bible-reference', 'roles of the part styles');
+  d.SetPlainText('serendipity noun'#10'a quote');
+  d.SetParaStyle(0, 0, 'Dictionary Entry');
+  d.SetParaStyle(1, 1, 'Bible Quote');
+  Check(Length(d.ParaMissingParts(0)) = 2, 'headword and part of speech are missing');
+  Check(Length(d.ParaMissingParts(1)) = 1, 'the reference is missing');
+  d.SetCharStyle(DocPos(0, 0), DocPos(0, 11), 'Headword');
+  d.SetCharStyle(DocPos(0, 12), DocPos(0, 16), 'Part of Speech');
+  Check(Length(d.ParaMissingParts(0)) = 0, 'the entry is complete (pronunciation is optional)');
+  Check(ffItalic in d.ResolveRun(0, 2).Flags, 'the part of speech is italic');
+
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');
 

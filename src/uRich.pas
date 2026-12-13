@@ -212,6 +212,11 @@ type
 
     { style sheet }
     procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
+    { example styles that show how a paragraph style can contain parts:
+      Bible Quote       (paragraph, indented italic quote)  part: Reference -> Bible Reference (required)
+      Dictionary Entry  (paragraph, hanging indent)         parts: Headword (required), Part of Speech (required),
+                                                            Pronunciation (optional) -> character styles of the same names }
+    procedure DefineSampleStyles;
     function StyleCount: Integer;
     function StyleAt(i: Integer): TStyleDef;
     function StyleSheet: TStyleDefArray;
@@ -799,6 +804,51 @@ begin
   s.Role := 'strong';
   s.Char.Has := [cfBold];
   s.Char.Flags := [ffBold];
+  DefineStyle(s);
+end;
+
+procedure TRichDoc.DefineSampleStyles;
+
+  procedure Part(var s: TStyleDef; const Name, CharStyle: string; Required: Boolean);
+  begin
+    SetLength(s.Parts, Length(s.Parts) + 1);
+    s.Parts[High(s.Parts)].Name := Name;
+    s.Parts[High(s.Parts)].CharStyle := CharStyle;
+    s.Parts[High(s.Parts)].Required := Required;
+  end;
+
+var
+  s: TStyleDef;
+begin
+  { character styles first: the parts name them }
+  s := Default(TStyleDef);
+  s.Name := 'Bible Reference'; s.Kind := skCharacter; s.Role := 'bible-reference';
+  s.Char.Has := [cfBold, cfColor]; s.Char.Flags := [ffBold]; s.Char.Color := $1F3F9F;
+  DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Headword'; s.Kind := skCharacter; s.Role := 'headword';
+  s.Char.Has := [cfBold]; s.Char.Flags := [ffBold];
+  DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Part of Speech'; s.Kind := skCharacter; s.Role := 'part-of-speech';
+  s.Char.Has := [cfItalic, cfColor]; s.Char.Flags := [ffItalic]; s.Char.Color := $6B6B6B;
+  DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Pronunciation'; s.Kind := skCharacter; s.Role := 'pronunciation';
+  s.Char.Has := [cfColor]; s.Char.Color := $6B6B6B;
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'Bible Quote'; s.BasedOn := 'Quote'; s.NextStyle := 'Normal'; s.Role := 'bible-quote';
+  Part(s, 'Reference', 'Bible Reference', True);
+  DefineStyle(s);
+  s := Default(TStyleDef);
+  s.Name := 'Dictionary Entry'; s.BasedOn := 'Normal'; s.NextStyle := 'Dictionary Entry'; s.Role := 'dictionary-entry';
+  s.Para.Has := [pfLeft, pfFirst, pfAfter];
+  s.Para.V.LeftIndent := 360; s.Para.V.FirstIndent := -360; s.Para.V.SpaceAfter := 120;
+  Part(s, 'Headword', 'Headword', True);
+  Part(s, 'Pronunciation', 'Pronunciation', False);
+  Part(s, 'Part of speech', 'Part of Speech', True);
   DefineStyle(s);
 end;
 
