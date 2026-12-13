@@ -32,6 +32,10 @@ type
     FBmp, FMz: TBGRABitmap;      { the rendered view; a bitmap just for measuring text }
     FBmpValid: Boolean;
     FDragBar: Boolean;
+    FResizing: Boolean;                 { dragging a corner of the selected picture }
+    FResizeCorner: Integer;             { 0 top left, 1 top right, 2 bottom left, 3 bottom right }
+    FResizeX0, FResizeW0, FResizeH0: Integer;   { where the drag began (view x) and the size then, in twips }
+    FResizeFirst: Boolean;
     FDragOff: Integer;
     FLayout: TLayout;
     FMeasure: TCanvasMeasurer;
@@ -59,6 +63,9 @@ type
     function ThumbRect(out R: TRect): Boolean;
     procedure DragBarTo(Y: Integer);
     procedure DrawPicture(B: TBGRABitmap; Id, x, y, w, h: Integer);
+    function PictureRect(out R: TRect): Boolean;    { the selected picture in view coordinates }
+    function HandleAt(X, Y: Integer): Integer;       { the corner handle of the selected picture at X, Y, or -1 }
+    procedure ResizeDrag(X: Integer);
     procedure DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
     procedure DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
     function InHeaderFooterArea(x, y: Integer): Boolean;
@@ -685,6 +692,18 @@ begin
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
   end;
+  if (not FFlat) and PictureRect(tr) then
+  begin
+    { the selected picture: an outline and a handle on each corner to drag }
+    FBmp.Rectangle(tr.Left, tr.Top, tr.Right, tr.Bottom, Pix(Theme.Accent), dmSet);
+    for k := 0 to 3 do
+    begin
+      if k in [0, 2] then x1 := tr.Left else x1 := tr.Right;
+      if k in [0, 1] then ly := tr.Top else ly := tr.Bottom;
+      FBmp.FillRect(x1 - S_(4), ly - S_(4), x1 + S_(4), ly + S_(4), BGRAWhite, dmSet);
+      FBmp.Rectangle(x1 - S_(4), ly - S_(4), x1 + S_(4), ly + S_(4), Pix(Theme.Accent), dmSet);
+    end;
+  end;
   if ThumbRect(tr) then
     FBmp.FillRoundRectAntialias(tr.Left, tr.Top, tr.Right, tr.Bottom, S_(4), S_(4), PixA(Theme.Muted, 150));
   FBmpValid := True;
@@ -1178,6 +1197,51 @@ begin
   StateChanged;
 end;
 
+const
+  HandleSize = 8;
+
+function TRichView.PictureRect(out R: TRect): Boolean;
+var
+  id, w, h, li: Integer;
+  a, b: TDocPos;
+  n: Integer;
+  ln: TLine;
+begin
+  Result := False;
+  R := Rect(0, 0, 0, 0);
+  if not PictureAtSelection(id, w, h) then Exit;
+  EnsureLayout;
+  SelBounds(a, b);
+  li := FLayout.LineIndexOf(a);
+  ln := FLayout.Lines[li];
+  for n := 0 to High(ln.Segs) do
+    if (ln.Segs[n].Image <> 0) and (ln.Segs[n].StartOff = a.Offset) then
+    begin
+      R.Left := PageLeft + ln.X0 + ln.Segs[n].X;
+      R.Top := LineTop(ln) - FScrollY + ln.Asc - ln.Segs[n].ImgH;
+      R.Right := R.Left + ln.Segs[n].W;
+      R.Bottom := R.Top + ln.Segs[n].ImgH;
+      Exit(True);
+    end;
+end;
+
+function TRichView.HandleAt(X, Y: Integer): Integer;
+var
+  R: TRect;
+  k, cx, cy: Integer;
+  hs: Integer;
+begin
+  Result := -1;
+  if FReadOnly or not PictureRect(R) then Exit;
+  hs := S_(HandleSize);
+  for k := 0 to 3 do
+  begin
+    if k in [0, 2] then cx := R.Left else cx := R.Right;
+    if k in [0, 1] then cy := R.Top else cy := R.Bottom;
+    if (Abs(X - cx) <= hs) and (Abs(Y - cy) <= hs) then Exit(k);
+  end;
+end;
+
 function TRichView.InsertPicture(const FileName: string; out Err: string): Boolean;
 var
   fs: TFileStream;
@@ -1524,7 +1588,7 @@ procedure TRichView.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: In
 var
   tr: TRect;
   pos: TDocPos;
-  li, n, mx, my: Integer;
+  li, n, mx, my, k: Integer;
   ln: TLine;
 begin
   inherited MouseDown(Button, Shift, X, Y);
@@ -1537,6 +1601,16 @@ begin
     FDragBar := True;
     if (Y < tr.Top) or (Y >= tr.Bottom) then FDragOff := (tr.Bottom - tr.Top) div 2 else FDragOff := Y - tr.Top;
     DragBarTo(Y);
+    Exit;
+  end;
+  k := HandleAt(X, Y);
+  if k >= 0 then
+  begin
+    PictureAtSelection(li, FResizeW0, FResizeH0);
+    FResizing := True;
+    FResizeFirst := True;
+    FResizeCorner := k;
+    FResizeX0 := X;
     Exit;
   end;
   if (ssCtrl in Shift) and Assigned(FOnLink) then
@@ -1572,10 +1646,44 @@ begin
   end;
 end;
 
+{ the mouse is at X while a corner of the picture is being dragged: the picture follows, keeping its shape. A corner
+  on the left moves the left edge, so dragging left makes it larger. The picture stays where the text puts it. }
+procedure TRichView.ResizeDrag(X: Integer);
+var
+  dx, w, h, maxW: Integer;
+  a, b: TDocPos;
+  ps: TPageSetup;
+begin
+  dx := X - FResizeX0;
+  if FResizeCorner in [0, 2] then dx := -dx;
+  w := FResizeW0 + dx * 15;
+  ps := FDoc.PageSetup;
+  maxW := ps.Width - ps.MarginLeft - ps.MarginRight;
+  if w > maxW then w := maxW;
+  if w < 300 then w := 300;
+  h := Round(w * FResizeH0 / FResizeW0);
+  SelBounds(a, b);
+  { the whole drag is one step of undo: the first change starts it, the others join it }
+  FDoc.Coalesce := not FResizeFirst;
+  FResizeFirst := False;
+  FDoc.ResizeImage(a, w, h);
+end;
+
 procedure TRichView.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseMove(Shift, X, Y);
   if FDragBar then begin DragBarTo(Y); Exit; end;
+  if FResizing then
+  begin
+    ResizeDrag(X);
+    Exit;
+  end;
+  case HandleAt(X, Y) of
+    0, 3: Cursor := crSizeNWSE;
+    1, 2: Cursor := crSizeNESW;
+  else
+    Cursor := crIBeam;
+  end;
   if FDragging then
   begin
     FCaret := FDoc.Clamp(PosFromXY(X, Y));
@@ -1588,6 +1696,12 @@ begin
   inherited MouseUp(Button, Shift, X, Y);
   FDragging := False;
   FDragBar := False;
+  if FResizing then
+  begin
+    FResizing := False;
+    FDoc.Coalesce := False;
+    StateChanged;
+  end;
 end;
 
 procedure TRichView.DblClick;

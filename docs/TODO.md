@@ -16,7 +16,7 @@
   Markdown import work; a picture is a one-character object that never splits and moves only with its text; "Keep with
   Next" and the built-in Figure and Caption styles keep a picture with its caption): required parts (Image, Caption) for the Figure style;
   a size that stays relative to the text width when the page changes (a width given in % is turned into inches now);
-  dragging the corners to resize; cropping; GIF/BMP/SVG; pictures in headers and footers; copy and paste of pictures
+  cropping; dragging the edges to change only the width or height (corners keep the shape); GIF/BMP/SVG; pictures in headers and footers; copy and paste of pictures
   (they are dropped from copied text); the description is kept in the file but shown only in the
   dialog (and not yet in PDF export as alt text); pictures that are not PNG or JPEG inside ODT files are skipped with a
   warning; pictures no longer in the text are dropped when saving.
