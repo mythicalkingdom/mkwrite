@@ -9,7 +9,12 @@
   lists inside cells must keep working.
 - Links: bookmarks and links inside the document (`#name`), a hand cursor when hovering with Ctrl, and
   link checking. (Links to web and mail addresses work: Format > Link, Ctrl+K; Ctrl+click opens them.)
-- Images in the model, layout, ODT and PDF.
+- Images in the model, layout, ODT and PDF. Images and tables stay in the flow (inline or block, aligned and sized,
+  never positioned by x/y), so they move only with their neighbours. They cannot be split across pages and get
+  "keep with next" so a caption stays with its image. A Figure style with required parts (Image, Caption).
+- Floating images with text wrap, later, in the CSS `float: left/right` way: anchored at the top of a specific
+  paragraph (the anchor is shown), never leaving that paragraph's page, no free dragging. Word and ODT files with
+  floating objects are pulled into the flow with a warning.
 - Lists: choose the numbering format and bullet characters, restart or continue numbering, start at a number
   (Markdown `3.` starts at 1 for now), list styles as a separate style kind.
 - Justified text is laid out but drawn left-aligned (screen and PDF).
