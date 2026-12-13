@@ -50,6 +50,8 @@ type
   TBox = record
     Page, X, Y, W, H: Integer;
     Border: Boolean;
+    Col: Integer;            { its column }
+    First: Integer;          { the first paragraph of its table }
   end;
 
   TLayout = class
@@ -696,6 +698,8 @@ var
       Boxes[bi].W := widths[cc];
       Boxes[bi].H := rowH[row];
       Boxes[bi].Border := tp.Borders;
+      Boxes[bi].Col := cc;
+      Boxes[bi].First := First;
       for t := 0 to High(cells[row][cc]) do
       begin
         L := cells[row][cc][t];

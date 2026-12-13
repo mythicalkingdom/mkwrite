@@ -251,6 +251,7 @@ begin
   i := L.ParaFirst[1];
   Check((L.Lines[i].X0 = 101) and (L.Lines[i].Y = 121) and L.Lines[i].InCell, 'text starts a padding inside its cell');
   Check(L.Boxes[0].H = L.Boxes[2].H, 'cells of a row are as tall as the tallest');
+  Check((L.Boxes[0].Col = 0) and (L.Boxes[1].Col = 1) and (L.Boxes[2].Col = 2) and (L.Boxes[4].Col = 1) and (L.Boxes[5].First = 1), 'a cell knows its column and its table');
   Check(L.Boxes[2].H > 26, 'which has several lines: ' + IntToStr(L.Boxes[2].H));
   Check(L.Boxes[3].Y = L.Boxes[0].Y + L.Boxes[0].H, 'the next row follows');
   Check(L.Lines[L.ParaFirst[7]].Y = L.Boxes[5].Y + L.Boxes[5].H + 6, 'the paragraph after the table follows it');

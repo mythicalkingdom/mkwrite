@@ -5,8 +5,8 @@
   commands for blocks, Ctrl+S/D/E/X cursor movement, Ctrl+Y delete line, and similar). Only a useful subset,
   chosen to fit a word processor; decide the list when starting. It needs prefix-key (two-key sequence) handling
   in `FormKey` / `TFlatMenuBar.FindShortcut`, and should be switchable so it does not clash with the CUA keys.
-- Tables, beyond the first version (Table menu; ODT, PDF and Markdown import work): dragging column borders (widths
-  are set only from the file for now), merged cells, cell shading and per-side borders, a table in a table, rows
+- Tables, beyond the first version (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
+  their text), setting a column width by number, merged cells, cell shading and per-side borders, a table in a table, rows
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and
   paste of a table (a copy across cells pastes as plain paragraphs), "convert text to table", tab characters in
   cells, vertical alignment, a bold header row by style, a table in headers and footers.

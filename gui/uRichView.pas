@@ -36,6 +36,10 @@ type
     FResizeCorner: Integer;             { 0 top left, 1 top right, 2 bottom left, 3 bottom right }
     FResizeX0, FResizeW0, FResizeH0: Integer;   { where the drag began (view x) and the size then, in twips }
     FResizeFirst: Boolean;
+    FColDrag: Boolean;                  { dragging the border to the right of a table column }
+    FColTable, FColIndex: Integer;      { the table (its first paragraph) and the column }
+    FColX0: Integer;
+    FColProps: TTableProps;             { the table as the drag began }
     FDragOff: Integer;
     FLayout: TLayout;
     FMeasure: TCanvasMeasurer;
@@ -66,6 +70,8 @@ type
     function PictureRect(out R: TRect): Boolean;    { the selected picture in view coordinates }
     function HandleAt(X, Y: Integer): Integer;       { the corner handle of the selected picture at X, Y, or -1 }
     procedure ResizeDrag(X: Integer);
+    function ColumnBorderAt(X, Y: Integer; out TableFirst, Col: Integer): Boolean;
+    procedure ColumnDrag(X: Integer);
     procedure DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
     procedure DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
     function InHeaderFooterArea(x, y: Integer): Boolean;
@@ -1225,6 +1231,67 @@ begin
     end;
 end;
 
+{ is X, Y on the vertical border at the right of a column of a table (view coordinates)? }
+function TRichView.ColumnBorderAt(X, Y: Integer; out TableFirst, Col: Integer): Boolean;
+var
+  i, px, py, pg: Integer;
+  b: TBox;
+begin
+  Result := False;
+  if FFlat or FReadOnly then Exit;
+  EnsureLayout;
+  px := X - PageLeft;
+  py := Y + FScrollY;
+  pg := PageAtY(py);
+  py := py - PageTop(pg);
+  for i := 0 to High(FLayout.Boxes) do
+  begin
+    b := FLayout.Boxes[i];
+    if (b.Page = pg) and (py >= b.Y) and (py < b.Y + b.H) and (Abs(px - (b.X + b.W)) <= S_(3)) then
+    begin
+      TableFirst := b.First;
+      Col := b.Col;
+      Exit(True);
+    end;
+  end;
+end;
+
+{ the border moves with the mouse; the column to its right gets what the column to its left gains, so the table keeps
+  its width. The right border of the last column changes the width of the table (up to the text width). }
+procedure TRichView.ColumnDrag(X: Integer);
+var
+  dx, c, n, lo, sum, maxW, k: Integer;
+  p: TTableProps;
+  ps: TPageSetup;
+begin
+  c := FColIndex;
+  n := Length(FColProps.Cols);
+  p := FColProps;
+  p.Cols := Copy(FColProps.Cols, 0, n);
+  dx := (X - FColX0) * 15;
+  lo := 600;
+  if c < n - 1 then
+  begin
+    if dx > p.Cols[c + 1] - lo then dx := p.Cols[c + 1] - lo;
+    if dx < lo - p.Cols[c] then dx := lo - p.Cols[c];
+    Inc(p.Cols[c], dx);
+    Dec(p.Cols[c + 1], dx);
+  end
+  else
+  begin
+    ps := FDoc.PageSetup;
+    maxW := ps.Width - ps.MarginLeft - ps.MarginRight;
+    sum := 0;
+    for k := 0 to n - 1 do Inc(sum, p.Cols[k]);
+    if sum + dx > maxW then dx := maxW - sum;
+    if dx < lo - p.Cols[c] then dx := lo - p.Cols[c];
+    Inc(p.Cols[c], dx);
+  end;
+  FDoc.Coalesce := not FResizeFirst;
+  FResizeFirst := False;
+  FDoc.SetTableProps(FColTable, p);
+end;
+
 function TRichView.HandleAt(X, Y: Integer): Integer;
 var
   R: TRect;
@@ -1603,6 +1670,15 @@ begin
     DragBarTo(Y);
     Exit;
   end;
+  if (HandleAt(X, Y) < 0) and ColumnBorderAt(X, Y, FColTable, FColIndex) then
+  begin
+    FColProps := FDoc.TableProps(FColTable);
+    FColDrag := True;
+    FResizeFirst := True;
+    FColX0 := X;
+    FTyping := False;
+    Exit;
+  end;
   k := HandleAt(X, Y);
   if k >= 0 then
   begin
@@ -1670,6 +1746,8 @@ begin
 end;
 
 procedure TRichView.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  tf, tc: Integer;
 begin
   inherited MouseMove(Shift, X, Y);
   if FDragBar then begin DragBarTo(Y); Exit; end;
@@ -1678,11 +1756,16 @@ begin
     ResizeDrag(X);
     Exit;
   end;
+  if FColDrag then
+  begin
+    ColumnDrag(X);
+    Exit;
+  end;
   case HandleAt(X, Y) of
     0, 3: Cursor := crSizeNWSE;
     1, 2: Cursor := crSizeNESW;
   else
-    Cursor := crIBeam;
+    if ColumnBorderAt(X, Y, tf, tc) then Cursor := crHSplit else Cursor := crIBeam;
   end;
   if FDragging then
   begin
@@ -1696,6 +1779,12 @@ begin
   inherited MouseUp(Button, Shift, X, Y);
   FDragging := False;
   FDragBar := False;
+  if FColDrag then
+  begin
+    FColDrag := False;
+    FDoc.Coalesce := False;
+    StateChanged;
+  end;
   if FResizing then
   begin
     FResizing := False;
