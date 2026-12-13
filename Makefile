@@ -4,7 +4,14 @@
 #   make test   unit tests of the model, ODT and layout (plain fpc, no GUI)
 #   make clean
 .DEFAULT_GOAL := all
+# the LCL widgetset: only the native layer under the window (windows, keyboard, clipboard); the look is drawn by BGRA
+ifeq ($(OS),Windows_NT)
+WS ?= win32
+else ifeq ($(shell uname -s),Darwin)
+WS ?= cocoa
+else
 WS ?= gtk2
+endif
 
 all:
 	mkdir -p build/gui-units

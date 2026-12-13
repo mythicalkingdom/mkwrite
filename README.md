@@ -1,22 +1,17 @@
 # mkwrite
 
-A word processor in Free Pascal / Lazarus. Started from the GUI editor `mkeditg`
-(from `/home/mmay/mkedit`): the text buffer, undo log, key bindings, theme and
-dialogs are carried over; the terminal front end and mktui are left out.
+A word processor in Free Pascal / Lazarus, drawn with BGRABitmap in the same flat style as mkbible. Documents are
+stored as OpenDocument text (.odt); styles (including custom ones with required parts) are part of the model.
 
-- `src/uRich.pas`  rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, edits, undo (no GUI)
+- `src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
+                    footers, fields, edits, undo (no GUI)
 - `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
-- `src/uOdt.pas`   ODT load/save of the model (no GUI); `make test` runs the model and round-trip tests
-- `tests/odt_dump.pas`  prints what mkwrite makes of an .odt file (debugging aid)
-- `src/`   the older mkeditg editor core (uText, uDoc, uApp, ...), not used by the word processor yet
-- `gui/uRichView.pas`  page view: paints the layout's pages, caret, selection, typing
-- `gui/uPageDlg.pas`   Page Setup dialog
-- `gui/uHeaderDlg.pas` header and footer editor (two small views on the header and footer stories)
-- `gui/uWriteMain.pas` main window: menus, toolbar, plain text open/save (`mkwrite --demo` loads a formatted sample)
-- `gui/uMain.pas` etc.  the old mkeditg GUI, kept for reference, not built
-- `mkrtl/` base runtime units
-
-Build: `make` -> `build/mkwrite`.
+- `src/uOdt.pas`    ODT load/save of the model (no GUI)
+- `tests/`          `make test` runs the model, ODT round-trip and layout tests; `odt_dump.pas` prints what mkwrite makes of an .odt
+- `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
+- `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
+- `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`  Page Setup and Header and Footer dialogs
+- `gui/uWriteMain.pas` main window (`mkwrite --demo` loads a formatted sample)
 
 ## Building
 
@@ -27,7 +22,7 @@ two packages are needed:
     git clone https://github.com/bgrabitmap/bgracontrols ~/lazarus-packages/bgracontrols
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
-    make              # build/mkwrite   (WS=qt6 or WS=gtk3 for another widgetset)
+    make              # build/mkwrite   (the LCL widgetset is gtk2 on Linux; WS=qt6 or WS=gtk3 to change it)
     make test         # model, ODT and layout tests
 
 Windows: `make win` cross-compiles `build/mkwrite.exe` on Linux with `tools/cross-win64.sh` (the cross compiler from
