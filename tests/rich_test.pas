@@ -406,6 +406,30 @@ begin
   Check(Length(d.ParaMissingParts(0)) = 0, 'the entry is complete (pronunciation is optional)');
   Check(ffItalic in d.ResolveRun(0, 2).Flags, 'the part of speech is italic');
 
+  { ---- lists ---- }
+  d.Clear;
+  d.SetPlainText('a'#10'b'#10'c');
+  Check(d.ParaStyle(0).ListKind = lkNone, 'paragraphs are no list items by default');
+  d.SetParaStyle(1, 1, 'List Number');
+  Check((d.ParaStyle(1).ListKind = lkNumber) and (d.ParaStyle(1).ListLevel = 0), 'a list style makes list items');
+  pm := Default(TParaProps); pm.Has := [pfList]; pm.V.ListKind := lkBullet; pm.V.ListLevel := 2;
+  d.ApplyPara(1, 1, pm);
+  Check((d.ParaStyle(1).ListKind = lkBullet) and (d.ParaStyle(1).ListLevel = 2), 'direct list formatting overrides the style');
+  pm.V.ListKind := lkNone;
+  d.ApplyPara(1, 1, pm);
+  Check(d.ParaStyle(1).ListKind = lkNone, 'and can remove it');
+  d.Undo; d.Undo;
+  Check(d.ParaStyle(1).ListKind = lkNumber, 'undo');
+  d.ApplyPara(1, 1, pm);
+  d.SetPlainText('');
+  d.ClearUndo;
+  d.SetPlainText('item');
+  pm.V.ListKind := lkBullet;
+  d.ApplyPara(0, 0, pm);
+  d.InsertText(DocPos(0, 4), #10'next', EmptyFormat);
+  Check((d.ParaCount = 2) and (d.ParaStyle(1).ListKind = lkBullet) and (d.ParaStyle(1).ListLevel = 2), 'Enter in an item makes another item');
+  Check(not ParaPropsEqual(pm, Default(TParaProps)), 'list fields take part in comparisons');
+
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');
 

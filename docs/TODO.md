@@ -5,7 +5,13 @@
   commands for blocks, Ctrl+S/D/E/X cursor movement, Ctrl+Y delete line, and similar). Only a useful subset,
   chosen to fit a word processor; decide the list when starting. It needs prefix-key (two-key sequence) handling
   in `FormKey` / `TFlatMenuBar.FindShortcut`, and should be switchable so it does not clash with the CUA keys.
-- Lists, tables and images in the model, layout, ODT and PDF.
+- Real tables (model, layout across pages, cell editing, ODT, PDF, Markdown import). Cells will hold paragraphs, so
+  lists inside cells must keep working.
+- Links (hyperlinks as a run property: model, ODT `text:a`, PDF link annotations, Markdown `[text](url)` import,
+  open on Ctrl+click). Today they are reduced to their text.
+- Images in the model, layout, ODT and PDF.
+- Lists: choose the numbering format and bullet characters, restart or continue numbering, start at a number
+  (Markdown `3.` starts at 1 for now), list styles as a separate style kind.
 - Justified text is laid out but drawn left-aligned (screen and PDF).
 - Headers and footers: different first page, odd/even.
 
@@ -19,7 +25,7 @@
 - Filter the font list in the font combo.
 
 ## Formats
-- Import: Markdown (in progress), RTF.
+- Import: RTF. (Markdown is done; tables and links become plain text until the model has them.)
 - Export: tagged HTML (CSS classes from style names and roles); PDF bookmarks from headings and justified text.
 - DOCX load/save (lossy is fine).
 

@@ -10,7 +10,7 @@ uses
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
-    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
+    cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle);
 
   TMainForm = class(TForm)
@@ -168,6 +168,9 @@ begin
   Item('Increase Indent', cmIndent, VK_M, [ssCtrl]);
   Item('Decrease Indent', cmOutdent, VK_M, [ssCtrl, ssShift]);
   FMenu.AddSep;
+  Item('Bulleted List', cmBullets, VK_L, [ssCtrl, ssShift]);
+  Item('Numbered List', cmNumbers, VK_N, [ssCtrl, ssShift]);
+  FMenu.AddSep;
   Item('Normal Text', cmNormal, VK_0, [ssCtrl, ssAlt]);
   Item('Heading 1', cmH1, VK_1, [ssCtrl, ssAlt]);
   Item('Heading 2', cmH2, VK_2, [ssCtrl, ssAlt]);
@@ -265,6 +268,8 @@ begin
     cmRight: FView.SetAlign(pgRight);
     cmIndent: FView.ChangeIndent(720);
     cmOutdent: FView.ChangeIndent(-720);
+    cmBullets: FView.ToggleList(lkBullet);
+    cmNumbers: FView.ToggleList(lkNumber);
     cmNormal: FView.SetParaStyleName('Normal');
     cmH1: FView.SetParaStyleName('Heading 1');
     cmH2: FView.SetParaStyleName('Heading 2');
@@ -335,7 +340,9 @@ begin
   AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(44));
   AddButton('L', 'Align left (Ctrl+L)', cmLeft, x);                 Inc(x, S_(34));
   AddButton('C', 'Center (Ctrl+E)', cmCenter, x);                   Inc(x, S_(34));
-  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);
+  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);                Inc(x, S_(44));
+  AddButton(#$2022, 'Bulleted list (Ctrl+Shift+L)', cmBullets, x);   Inc(x, S_(34));
+  AddButton('1.', 'Numbered list (Ctrl+Shift+N)', cmNumbers, x);
 end;
 
 procedure TMainForm.FontSelect(Sender: TObject);
@@ -418,6 +425,8 @@ begin
     FBtn[cmLeft].Down := st.Align = pgLeft;
     FBtn[cmCenter].Down := st.Align = pgCenter;
     FBtn[cmRight].Down := st.Align = pgRight;
+    FBtn[cmBullets].Down := st.ListKind = lkBullet;
+    FBtn[cmNumbers].Down := st.ListKind = lkNumber;
     RefreshStyles;
     FStyle.ItemIndex := FStyle.Items.IndexOf(FView.CurrentStyleName);
     if FView.CurrentCharStyleName = '' then FCharStyle.ItemIndex := 0
@@ -640,6 +649,8 @@ begin
   f := a; f.Style := 'Headword';
   e := d.InsertText(e, 'ephemeral', f);
   e := d.InsertText(e, ' lasting for a very short time.'#10, a);
+  { a list: bullets with a nested numbered list }
+  e := d.InsertText(e, 'Lists are real: the markers are not text.'#10'Bullets and numbers'#10'Nested items'#10'Numbered one'#10'Numbered two'#10, a);
   e := d.InsertText(e, 'A centered line', a);
   d.SetParaStyle(0, 0, 'Title');
   d.SetParaStyle(1, 1, 'Heading 1');
@@ -648,11 +659,19 @@ begin
   d.SetCharStyle(DocPos(3, q), DocPos(3, d.ParaLength(3)), 'Bible Reference');
   d.SetParaStyle(4, 4, 'Dictionary Entry');
   d.SetParaStyle(5, 5, 'Dictionary Entry');
-  d.ApplyPara(6, 6, ParaAlign(pgCenter));
+  d.SetParaStyle(7, 7, 'List Bullet');
+  d.SetParaStyle(8, 8, 'List Bullet');
+  d.SetParaStyle(9, 10, 'List Number');
+  m := Default(TParaProps);
+  m.Has := [pfList];
+  m.V.ListKind := lkNumber;
+  m.V.ListLevel := 1;
+  d.ApplyPara(9, 10, m);
+  d.ApplyPara(11, 11, ParaAlign(pgCenter));
   m := Default(TParaProps);
   m.Has := [pfBreak];
   m.V.BreakBefore := True;
-  d.ApplyPara(6, 6, m);
+  d.ApplyPara(11, 11, m);
   d.Header.InsertText(DocPos(0, 0), 'A word processor in Pascal', EmptyFormat);
   d.Header.ApplyPara(0, 0, ParaAlign(pgRight));
   d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);

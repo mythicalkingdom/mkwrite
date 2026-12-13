@@ -7,7 +7,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
                     footers, fields, edits, undo (no GUI)
 - `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
 - `src/uOdt.pas`    ODT load/save of the model (no GUI)
-- `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, lists, code blocks; one way)
+- `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, code blocks; one way)
 - `src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
 - `tests/`          `make test` runs the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
 - `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers

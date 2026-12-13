@@ -67,10 +67,10 @@ begin
 
   Imp('- one'#10'- two'#10'  - nested'#10'1. first'#10'2. second'#10#10'plain');
   Check(d.ParaCount = 6, 'six paragraphs, got ' + IntToStr(d.ParaCount));
-  Check((d.ParaAt(0).StyleName = 'List Item') and (d.ParaText(0) = #$2022' one'), 'bullet item');
-  Check((d.ParaAt(2).Direct.Has = [pfLeft]) and (d.ParaAt(2).Direct.V.LeftIndent = 720), 'nested item is indented');
-  Check(d.ParaText(3) = '1. first', 'numbered item: ' + d.ParaText(3));
-  Check(d.ParaAt(5).StyleName = 'Normal', 'the list ends');
+  Check((d.ParaAt(0).StyleName = 'List Bullet') and (d.ParaText(0) = 'one') and (d.ParaStyle(0).ListKind = lkBullet), 'bullet item is a real list item');
+  Check((d.ParaStyle(1).ListLevel = 0) and (d.ParaStyle(2).ListLevel = 1) and (d.ParaStyle(2).ListKind = lkBullet), 'nested item is one level in');
+  Check((d.ParaAt(3).StyleName = 'List Number') and (d.ParaText(3) = 'first') and (d.ParaStyle(4).ListKind = lkNumber), 'numbered items');
+  Check(d.ParaStyle(5).ListKind = lkNone, 'the list ends');
 
   Imp('See [the site](http://x.org/a_b_c) and ![logo](l.png) and <http://y.org>.'#10#10'snake_case_name and a*b*c.');
   Check(d.ParaText(0) = 'See the site and logo and http://y.org.', 'links, images, autolinks: ' + d.ParaText(0));

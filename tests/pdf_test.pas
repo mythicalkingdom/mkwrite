@@ -48,6 +48,9 @@ begin
   for i := 1 to 60 do
     e := d.InsertText(e, 'Line number ' + IntToStr(i) + ' of the long list that must run onto a second page.'#10, a);
   d.SetParaStyle(0, 0, 'Title');
+  d.InsertText(d.DocEnd, 'bullet item'#10'numbered item'#10'nested item', a);
+  d.SetParaStyle(d.ParaCount - 3, d.ParaCount - 3, 'List Bullet');
+  d.SetParaStyle(d.ParaCount - 2, d.ParaCount - 1, 'List Number');
   d.Header.InsertText(DocPos(0, 0), 'Running header', EmptyFormat);
   d.Footer.InsertText(DocPos(0, 0), 'Page ', EmptyFormat);
   d.Footer.InsertField(DocPos(0, 5), fkPage, EmptyFormat);
@@ -78,6 +81,8 @@ begin
     Check(Pos('caf'#$C3#$A9, txt) > 0, 'accented letters survive');
     Check(Pos('Line number 1 ', txt) > 0, 'the text is there');
     Check(Pos('Running header', txt) > 0, 'header');
+    Check((Pos(#$E2#$80#$A2' bullet item', txt) > 0) and (Pos('1. numbered item', txt) > 0) and (Pos('2. nested item', txt) > 0),
+      'list markers: ' + txt);
     Check(Pos('Page 1 of 2', txt) > 0, 'footer of page 1: ' + txt);
     Check(Pos('Page 2 of 2', txt) > 0, 'footer of page 2');
   end;

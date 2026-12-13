@@ -132,7 +132,10 @@ type
     procedure SetAlign(a: TParaAlign);
     procedure SetParaStyleName(const StyleName: string);
     procedure SetCharStyleName(const StyleName: string);
-    procedure ChangeIndent(Delta: Integer);
+    procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
+    procedure ToggleList(Kind: TListKind);         { the paragraphs of the selection become items of this kind of list, or stop being items }
+    function ListLevelBy(Para, Delta: Integer): Boolean;   { move a list item to another level; False if it is no item or cannot }
+    function EndListItem(Para: Integer): Boolean;           { an empty item: one level out, or no longer an item }
     procedure TogglePageBreakBefore;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
@@ -251,8 +254,17 @@ end;
 procedure TRichView.DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
 var
   i, n, asc, dsc: Integer;
+  c: Cardinal;
 begin
   for i := 0 to High(Arr) do
+  begin
+    if Arr[i].Marker <> '' then
+    begin
+      BmpFont(B, Arr[i].MarkerAttrs);
+      c := Arr[i].MarkerAttrs.Color;
+      FMeasure.Metrics(Arr[i].MarkerAttrs, asc, dsc);
+      B.TextOut(ox + Arr[i].MarkerX, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+    end;
     for n := 0 to High(Arr[i].Segs) do
     begin
       BmpFont(B, Arr[i].Segs[n].Attrs);
@@ -260,6 +272,7 @@ begin
       B.TextOut(ox + Arr[i].X0 + Arr[i].Segs[n].X, oy + Arr[i].Y + Arr[i].Asc - asc, UTF8Encode(Arr[i].Segs[n].Text),
         BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
+  end;
 end;
 
 { the header and footer of one page, at the top of the page on screen sy }
@@ -561,6 +574,13 @@ begin
       x2 := pl + L.X0 + XOfPos(L, hi);
       if L.Last and (L.Para < sb.Para) then Inc(x2, 6);   { the paragraph mark is selected }
       if x2 > x1 then FBmp.FillRect(x1, ly, x2, ly + L.H, PixA(Theme.Accent, 70), dmDrawWithTransparency);
+    end;
+    if L.Marker <> '' then
+    begin
+      BmpFont(FBmp, L.MarkerAttrs);
+      c := L.MarkerAttrs.Color;
+      FMeasure.Metrics(L.MarkerAttrs, asc, dsc);
+      FBmp.TextOut(pl + L.MarkerX, ly + L.Asc - asc, UTF8Encode(L.Marker), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     for n := 0 to High(L.Segs) do
     begin
@@ -959,6 +979,70 @@ begin
   StateChanged;
 end;
 
+procedure TRichView.ToggleList(Kind: TListKind);
+var
+  m: TParaProps;
+  i, a, b: Integer;
+  all: Boolean;
+  st: TParaStyle;
+begin
+  FTyping := False;
+  a := Min(FAnchor.Para, FCaret.Para);
+  b := Max(FAnchor.Para, FCaret.Para);
+  all := True;
+  for i := a to b do
+    if FDoc.ParaStyle(i).ListKind <> Kind then all := False;
+  for i := a to b do
+  begin
+    st := FDoc.ParaStyle(i);
+    m := Default(TParaProps);
+    m.Has := [pfList];
+    if all then m.V.ListKind := lkNone
+    else
+    begin
+      m.V.ListKind := Kind;
+      if st.ListKind <> lkNone then m.V.ListLevel := st.ListLevel;
+    end;
+    FDoc.ApplyPara(i, i, m);
+  end;
+  StateChanged;
+end;
+
+function TRichView.ListLevelBy(Para, Delta: Integer): Boolean;
+var
+  st: TParaStyle;
+  m: TParaProps;
+begin
+  Result := False;
+  st := FDoc.ParaStyle(Para);
+  if st.ListKind = lkNone then Exit;
+  if (st.ListLevel + Delta < 0) or (st.ListLevel + Delta > MaxListLevel) then Exit(True);
+  m := Default(TParaProps);
+  m.Has := [pfList];
+  m.V.ListKind := st.ListKind;
+  m.V.ListLevel := st.ListLevel + Delta;
+  FDoc.ApplyPara(Para, Para, m);
+  Result := True;
+end;
+
+function TRichView.EndListItem(Para: Integer): Boolean;
+var
+  st: TParaStyle;
+  m: TParaProps;
+begin
+  st := FDoc.ParaStyle(Para);
+  Result := st.ListKind <> lkNone;
+  if not Result then Exit;
+  if st.ListLevel > 0 then ListLevelBy(Para, -1)
+  else
+  begin
+    m := Default(TParaProps);
+    m.Has := [pfList];
+    m.V.ListKind := lkNone;
+    FDoc.ApplyPara(Para, Para, m);
+  end;
+end;
+
 procedure TRichView.ChangeIndent(Delta: Integer);
 var
   m: TParaProps;
@@ -967,6 +1051,7 @@ begin
   FTyping := False;
   for i := Min(FAnchor.Para, FCaret.Para) to Max(FAnchor.Para, FCaret.Para) do
   begin
+    if ListLevelBy(i, Ord(Delta > 0) - Ord(Delta < 0)) then Continue;
     m := Default(TParaProps);
     m.Has := [pfLeft];
     m.V.LeftIndent := Max(0, FDoc.ParaStyle(i).LeftIndent + Delta);
@@ -999,7 +1084,7 @@ begin
   case Key of
     VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT: ;
   else
-    if not (Key in [VK_BACK, VK_DELETE, VK_RETURN]) then Exit;
+    if not (Key in [VK_BACK, VK_DELETE, VK_RETURN, VK_TAB]) then Exit;
   end;
   case Key of
     VK_LEFT:
@@ -1016,13 +1101,31 @@ begin
     VK_END:
       if ctrl then SetCaret(FDoc.DocEnd, ext)
       else begin L := CaretLine; SetCaret(DocPos(L.Para, LineEndCaret(L)), ext); end;
+    VK_TAB:
+      begin
+        { in a list: Tab at the start of an item moves it in, Shift+Tab out }
+        FTyping := False;
+        if ext then ListLevelBy(FCaret.Para, -1)
+        else if FCaret.Offset = 0 then ListLevelBy(FCaret.Para, 1);
+        StateChanged;
+      end;
     VK_RETURN:
       begin
-        InsertString(#10, False);
+        { Enter in an empty list item ends the list instead of adding another item }
+        FTyping := False;
+        if not HasSel and (FDoc.ParaLength(FCaret.Para) = 0) and EndListItem(FCaret.Para) then StateChanged
+        else InsertString(#10, False);
       end;
     VK_BACK:
       begin
         if HasSel then begin FDoc.Coalesce := False; DeleteSel; end
+        else if (FCaret.Offset = 0) and (FDoc.ParaStyle(FCaret.Para).ListKind <> lkNone) then
+        begin
+          { Backspace at the start of a list item first takes the marker away }
+          FTyping := False;
+          EndListItem(FCaret.Para);
+          while FDoc.ParaStyle(FCaret.Para).ListKind <> lkNone do EndListItem(FCaret.Para);
+        end
         else if (FCaret.Para > 0) or (FCaret.Offset > 0) then
         begin
           p := StepLeft(FCaret);

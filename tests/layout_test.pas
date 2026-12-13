@@ -181,6 +181,39 @@ begin
   L.Run;
   Check(L.HeaderH = 0, 'a new document has no header');
 
+  { ---- lists ---- }
+  d.SetPlainText('a'#10'b'#10'c'#10'd'#10'e'#10'plain'#10'f'#10'g');
+  pr := Default(TParaProps);
+  pr.Has := [pfList]; pr.V.ListKind := lkNumber;
+  d.ApplyPara(0, 1, pr);
+  pr.V.ListLevel := 1;
+  d.ApplyPara(2, 3, pr);
+  pr.V.ListLevel := 0;
+  d.ApplyPara(4, 4, pr);
+  pr.V.ListKind := lkBullet;
+  d.ApplyPara(6, 7, pr);
+  L.Run;
+  Check((L.Lines[0].Marker = '1.') and (L.Lines[1].Marker = '2.'), 'numbered items count');
+  Check((L.Lines[0].X0 = 120) and (L.Lines[0].MarkerX = 96), 'the text is indented one level, the marker hangs in front of it');
+  Check((L.Lines[2].Marker = 'a.') and (L.Lines[3].Marker = 'b.'), 'a nested list numbers with letters from 1');
+  Check((L.Lines[2].X0 = 144) and (L.Lines[2].MarkerX = 120), 'nested items are indented further');
+  Check(L.Lines[4].Marker = '3.', 'the outer list goes on after the nested items');
+  Check((L.Lines[5].Marker = '') and (L.Lines[5].X0 = 96), 'a paragraph that is not an item has no marker');
+  Check((L.Lines[6].Marker = #$2022) and (L.Lines[7].Marker = #$2022), 'bullets');
+  d.SetPlainText('x'#10'y'#10'z');
+  pr.V.ListKind := lkNumber;
+  d.ApplyPara(0, 0, pr);
+  d.ApplyPara(2, 2, pr);
+  L.Run;
+  Check((L.Lines[0].Marker = '1.') and (L.Lines[2].Marker = '1.'), 'numbering starts again after a paragraph that is not an item');
+  d.SetPlainText('item one that is long ' + string(Words(60)));
+  pr.V.ListLevel := 0;
+  d.ApplyPara(0, 0, pr);
+  L.Run;
+  Check((L.Lines[0].Marker <> '') and (L.Lines[1].Marker = '') and (L.Lines[1].X0 = 120), 'only the first line has the marker; the others line up with the text');
+  Check(ListMarkerText(lkNumber, 2, 4) = 'iv.', 'roman numbers');
+  Check(ListMarkerText(lkNumber, 1, 27) = 'aa.', 'letters go on after z');
+
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

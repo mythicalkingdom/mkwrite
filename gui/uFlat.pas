@@ -817,7 +817,8 @@ end;
 
 procedure TFlatMenuBar.OpenMenu(Idx: Integer);
 var
-  i, h, w: Integer;
+  i, h, w, k: Integer;
+  mz: TBGRABitmap;
   f: TCustomForm;
   p: TPoint;
 begin
@@ -826,6 +827,24 @@ begin
   if f = nil then Exit;
   h := S_(10);
   w := S_(260);
+  { wide enough for the longest caption plus its shortcut }
+  mz := TBGRABitmap.Create(1, 1);
+  try
+    mz.FontName := Theme.SansName;
+    for i := 0 to High(FItems[Idx]) do
+    begin
+      mz.FontHeight := S_(15);
+      k := mz.TextSize(FItems[Idx][i].Cap).cx + S_(36) + S_(30);
+      if FItems[Idx][i].KeyText <> '' then
+      begin
+        mz.FontHeight := S_(13);
+        k := k + mz.TextSize(FItems[Idx][i].KeyText).cx;
+      end;
+      if k > w then w := k;
+    end;
+  finally
+    mz.Free;
+  end;
   for i := 0 to High(FItems[Idx]) do Inc(h, DropItemH(FItems[Idx][i]));
   FOpen := Idx;
   FDropHover := -1;

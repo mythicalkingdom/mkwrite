@@ -28,7 +28,7 @@ type
     FLoading, FChanged: Boolean;
     FList: TFlatListView;
     FName, FRole, FSize, FLeft, FRight, FFirst, FBefore, FAfter, FLine: TEdit;
-    FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak: TFlatCombo;
+    FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak, FListKind: TFlatCombo;
     FColorBtn, FNewP, FNewC, FDup, FDel: TBCButton;
     FColorClear: TBCButton;
     FColor: Cardinal;
@@ -228,6 +228,8 @@ begin
   FLine := Fld('Line spacing (%)', X0 + 250, y, 100, True);
   FBreak := Cmb('Page break before', X0 + 360, y, 130, True);
   FBreak.Items.Add(Inherit); FBreak.Items.Add('yes'); FBreak.Items.Add('no');
+  FListKind := Cmb('List', X0 + 500, y, 130, True);
+  FListKind.Items.Add(Inherit); FListKind.Items.Add('None'); FListKind.Items.Add('Bullets'); FListKind.Items.Add('Numbers');
   Inc(y, 58);
   L := FlatLabel(Self, 'Parts of an entry (one per line:  name | character style | required)', S_(X0), S_(y), False);
   L.Font.Height := -S_(12);
@@ -379,6 +381,7 @@ begin
     if pfAfter in d.Para.Has then FAfter.Text := IntToPt(d.Para.V.SpaceAfter) else FAfter.Text := '';
     if pfLine in d.Para.Has then FLine.Text := IntToStr(d.Para.V.LinePercent) else FLine.Text := '';
     if pfBreak in d.Para.Has then FBreak.ItemIndex := 1 + Ord(not d.Para.V.BreakBefore) else FBreak.ItemIndex := 0;
+    if pfList in d.Para.Has then FListKind.ItemIndex := 1 + Ord(d.Para.V.ListKind) else FListKind.ItemIndex := 0;
     s := '';
     for k := 0 to High(d.Parts) do
     begin
@@ -441,6 +444,7 @@ begin
     if ParseNum(FAfter.Text, v) and (v >= 0) then begin Include(d.Para.Has, pfAfter); d.Para.V.SpaceAfter := Round(v * 20); end;
     if ParseNum(FLine.Text, v) and (v >= 20) and (v <= 1000) then begin Include(d.Para.Has, pfLine); d.Para.V.LinePercent := Round(v); end;
     if FBreak.ItemIndex > 0 then begin Include(d.Para.Has, pfBreak); d.Para.V.BreakBefore := FBreak.ItemIndex = 1; end;
+    if FListKind.ItemIndex > 0 then begin Include(d.Para.Has, pfList); d.Para.V.ListKind := TListKind(FListKind.ItemIndex - 1); d.Para.V.ListLevel := 0; end;
     d.Parts := nil;
     for i := 0 to FParts.Lines.Count - 1 do
     begin

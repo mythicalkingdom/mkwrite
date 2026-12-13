@@ -210,7 +210,7 @@ const
 var
   e: TDOMElement;
 begin
-  if p.Has = [] then Exit;
+  if p.Has - [pfList] = [] then Exit;
   e := NewEl(doc, parent, 'style:paragraph-properties');
   if pfAlign in p.Has then e.SetAttribute('fo:text-align', W(Al[p.V.Align]));
   if pfLeft in p.Has then e.SetAttribute('fo:margin-left', W(PtStr(p.V.LeftIndent)));
@@ -266,6 +266,56 @@ begin
   master.SetAttribute('style:page-layout-name', 'pm1');
 end;
 
+const
+  ListStyleName: array[TListKind] of string = ('', 'MkwBullet', 'MkwNumber');
+
+{ the list style a paragraph style or automatic style refers to ('' = none, also when a direct no-list overrides a style) }
+procedure WriteListRef(e: TDOMElement; const p: TParaProps);
+begin
+  if pfList in p.Has then e.SetAttribute('style:list-style-name', W(ListStyleName[p.V.ListKind]));
+end;
+
+{ the two list styles every file gets: levels 1 to 9, indented like in mkwrite (the text of level n starts
+  (n + 1) * 0.25 inch in, with the label in the last 0.25 inch of that) }
+procedure WriteListStyles(doc: TXMLDocument; parent: TDOMElement);
+var
+  k: TListKind;
+  lv: Integer;
+  e, pr: TDOMElement;
+begin
+  for k := lkBullet to lkNumber do
+  begin
+    e := NewEl(doc, parent, 'text:list-style');
+    e.SetAttribute('style:name', W(ListStyleName[k]));
+    for lv := 1 to MaxListLevel + 1 do
+    begin
+      if k = lkBullet then
+      begin
+        pr := NewEl(doc, TDOMElement(e), 'text:list-level-style-bullet');
+        pr.SetAttribute('text:level', W(IntToStr(lv)));
+        pr.SetAttribute('text:bullet-char', W(UTF8Encode(ListMarkerText(lkBullet, lv - 1, 1))));
+      end
+      else
+      begin
+        pr := NewEl(doc, TDOMElement(e), 'text:list-level-style-number');
+        pr.SetAttribute('text:level', W(IntToStr(lv)));
+        case (lv - 1) mod 3 of
+          0: pr.SetAttribute('style:num-format', '1');
+          1: pr.SetAttribute('style:num-format', 'a');
+        else
+          pr.SetAttribute('style:num-format', 'i');
+        end;
+        pr.SetAttribute('style:num-suffix', '.');
+      end;
+      with NewEl(doc, pr, 'style:list-level-properties') do
+      begin
+        SetAttribute('text:space-before', W(PtStr(ListIndent * (lv - 1))));
+        SetAttribute('text:min-label-width', W(PtStr(ListIndent)));
+      end;
+    end;
+  end;
+end;
+
 procedure WriteStyleDef(doc: TXMLDocument; parent: TDOMElement; const d: TStyleDef);
 var
   e, x: TDOMElement;
@@ -282,7 +332,7 @@ begin
   if d.Kind = skParagraph then e.SetAttribute('style:class', 'text');
   if d.OutlineLevel > 0 then e.SetAttribute('style:default-outline-level', W(IntToStr(d.OutlineLevel)));
   if d.Role <> '' then e.SetAttribute('mkw:role', W(d.Role));
-  if d.Kind = skParagraph then WriteParaProps(doc, e, d.Para);
+  if d.Kind = skParagraph then begin WriteListRef(e, d.Para); WriteParaProps(doc, e, d.Para); end;
   WriteCharProps(doc, e, d.Char);
   if Length(d.Parts) > 0 then
   begin
@@ -489,21 +539,76 @@ var
     i, j: Integer;
     P: TPara;
     R: TRun;
-    pel, e, target, fe: TDOMElement;
+    pel, e, target, fe, container: TDOMElement;
     pname, tname, ftag: string;
     prevSpace: Boolean;
+    dp: TParaProps;
+    st: TParaStyle;
+    lists, items: array of TDOMElement;     { the open lists, and the current item of each }
+    kinds: array of TListKind;
+    depth, lvl: Integer;
+
+    procedure CloseTo(n: Integer);       { keep n open lists }
+    begin
+      if n < 0 then n := 0;
+      if n < Length(lists) then
+      begin
+        SetLength(lists, n);
+        SetLength(items, n);
+        SetLength(kinds, n);
+      end;
+    end;
+
+    procedure OpenList(kind: TListKind);
+    var
+      host: TDOMElement;
+      n: Integer;
+    begin
+      n := Length(lists);
+      if n = 0 then host := parent else host := items[n - 1];
+      SetLength(lists, n + 1);
+      SetLength(items, n + 1);
+      SetLength(kinds, n + 1);
+      lists[n] := NewEl(cd, host, 'text:list');
+      lists[n].SetAttribute('text:style-name', W(ListStyleName[kind]));
+      kinds[n] := kind;
+      items[n] := NewEl(cd, lists[n], 'text:list-item');
+    end;
+
   begin
+    lists := nil;
+    items := nil;
+    kinds := nil;
     for i := 0 to d.ParaCount - 1 do
     begin
       P := d.ParaAt(i);
-      if P.Direct.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), P.Direct)
+      st := d.ParaStyle(i);
+      dp := P.Direct;
+      { a direct list item setting is written as the list structure around the paragraph, not as a style }
+      if (pfList in dp.Has) and (dp.V.ListKind <> lkNone) then Exclude(dp.Has, pfList);
+      if dp.Has <> [] then pname := ParaAutoName(EncName(P.StyleName), dp)
       else pname := EncName(P.StyleName);
+      container := parent;
+      if st.ListKind = lkNone then CloseTo(0)
+      else
+      begin
+        lvl := st.ListLevel;
+        if lvl < 0 then lvl := 0;
+        if lvl > MaxListLevel then lvl := MaxListLevel;
+        CloseTo(lvl + 1);
+        if (Length(lists) = lvl + 1) and (kinds[lvl] <> st.ListKind) then CloseTo(lvl);
+        while Length(lists) < lvl + 1 do OpenList(st.ListKind);
+        depth := Length(lists);
+        { a new list item, unless the list was only just opened for this paragraph }
+        if items[depth - 1].FirstChild <> nil then items[depth - 1] := NewEl(cd, lists[depth - 1], 'text:list-item');
+        container := items[depth - 1];
+      end;
       if (d.StyleOutline(P.StyleName) > 0) and (d = Doc) then
       begin
-        pel := NewEl(cd, parent, 'text:h');
+        pel := NewEl(cd, container, 'text:h');
         pel.SetAttribute('text:outline-level', W(IntToStr(d.StyleOutline(P.StyleName))));
       end
-      else pel := NewEl(cd, parent, 'text:p');
+      else pel := NewEl(cd, container, 'text:p');
       pel.SetAttribute('text:style-name', W(pname));
       prevSpace := True;
       for j := 0 to High(P.Runs) do
@@ -551,6 +656,7 @@ begin
     da.Color := Doc.DefaultAttrs.Color;
     da.Flags := Doc.DefaultAttrs.Flags;
     WriteCharProps(sdoc, ds, da);
+    WriteListStyles(sdoc, styles);
     for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
     WritePageSetup(sdoc, sroot, Doc.PageSetup, Doc.HasHeader, Doc.HasFooter, sauto, smaster);
   end;
@@ -572,6 +678,7 @@ begin
       e.SetAttribute('style:name', W(autoP[k].Name));
       e.SetAttribute('style:family', 'paragraph');
       if autoP[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoP[k].Parent));
+      WriteListRef(e, autoP[k].Props);
       WriteParaProps(cdoc, e, autoP[k].Props);
     end;
     for k := 0 to High(autoT) do
@@ -589,6 +696,7 @@ begin
       e.SetAttribute('style:name', W(autoP[k].Name));
       e.SetAttribute('style:family', 'paragraph');
       if autoP[k].Parent <> '' then e.SetAttribute('style:parent-style-name', W(autoP[k].Parent));
+      WriteListRef(e, autoP[k].Props);
       WriteParaProps(sdoc, e, autoP[k].Props);
     end;
     for k := 0 to High(autoT) do
@@ -741,7 +849,10 @@ var
   sink: TZipSink;
   uz: TUnZipper;
   sdoc, cdoc: TXMLDocument;
-  infos, fonts: TStringList;
+  infos, fonts, listStyles: TStringList;     { list style name -> kinds of its levels: b(ullet) or n(umber), level 1 first }
+  curLevel: Integer;                         { while reading a list item: its level (0-based) and kind, else -1 }
+  curKind: TListKind;
+  curListStyle: string;
   defChar: TCharProps;
   defPara: TParaProps;
   haveDef: Boolean;
@@ -850,6 +961,54 @@ var
     if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
   end;
 
+  function ListKindOf(const styleName: string; level: Integer): TListKind;
+  var
+    k: Integer;
+    v: string;
+  begin
+    Result := lkBullet;
+    k := listStyles.IndexOfName(styleName);
+    if k < 0 then Exit;
+    v := listStyles.ValueFromIndex[k];
+    if (level >= 0) and (level < Length(v)) then
+    begin
+      if v[level + 1] = 'n' then Result := lkNumber;
+    end
+    else if (v <> '') and (v[Length(v)] = 'n') then Result := lkNumber;
+  end;
+
+  procedure ReadListStyles(parent: TDOMNode);
+  var
+    c, l: TDOMNode;
+    kinds: string;
+    lv, n: Integer;
+  begin
+    if parent = nil then Exit;
+    c := parent.FirstChild;
+    while c <> nil do
+    begin
+      if TagOf(c) = 'text:list-style' then
+      begin
+        kinds := '';
+        l := c.FirstChild;
+        while l <> nil do
+        begin
+          if Copy(TagOf(l), 1, 21) = 'text:list-level-style' then
+          begin
+            lv := StrToIntDef(Attr(TDOMElement(l), 'text:level'), Length(kinds) + 1);
+            while Length(kinds) < lv do kinds := kinds + 'b';
+            if TagOf(l) = 'text:list-level-style-number' then kinds[lv] := 'n';
+          end;
+          l := l.NextSibling;
+        end;
+        n := listStyles.IndexOfName(Attr(TDOMElement(c), 'style:name'));
+        if n < 0 then listStyles.Add(Attr(TDOMElement(c), 'style:name') + '=' + kinds)
+        else listStyles.ValueFromIndex[n] := kinds;
+      end;
+      c := c.NextSibling;
+    end;
+  end;
+
   procedure ParseStyleEl(el: TDOMElement; IsAuto: Boolean);
   var
     info: TStyleInfo;
@@ -870,6 +1029,13 @@ var
     info.Role := Attr(el, 'mkw:role');
     info.Char := ReadChar(ChildEl(el, 'style:text-properties'), info.SizePct);
     info.Para := ReadPara(ChildEl(el, 'style:paragraph-properties'));
+    if HasAttr(el, 'style:list-style-name') then
+    begin
+      Include(info.Para.Has, pfList);
+      if Attr(el, 'style:list-style-name') = '' then info.Para.V.ListKind := lkNone
+      else info.Para.V.ListKind := ListKindOf(Attr(el, 'style:list-style-name'), 0);
+      info.Para.V.ListLevel := 0;
+    end;
     x := ChildEl(el, 'mkw:parts');
     if x <> nil then
     begin
@@ -1052,6 +1218,9 @@ var
     inf: TStyleInfo;
     prevSpace, lineBreak, haveEmpty: Boolean;
     f0, emptyFmt: TRunFormat;
+    sk: TListKind;
+    sl, step: Integer;
+    n: string;
 
     procedure Emit(const t: UnicodeString; const f: TRunFormat);
     begin
@@ -1163,6 +1332,28 @@ var
       end
       else P.StyleName := RealName('paragraph', sname);
     end;
+    if curLevel >= 0 then
+    begin
+      { an item of a list: what the paragraph style already says about lists need not be repeated as direct formatting }
+      sk := lkNone;
+      sl := 0;
+      n := P.StyleName;
+      for step := 0 to 15 do
+      begin
+        inf := FindInfo('paragraph', EncName(n));
+        if inf = nil then Break;
+        if pfList in inf.Para.Has then begin sk := inf.Para.V.ListKind; sl := inf.Para.V.ListLevel; Break; end;
+        if inf.Parent = '' then Break;
+        n := RealName('paragraph', inf.Parent);
+      end;
+      if (sk <> curKind) or (sl <> curLevel) then
+      begin
+        Include(P.Direct.Has, pfList);
+        P.Direct.V.ListKind := curKind;
+        P.Direct.V.ListLevel := curLevel;
+      end
+      else Exclude(P.Direct.Has, pfList);
+    end;
     prevSpace := True;
     lineBreak := False;
     haveEmpty := False;
@@ -1181,7 +1372,9 @@ var
   procedure WalkBlocks(node: TDOMNode);
   var
     c: TDOMNode;
-    tag: string;
+    tag, savedStyle: string;
+    savedLevel: Integer;
+    savedKind: TListKind;
   begin
     c := node.FirstChild;
     while c <> nil do
@@ -1190,7 +1383,20 @@ var
       begin
         tag := TagOf(c);
         if (tag = 'text:p') or (tag = 'text:h') then AddPara(TDOMElement(c))
-        else if Copy(tag, 1, 9) = 'text:list' then begin Warn('list markers and numbering were dropped'); WalkBlocks(c); end
+        else if tag = 'text:list' then
+        begin
+          savedLevel := curLevel;
+          savedKind := curKind;
+          savedStyle := curListStyle;
+          if HasAttr(TDOMElement(c), 'text:style-name') then curListStyle := Attr(TDOMElement(c), 'text:style-name');
+          Inc(curLevel);
+          if curLevel > MaxListLevel then curLevel := MaxListLevel;
+          curKind := ListKindOf(curListStyle, curLevel);
+          WalkBlocks(c);
+          curLevel := savedLevel;
+          curKind := savedKind;
+          curListStyle := savedStyle;
+        end
         else if Copy(tag, 1, 6) = 'table:' then begin Warn('tables were turned into plain paragraphs'); WalkBlocks(c); end
         else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
         else if (Copy(tag, 1, 5) = 'text:') and ((Copy(tag, Length(tag) - 5, 6) = '-decls') or (tag = 'text:tracked-changes')) then
@@ -1207,6 +1413,10 @@ begin
   infos := TStringList.Create;
   infos.CaseSensitive := True;
   fonts := TStringList.Create;
+  listStyles := TStringList.Create;
+  curLevel := -1;
+  curKind := lkNone;
+  curListStyle := '';
   sdoc := nil;
   cdoc := nil;
   paras := nil;
@@ -1224,6 +1434,10 @@ begin
 
     if sdoc <> nil then ReadFonts(sdoc.DocumentElement);
     ReadFonts(cdoc.DocumentElement);
+    if sdoc <> nil then ReadListStyles(ChildEl(sdoc.DocumentElement, 'office:styles'));
+    if sdoc <> nil then ReadListStyles(ChildEl(sdoc.DocumentElement, 'office:automatic-styles'));
+    ReadListStyles(ChildEl(cdoc.DocumentElement, 'office:styles'));
+    ReadListStyles(ChildEl(cdoc.DocumentElement, 'office:automatic-styles'));
     if sdoc <> nil then ParseStyleList(ChildEl(sdoc.DocumentElement, 'office:styles'), False);
     if sdoc <> nil then ParseStyleList(ChildEl(sdoc.DocumentElement, 'office:automatic-styles'), True);
     ParseStyleList(ChildEl(cdoc.DocumentElement, 'office:styles'), False);
@@ -1269,6 +1483,7 @@ begin
     for i := 0 to infos.Count - 1 do infos.Objects[i].Free;
     infos.Free;
     fonts.Free;
+    listStyles.Free;
     sdoc.Free;
     cdoc.Free;
     uz.Free;

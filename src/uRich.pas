@@ -55,6 +55,11 @@ type
 
   TParaAlign = (pgLeft, pgCenter, pgRight, pgJustify);
 
+  { a paragraph can be an item of a list: bulleted or numbered, nested up to MaxListLevel. The marker (bullet or
+    number) is not text; the layout works it out from the paragraphs before. Items that follow each other form a list;
+    a paragraph that is not a list item ends it. }
+  TListKind = (lkNone, lkBullet, lkNumber);
+
   { fully resolved paragraph properties }
   TParaStyle = record
     Align: TParaAlign;
@@ -62,9 +67,11 @@ type
     SpaceBefore, SpaceAfter: Integer;                { twips }
     LinePercent: Integer;                            { 100 = single }
     BreakBefore: Boolean;                            { start a new page }
+    ListKind: TListKind;
+    ListLevel: Integer;                              { 0 .. MaxListLevel }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -211,7 +218,7 @@ type
     function IsEmpty: Boolean;                      { one empty paragraph }
 
     { style sheet }
-    procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong }
+    procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong, List Bullet, List Number }
     { example styles that show how a paragraph style can contain parts:
       Bible Quote       (paragraph, indented italic quote)  part: Reference -> Bible Reference (required)
       Dictionary Entry  (paragraph, hanging indent)         parts: Headword (required), Part of Speech (required),
@@ -297,6 +304,12 @@ function PropsColor(Color: Cardinal): TCharProps;
 function PropsFlag(f: TFontFlag; On: Boolean): TCharProps;
 function ParaAlign(a: TParaAlign): TParaProps;
 function FlagField(f: TFontFlag): TCharField;
+const
+  MaxListLevel = 8;
+  ListIndent = 360;       { twips a list level is indented by, and the width of the marker area }
+
+{ the marker of the n-th item (1-based) of a list of this kind at this level: 1. a. i. for numbers, bullets alternate }
+function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
 function LetterPage: TPageSetup;
 function A4Page: TPageSetup;
 function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
@@ -342,6 +355,45 @@ begin
   Result := True;
 end;
 
+function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
+const
+  RomanV: array[0..12] of Integer = (1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1);
+  RomanS: array[0..12] of string = ('m', 'cm', 'd', 'cd', 'c', 'xc', 'l', 'xl', 'x', 'ix', 'v', 'iv', 'i');
+var
+  r: string;
+  k, q: Integer;
+begin
+  case Kind of
+    lkBullet:
+      if Level mod 2 = 0 then Result := #$2022 else Result := #$2013;
+    lkNumber:
+      begin
+        if N < 1 then N := 1;
+        r := '';
+        case Level mod 3 of
+          0: r := IntToStr(N);
+          1:
+            begin
+              k := N;
+              while k > 0 do
+              begin
+                r := Chr(Ord('a') + (k - 1) mod 26) + r;
+                k := (k - 1) div 26;
+              end;
+            end;
+        else
+          k := N;
+          if k > 3999 then k := 3999;
+          for q := 0 to High(RomanV) do
+            while k >= RomanV[q] do begin r := r + RomanS[q]; Dec(k, RomanV[q]); end;
+        end;
+        Result := UnicodeString(r + '.');
+      end;
+  else
+    Result := '';
+  end;
+end;
+
 function ParaPropsEqual(const a, b: TParaProps): Boolean;
 begin
   Result := False;
@@ -354,6 +406,7 @@ begin
   if (pfAfter in a.Has) and (a.V.SpaceAfter <> b.V.SpaceAfter) then Exit;
   if (pfLine in a.Has) and (a.V.LinePercent <> b.V.LinePercent) then Exit;
   if (pfBreak in a.Has) and (a.V.BreakBefore <> b.V.BreakBefore) then Exit;
+  if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
   Result := True;
 end;
 
@@ -450,6 +503,7 @@ begin
   if pfAfter in over.Has then Result.V.SpaceAfter := over.V.SpaceAfter;
   if pfLine in over.Has then Result.V.LinePercent := over.V.LinePercent;
   if pfBreak in over.Has then Result.V.BreakBefore := over.V.BreakBefore;
+  if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
   Result.Has := Result.Has + over.Has;
 end;
 
@@ -474,6 +528,7 @@ begin
   if pfAfter in p.Has then s.SpaceAfter := p.V.SpaceAfter;
   if pfLine in p.Has then s.LinePercent := p.V.LinePercent;
   if pfBreak in p.Has then s.BreakBefore := p.V.BreakBefore;
+  if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
 end;
 
 procedure AddRun(var Runs: TRunArray; const Text: UnicodeString; const Fmt: TRunFormat);
@@ -804,6 +859,24 @@ begin
   s.Role := 'strong';
   s.Char.Has := [cfBold];
   s.Char.Flags := [ffBold];
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'List Bullet';
+  s.BasedOn := 'Normal';
+  s.NextStyle := 'List Bullet';
+  s.Role := 'list-bullet';
+  s.Para.Has := [pfList];
+  s.Para.V.ListKind := lkBullet;
+  DefineStyle(s);
+
+  s := Default(TStyleDef);
+  s.Name := 'List Number';
+  s.BasedOn := 'Normal';
+  s.NextStyle := 'List Number';
+  s.Role := 'list-number';
+  s.Para.Has := [pfList];
+  s.Para.V.ListKind := lkNumber;
   DefineStyle(s);
 end;
 

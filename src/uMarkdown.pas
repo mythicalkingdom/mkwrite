@@ -6,7 +6,8 @@ unit uMarkdown;
     paragraphs                      Normal            (lines are joined; a blank line ends the paragraph)
     > quote                         Quote
     ``` fenced ```, indented code   Preformatted      (one paragraph per line)
-    - * + and 1. lists              List Item         (the marker is text; nesting indents the paragraph)
+    - * + and 1. lists              List Bullet / List Number, nested by indentation (real lists; a numbered list
+                                    always starts at 1)
     **bold** __bold__               character style Strong
     *italic* _italic_               character style Emphasis (both: Strong plus direct italic)
     `code`                          character style Code
@@ -16,8 +17,7 @@ unit uMarkdown;
     tables                          one paragraph per row, cells separated by |
     horizontal rules                dropped
 
-  Code, Preformatted and List Item are defined (with roles 'code', 'preformatted' and 'list-item') if the document
-  does not have them. Warnings lists what could not be kept. }
+  Code and Preformatted are defined (with roles 'code' and 'preformatted') if the document does not have them. Warnings lists what could not be kept. }
 
 interface
 
@@ -36,7 +36,7 @@ type
 
   TMdPara = record
     Style: string;
-    Left: Integer;               { direct left indent in twips, -1 = from the style }
+    Level: Integer;              { list nesting level, -1 = not a list item }
     Spans: TSpanArray;
   end;
 
@@ -47,7 +47,7 @@ type
     FParas: array of TMdPara;
     FTables, FRules, FImages, FLinks: Boolean;
     procedure Inline(const s: UnicodeString; Strong, Emph, Strike: Boolean; var Spans: TSpanArray);
-    procedure Emit(const AStyle: string; ALeft: Integer; const AText: UnicodeString; Raw: Boolean);
+    procedure Emit(const AStyle: string; ALevel: Integer; const AText: UnicodeString; Raw: Boolean);
     procedure Blocks(const L: TLines; Quote: Boolean);
   public
     procedure Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings);
@@ -414,12 +414,12 @@ begin
   Flush;
 end;
 
-procedure TImporter.Emit(const AStyle: string; ALeft: Integer; const AText: UnicodeString; Raw: Boolean);
+procedure TImporter.Emit(const AStyle: string; ALevel: Integer; const AText: UnicodeString; Raw: Boolean);
 var
   P: TMdPara;
 begin
   P.Style := AStyle;
-  P.Left := ALeft;
+  P.Level := ALevel;
   P.Spans := nil;
   if Raw then AddSpan(P.Spans, AText, False, False, False, False)
   else Inline(AText, False, False, False, P.Spans);
@@ -576,8 +576,8 @@ begin
         text := text + ' ' + Trim(L[j]);
         Inc(j);
       end;
-      if lvl > 0 then Emit('List Item', 360 * (lvl + 1), marker + ' ' + text, False)
-      else Emit('List Item', -1, marker + ' ' + text, False);
+      if marker = #$2022 then Emit('List Bullet', lvl, text, False)
+      else Emit('List Number', lvl, text, False);
       i := j;
       Continue;
     end;
@@ -641,15 +641,6 @@ begin
     s.Para.V.LeftIndent := 360;
     Doc.DefineStyle(s);
   end;
-  if not Doc.FindStyle('List Item', i) then
-  begin
-    s := Default(TStyleDef);
-    s.Name := 'List Item'; s.BasedOn := 'Normal'; s.Role := 'list-item';
-    s.Para.Has := [pfLeft, pfFirst];
-    s.Para.V.LeftIndent := 360;
-    s.Para.V.FirstIndent := -360;
-    Doc.DefineStyle(s);
-  end;
 end;
 
 procedure TImporter.Run(const Text: UnicodeString; Doc: TRichDoc; Warnings: TStrings);
@@ -696,11 +687,13 @@ begin
         e := Doc.InsertText(e, Text, f);
       end;
     Doc.SetParaStyle(k, k, FParas[k].Style);
-    if FParas[k].Left >= 0 then
+    if FParas[k].Level > 0 then
     begin
+      { the style gives the kind of list; the level is direct formatting }
       lp := Default(TParaProps);
-      lp.Has := [pfLeft];
-      lp.V.LeftIndent := FParas[k].Left;
+      lp.Has := [pfList];
+      lp.V.ListKind := Doc.ParaStyle(k).ListKind;
+      lp.V.ListLevel := FParas[k].Level;
       Doc.ApplyPara(k, k, lp);
     end;
   end;

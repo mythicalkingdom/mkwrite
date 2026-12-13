@@ -31,6 +31,7 @@ begin
   if pfAfter in p.Has then Result += ' after=' + IntToStr(p.V.SpaceAfter);
   if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
   if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
+  if pfList in p.Has then Result += ' list=' + IntToStr(Ord(p.V.ListKind)) + '/' + IntToStr(p.V.ListLevel);
 end;
 
 { everything the model holds, as text, to compare two documents }
@@ -208,6 +209,41 @@ begin
   LoadOdt(d, fn + '2.odt');
   Check(Dump(d) = Dump(e), 'second round trip equal');
   DeleteFile(fn + '2.odt');
+  { ---- lists ---- }
+  d.Free; e.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('intro'#10'one'#10'two'#10'two a'#10'two b'#10'deep'#10'three'#10'plain'#10'first'#10'second'#10'style item'#10'no bullet');
+  pr := Default(TParaProps);
+  pr.Has := [pfList]; pr.V.ListKind := lkBullet;
+  d.ApplyPara(1, 2, pr);
+  pr.V.ListKind := lkNumber; pr.V.ListLevel := 1;
+  d.ApplyPara(3, 4, pr);
+  pr.V.ListLevel := 3;
+  d.ApplyPara(5, 5, pr);
+  pr.V.ListKind := lkBullet; pr.V.ListLevel := 0;
+  d.ApplyPara(6, 6, pr);
+  pr.V.ListKind := lkNumber;
+  d.ApplyPara(8, 9, pr);
+  d.SetParaStyle(10, 11, 'List Bullet');
+  pr.V.ListKind := lkNone;
+  d.ApplyPara(11, 11, pr);
+  SaveOdt(d, fn + 'L.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'L.odt', warns);
+  Check(Dump(e) = Dump(d), 'lists survive a round trip');
+  if Dump(e) <> Dump(d) then FirstDiff(Dump(d), Dump(e));
+  Check((e.ParaStyle(1).ListKind = lkBullet) and (e.ParaStyle(1).ListLevel = 0), 'bullet item');
+  Check((e.ParaStyle(4).ListKind = lkNumber) and (e.ParaStyle(4).ListLevel = 1), 'nested numbered item');
+  Check(e.ParaStyle(5).ListLevel = 3, 'a level that skips levels');
+  Check(e.ParaStyle(7).ListKind = lkNone, 'a paragraph after the list is not an item');
+  Check((e.ParaStyle(8).ListKind = lkNumber) and (e.ParaAt(8).StyleName = 'Normal'), 'second list');
+  Check((e.ParaAt(10).StyleName = 'List Bullet') and (e.ParaStyle(10).ListKind = lkBullet) and (e.ParaAt(10).Direct.Has = []),
+    'a list style needs no direct list setting');
+  Check(e.ParaStyle(11).ListKind = lkNone, 'a list style paragraph with the bullet removed');
+  Check(warns.Count = 0, 'no warnings: ' + warns.Text);
+  DeleteFile(fn + 'L.odt');
+
   d.Free; e.Free; warns.Free;
 
   if ParamStr(1) = 'keep' then WriteLn('(saved sample kept: ', fn, ')') else DeleteFile(fn);

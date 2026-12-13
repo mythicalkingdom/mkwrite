@@ -180,6 +180,13 @@ var
   s: TSeg;
 begin
   for i := 0 to High(Arr) do
+  begin
+    if Arr[i].Marker <> '' then
+    begin
+      FPage.SetFont(FontIndex(Arr[i].MarkerAttrs), PdfPoints(Arr[i].MarkerAttrs));
+      FPage.SetColor(Arr[i].MarkerAttrs.Color and $FFFFFF, False);
+      FPage.WriteText((ox + Arr[i].MarkerX) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(Arr[i].Marker));
+    end;
     for n := 0 to High(Arr[i].Segs) do
     begin
       s := Arr[i].Segs[n];
@@ -189,6 +196,7 @@ begin
       FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
         0, ffUnderline in s.Attrs.Flags, ffStrike in s.Attrs.Flags);
     end;
+  end;
 end;
 
 procedure ExportPdf(Doc: TRichDoc; const FileName: string);

@@ -32,6 +32,9 @@ type
     Y, H, Asc: Integer;          { Y from the top of the page }
     X0: Integer;                 { content start from the left edge of the page }
     Last: Boolean;               { last line of its paragraph }
+    Marker: UnicodeString;       { first line of a list item: the bullet or number, drawn at MarkerX }
+    MarkerAttrs: TCharAttrs;
+    MarkerX: Integer;            { from the left edge of the page }
     Segs: array of TSeg;
   end;
   TLineArray = array of TLine;
@@ -42,6 +45,8 @@ type
     FMeasure: TTextMeasurer;
     FPage, FCurY: Integer;      { pagination state while running }
     FHasContent: Boolean;       { the current page already has a line }
+    FCount: array[0..MaxListLevel] of Integer;      { list numbering: items so far at each level }
+    FKind: array[0..MaxListLevel] of TListKind;     { and what kind of list they are in }
     function FieldText(k: TFieldKind): UnicodeString;
     procedure StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
     procedure NewPage;
@@ -106,6 +111,9 @@ var
   a: TAtom;
   R: TRun;
   wFull, wTrim, pct: Integer;
+  marker: UnicodeString;
+  markerX, lvl: Integer;
+  mAttrs: TCharAttrs;
 
   procedure Flush(IsLast: Boolean);
   var
@@ -172,6 +180,12 @@ var
       L.StartOff := L.Segs[0].StartOff;
       L.EndOff := L.Segs[High(L.Segs)].EndOff;
     end;
+    if firstLine and (marker <> '') then
+    begin
+      L.Marker := marker;
+      L.MarkerAttrs := mAttrs;
+      L.MarkerX := markerX;
+    end;
     if firstLine then L.X0 := MarginL + indentL + firstL else L.X0 := MarginL + indentL;
     case st.Align of
       pgCenter: Inc(L.X0, (avail - contentW) div 2);
@@ -191,6 +205,31 @@ begin
   if pct < 50 then pct := 100;
   indentL := TwipsToPx(st.LeftIndent);
   firstL := TwipsToPx(st.FirstIndent);
+  marker := '';
+  if st.ListKind = lkNone then
+  begin
+    FillChar(FCount, SizeOf(FCount), 0);
+    FillChar(FKind, SizeOf(FKind), 0);
+  end
+  else
+  begin
+    { a list item: indented by its level with the marker hanging in front of the text; its own first-line indent is not used }
+    lvl := st.ListLevel;
+    if lvl < 0 then lvl := 0;
+    if lvl > MaxListLevel then lvl := MaxListLevel;
+    for k := lvl + 1 to MaxListLevel do begin FCount[k] := 0; FKind[k] := lkNone; end;
+    if FKind[lvl] <> st.ListKind then FCount[lvl] := 0;
+    FKind[lvl] := st.ListKind;
+    Inc(FCount[lvl]);
+    indentL := indentL + TwipsToPx(ListIndent * (lvl + 1));
+    firstL := 0;
+    marker := ListMarkerText(st.ListKind, lvl, FCount[lvl]);
+    mAttrs := FDoc.ResolveRun(i, 0);
+    mAttrs.Flags := mAttrs.Flags - [ffUnderline, ffStrike];
+    markerX := MarginL + indentL - TwipsToPx(ListIndent);
+    k := FMeasure.Width(mAttrs, marker);
+    if k + 4 > TwipsToPx(ListIndent) then markerX := MarginL + indentL - k - 4;
+  end;
   avail := PageW - MarginL - MarginR - indentL - TwipsToPx(st.RightIndent);
   if avail < 40 then avail := 40;
   firstLine := True;
@@ -351,6 +390,8 @@ begin
     end;
   end;
   Lines := nil;
+  FillChar(FCount, SizeOf(FCount), 0);
+  FillChar(FKind, SizeOf(FKind), 0);
   SetLength(ParaFirst, FDoc.ParaCount);
   FPage := 0;
   FCurY := MarginT;
