@@ -24,6 +24,13 @@ begin
 end;
 
 var
+  before: array[0..9] of TCharAttrs;
+  bstyle: TParaStyle;
+  quoteParas: TParaProps;
+  pm: TParaProps;
+  msg: string;
+  n: Integer;
+  same: Boolean;
   sheet: TStyleDefArray;
   rn: TStyleRenames;
   d: TRichDoc;
@@ -319,6 +326,69 @@ begin
   d.Undo;
   Check(d.ParaText(0) = 'one', 'typing undoes on its own: ' + d.ParaText(0));
   Check(d.FindStyle('Quote', i), 'and the sheet is still as it was');
+
+  { ---- update style from selection ---- }
+  d.Clear;
+  s := Default(TStyleDef); s.Name := 'Bible Reference'; s.Kind := skCharacter; d.DefineStyle(s);
+  s := Default(TStyleDef); s.Name := 'Bible Quote'; s.BasedOn := 'Quote';
+  SetLength(s.Parts, 1);
+  s.Parts[0].Name := 'Reference'; s.Parts[0].CharStyle := 'Bible Reference'; s.Parts[0].Required := True;
+  d.DefineStyle(s);
+  a := EmptyFormat;
+  e := d.InsertText(DocPos(0, 0), 'Seek ye first ', a);
+  bold := EmptyFormat; bold.Style := 'Bible Reference';
+  e := d.InsertText(e, 'Matthew 6:33', bold);
+  bold.Style := 'Emphasis';
+  d.InsertText(e, ' KJV', bold);
+  d.SetParaStyle(0, 0, 'Bible Quote');
+  pm := Default(TParaProps); pm.Has := [pfLeft, pfAlign]; pm.V.LeftIndent := 1440; pm.V.Align := pgJustify;
+  d.ApplyPara(0, 0, pm);
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 14), PropsFlag(ffItalic, True));
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 14), PropsSize(26));
+  d.ApplyChar(DocPos(0, 0), DocPos(0, 4), PropsFlag(ffBold, True));
+  d.ApplyChar(DocPos(0, 14), DocPos(0, 26), PropsColor($CC0000));
+  d.ApplyChar(DocPos(0, 14), DocPos(0, 26), PropsFlag(ffUnderline, True));
+  d.ApplyChar(DocPos(0, 26), DocPos(0, 30), PropsColor($00AA00));
+  d.ClearUndo;
+  n := d.RunCount(0);
+  for i := 0 to n - 1 do before[i] := d.ResolveRun(0, i);
+  bstyle := d.ParaStyle(0);
+  Check(d.UpdateStyleFromSelection(DocPos(0, 3), DocPos(0, 3), msg), 'there is something to update');
+  Check((Pos('Bible Quote', msg) > 0) and (Pos('Bible Reference', msg) > 0), 'the summary names both: ' + msg);
+  d.FindStyle('Bible Quote', i);
+  Check(([pfLeft, pfAlign] <= d.StyleAt(i).Para.Has) and (d.StyleAt(i).Para.V.LeftIndent = 1440), 'paragraph properties went into the style');
+  Check((cfItalic in d.StyleAt(i).Char.Has) and (cfSize in d.StyleAt(i).Char.Has), 'what the plain text has in common went into the style');
+  Check(not (cfBold in d.StyleAt(i).Char.Has), 'bold on one word is not common: it stays direct');
+  d.FindStyle('Bible Reference', i);
+  Check((cfColor in d.StyleAt(i).Char.Has) and (cfUnderline in d.StyleAt(i).Char.Has) and (d.StyleAt(i).Char.Color = $CC0000),
+    'the part (the reference) took its formatting');
+  d.FindStyle('Emphasis', i);
+  Check(not (cfColor in d.StyleAt(i).Char.Has), 'a character style that is not a part is left alone');
+  Check(d.Run(0, 3).Fmt.Props.Has = [cfColor], 'and its run keeps its direct formatting');
+  Check(d.ParaAt(0).Direct.Has = [], 'the paragraph has no direct properties left');
+  Check(d.Run(0, 0).Fmt.Props.Has = [cfBold], 'the bold word keeps only bold: ');
+  Check(d.RunCount(0) = n, 'same runs');
+  same := True;
+  for i := 0 to 1 do if not AttrsEqual(before[i], d.ResolveRun(0, i)) then same := False;
+  Check(same, 'the plain text looks the same afterwards');
+  Check((d.ResolveRun(0, 2).SizeHalfPt = 26) and (ffItalic in d.ResolveRun(0, 2).Flags), 'the part now inherits the paragraph style''s formatting');
+  Check((d.ResolveRun(0, 2).Color = $CC0000) and (ffUnderline in d.ResolveRun(0, 2).Flags), 'and keeps its own');
+  Check((d.ParaStyle(0).LeftIndent = bstyle.LeftIndent) and (d.ParaStyle(0).Align = bstyle.Align), 'the paragraph looks the same');
+  Check(not d.UpdateStyleFromSelection(DocPos(0, 3), DocPos(0, 3), msg), 'a second time there is nothing to do');
+  d.Undo;
+  d.FindStyle('Bible Quote', i);
+  Check((d.StyleAt(i).Para.Has = []) and (d.ParaAt(0).Direct.Has = [pfLeft, pfAlign]), 'undo: style and paragraph as before');
+  d.Redo;
+  { a selection inside one character style: only that style }
+  d.ApplyChar(DocPos(0, 16), DocPos(0, 20), PropsFlag(ffStrike, True));
+  d.FindStyle('Bible Quote', i);
+  quoteParas := d.StyleAt(i).Para;
+  Check(d.UpdateStyleFromSelection(DocPos(0, 16), DocPos(0, 20), msg), 'character mode');
+  Check((Pos('Bible Reference', msg) > 0) and (Pos('Bible Quote', msg) = 0), 'only the character style is named: ' + msg);
+  d.FindStyle('Bible Reference', i);
+  Check(cfStrike in d.StyleAt(i).Char.Has, 'the character style took the strikethrough');
+  d.FindStyle('Bible Quote', i);
+  Check(ParaPropsEqual(d.StyleAt(i).Para, quoteParas), 'and the paragraph style was not touched');
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');

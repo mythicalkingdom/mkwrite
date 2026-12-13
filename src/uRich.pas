@@ -219,6 +219,17 @@ type
       paragraphs, runs and the references between styles follow them. A style that is gone and not renamed is
       replaced in paragraphs by Normal (paragraph styles) or by no style (character styles). }
     procedure ApplyStyleSheet(const Sheet: TStyleDefArray; const Renames: TStyleRenames);
+    { make the styles match what the text looks like now ("update style from selection"), as one undoable step.
+      - A selection inside the runs of one character style: that character style takes the formatting the selected runs
+        have in common, and they lose it as direct formatting.
+      - Otherwise the paragraph (the first one of the selection): the paragraph style takes the paragraph's direct
+        paragraph properties and the formatting that all its plain runs have in common; each part of the style (a
+        character style named in the style's Parts, e.g. the reference of a Bible quote) takes what its runs have in
+        common. Character styles that are not parts are left alone, and so is formatting that varies within a group.
+      The plain text and the paragraph look the same afterwards; the parts and other character styles inside the paragraph
+      now also inherit what went into the paragraph style, as styles nested in a paragraph do. False if there was
+      nothing to update; Summary says what happened. }
+    function UpdateStyleFromSelection(A, B: TDocPos; out Summary: string): Boolean;
     function FindStyle(const Name: string; out Idx: Integer): Boolean;
     procedure DefineStyle(const s: TStyleDef);   { adds, or replaces the style of that name }
     procedure RemoveStyle(const Name: string);   { text that used it falls back to the defaults, the name is kept }
@@ -1045,6 +1056,181 @@ begin
     for i := 0 to High(r.FHeader.FParas) do r.FixStyleRefs(r.FHeader.FParas[i], Renames);
   if r.FFooter <> nil then
     for i := 0 to High(r.FFooter.FParas) do r.FixStyleRefs(r.FFooter.FParas[i], Renames);
+  r.Changed;
+end;
+
+{ the character properties that every one of the given runs sets, to the same value }
+function UniformProps(const Runs: TRunArray; const Idx: array of Integer): TCharProps;
+var
+  k: Integer;
+  f: TCharField;
+  fl: TFontFlag;
+  ok: Boolean;
+  first: TCharProps;
+begin
+  Result := Default(TCharProps);
+  if Length(Idx) = 0 then Exit;
+  first := Runs[Idx[0]].Fmt.Props;
+  for f := Low(TCharField) to High(TCharField) do
+  begin
+    if not (f in first.Has) then Continue;
+    ok := True;
+    for k := 1 to High(Idx) do
+    begin
+      if not (f in Runs[Idx[k]].Fmt.Props.Has) then begin ok := False; Break; end;
+      case f of
+        cfName: ok := Runs[Idx[k]].Fmt.Props.FontName = first.FontName;
+        cfSize: ok := Runs[Idx[k]].Fmt.Props.SizeHalfPt = first.SizeHalfPt;
+        cfColor: ok := Runs[Idx[k]].Fmt.Props.Color = first.Color;
+      else
+        for fl := Low(TFontFlag) to High(TFontFlag) do
+          if FlagFields[fl] = f then ok := (fl in Runs[Idx[k]].Fmt.Props.Flags) = (fl in first.Flags);
+      end;
+      if not ok then Break;
+    end;
+    if ok then
+    begin
+      Include(Result.Has, f);
+      case f of
+        cfName: Result.FontName := first.FontName;
+        cfSize: Result.SizeHalfPt := first.SizeHalfPt;
+        cfColor: Result.Color := first.Color;
+      else
+        for fl := Low(TFontFlag) to High(TFontFlag) do
+          if (FlagFields[fl] = f) and (fl in first.Flags) then Include(Result.Flags, fl);
+      end;
+    end;
+  end;
+end;
+
+function TRichDoc.UpdateStyleFromSelection(A, B: TDocPos; out Summary: string): Boolean;
+var
+  r: TRichDoc;
+  sheet: TStyleDefArray;
+  P: TPara;
+  pi, si, k, j, pos, rs, re_, lo, hi: Integer;
+  idx: array of Integer;
+  uni: TCharProps;
+  charMode, didChange, any_: Boolean;
+  cs, names: string;
+  tmp: TDocPos;
+  E: TUndoEntry;
+
+  procedure Note(const n: string);
+  begin
+    if names <> '' then names := names + ', ';
+    names := names + '"' + n + '"';
+  end;
+
+  { move what the runs in idx have in common into the character style at sheet[ci] (or into def) }
+  function PromoteInto(var target: TCharProps): Boolean;
+  var
+    t: Integer;
+  begin
+    uni := UniformProps(P.Runs, idx);
+    Result := uni.Has <> [];
+    if not Result then Exit;
+    target := OverlayChar(target, uni, []);
+    for t := 0 to High(idx) do P.Runs[idx[t]].Fmt.Props.Has := P.Runs[idx[t]].Fmt.Props.Has - uni.Has;
+  end;
+
+  procedure Collect(const style: string; onlyOverlap: Boolean);
+  var
+    q, start: Integer;
+  begin
+    idx := nil;
+    start := 0;
+    for q := 0 to High(P.Runs) do
+    begin
+      if P.Runs[q].Fmt.Style = style then
+        if (not onlyOverlap) or ((start < hi) and (start + Length(P.Runs[q].Text) > lo)) or
+           ((lo = hi) and (start <= lo) and (start + Length(P.Runs[q].Text) >= lo)) then
+        begin
+          SetLength(idx, Length(idx) + 1);
+          idx[High(idx)] := q;
+        end;
+      Inc(start, Length(P.Runs[q].Text));
+    end;
+  end;
+
+begin
+  Result := False;
+  Summary := 'Nothing to update';
+  r := Root;
+  if (FRoot <> nil) or (Length(FParas) = 0) then Exit;
+  if Compare(A, B) > 0 then begin tmp := A; A := B; B := tmp; end;
+  A := Clamp(A);
+  B := Clamp(B);
+  pi := A.Para;
+  P := FParas[pi];
+  P.Runs := Copy(P.Runs, 0, Length(P.Runs));
+  sheet := Copy(r.FStyles, 0, Length(r.FStyles));
+  names := '';
+  didChange := False;
+
+  { character mode: the selected text all has one character style }
+  charMode := False;
+  cs := '';
+  if (Compare(A, B) <> 0) and (A.Para = B.Para) then
+  begin
+    lo := A.Offset;
+    hi := B.Offset;
+    pos := 0;
+    any_ := False;
+    charMode := True;
+    for k := 0 to High(P.Runs) do
+    begin
+      rs := pos;
+      re_ := pos + Length(P.Runs[k].Text);
+      Inc(pos, Length(P.Runs[k].Text));
+      if (re_ <= lo) or (rs >= hi) then Continue;
+      if not any_ then begin cs := P.Runs[k].Fmt.Style; any_ := True; end
+      else if P.Runs[k].Fmt.Style <> cs then charMode := False;
+    end;
+    charMode := charMode and any_ and (cs <> '') and r.FindStyle(cs, si) and (sheet[si].Kind = skCharacter);
+  end;
+
+  if charMode then
+  begin
+    Collect(cs, True);
+    r.FindStyle(cs, si);
+    if PromoteInto(sheet[si].Char) then begin didChange := True; Note(cs); end;
+  end
+  else
+  begin
+    if not r.FindStyle(P.StyleName, si) then Exit;
+    { paragraph properties }
+    if P.Direct.Has <> [] then
+    begin
+      sheet[si].Para := OverlayPara(sheet[si].Para, P.Direct, []);
+      P.Direct := Default(TParaProps);
+      didChange := True;
+    end;
+    { the plain runs belong to the paragraph style }
+    Collect('', False);
+    if PromoteInto(sheet[si].Char) then didChange := True;
+    if didChange then Note(sheet[si].Name);
+    { the parts }
+    for j := 0 to High(sheet[si].Parts) do
+    begin
+      cs := sheet[si].Parts[j].CharStyle;
+      if (cs = '') or not r.FindStyle(cs, k) or (sheet[k].Kind <> skCharacter) then Continue;
+      Collect(cs, False);
+      if PromoteInto(sheet[k].Char) then begin didChange := True; Note(cs); end;
+    end;
+  end;
+  if not didChange then Exit;
+
+  E := r.TakeSnapshot;
+  SetLength(r.FUndo, Length(r.FUndo) + 1);
+  r.FUndo[High(r.FUndo)] := E;
+  r.FRedo := nil;
+  r.FCoalesce := False;
+  r.FStyles := sheet;
+  Normalize(P, EmptyFormat);
+  FParas[pi] := P;
+  Summary := 'Updated ' + names;
+  Result := True;
   r.Changed;
 end;
 

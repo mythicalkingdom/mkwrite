@@ -11,7 +11,7 @@ uses
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmIndent, cmOutdent, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
-    cmDark, cmStyles);
+    cmDark, cmStyles, cmUpdateStyle);
 
   TMainForm = class(TForm)
   private
@@ -27,6 +27,7 @@ type
     FFileName: string;
     FModified: Boolean;
     FSyncing: Boolean;
+    FNotice: string;              { shown in the status bar until the next change }
     procedure BuildMenus;
     procedure BuildToolbar;
     function AddButton(const Cap, Tip: string; Cmd: TCommand; x: Integer; Style: TFontStyles = []): TFlatTool;
@@ -172,6 +173,7 @@ begin
   Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
   FMenu.AddSep;
   Item('Styles...', cmStyles);
+  Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
   FMenu.AddMenu('View');
   Item('Dark Theme', cmDark, VK_D, [ssCtrl, ssShift]);
 end;
@@ -255,6 +257,7 @@ begin
     cmH2: FView.SetParaStyleName('Heading 2');
     cmH3: FView.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
+    cmUpdateStyle: FNotice := FView.UpdateStyleFromSelection;
     cmStyles:
       begin
         CloseFlatPopups;
@@ -417,7 +420,13 @@ begin
   for i := 1 to Length(t) do
     if (t[i] = ' ') or (t[i] = #10) then inWord := False
     else if not inWord then begin inWord := True; Inc(words); end;
-  FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
+  if FNotice <> '' then
+  begin
+    FStatus.LeftText := FNotice;
+    FNotice := '';
+  end
+  else
+    FStatus.LeftText := Format('Page %d of %d     Paragraph %d, column %d', [FView.CaretPage, FView.PageCount, c.Para + 1, c.Offset + 1]);
   FStatus.RightText := Format('%d words', [words]);
 end;
 

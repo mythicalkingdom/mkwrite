@@ -134,6 +134,7 @@ type
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);
     procedure TogglePageBreakBefore;
+    function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
     { show and edit another document, such as a header or footer, in this view; Flat lays it out as one strip as wide
       as the text area, without page frames. The view does not own that document. }
@@ -930,6 +931,17 @@ begin
     FPendingValid := True;
   end;
   Redraw;
+  StateChanged;
+end;
+
+function TRichView.UpdateStyleFromSelection: string;
+var
+  a, b: TDocPos;
+begin
+  FTyping := False;
+  SelBounds(a, b);
+  FDoc.UpdateStyleFromSelection(a, b, Result);
+  FPendingValid := False;
   StateChanged;
 end;
 
