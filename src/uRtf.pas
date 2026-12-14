@@ -52,6 +52,7 @@ type
     Ilvl: Integer;
     HasLs: Boolean;
     Tabs: TTabArray;            { \txN stops of the paragraph }
+    TabLead: TTabLeader;        { the leader the next \txN gets (\tldot, \tlhyph, \tlul) }
     TabKind: TTabAlign;         { the kind the next \txN gets (\tqr, \tqc, \tqdec) }
   end;
 
@@ -189,6 +190,7 @@ begin
   s.Ilvl := 0;
   s.Tabs := nil;
   s.TabKind := taLeft;
+  s.TabLead := tlNone;
 end;
 
 procedure ResetChar(var s: TState);
@@ -444,6 +446,9 @@ begin
   else if w = 'tqr' then FCur.TabKind := taRight
   else if w = 'tqc' then FCur.TabKind := taCenter
   else if w = 'tqdec' then FCur.TabKind := taDecimal
+  else if w = 'tldot' then FCur.TabLead := tlDots
+  else if w = 'tlhyph' then FCur.TabLead := tlDashes
+  else if (w = 'tlul') or (w = 'tlth') then FCur.TabLead := tlLine
   else if w = 'tx' then
   begin
     if HasN and (n >= 0) then
@@ -451,9 +456,11 @@ begin
       SetLength(FCur.Tabs, Length(FCur.Tabs) + 1);
       FCur.Tabs[High(FCur.Tabs)].Pos := n;
       FCur.Tabs[High(FCur.Tabs)].Align := FCur.TabKind;
+      FCur.Tabs[High(FCur.Tabs)].Leader := FCur.TabLead;
       SortTabs(FCur.Tabs);
     end;
     FCur.TabKind := taLeft;
+    FCur.TabLead := tlNone;
   end
   else if w = 'sb' then FCur.Before := n
   else if w = 'sa' then FCur.After := n

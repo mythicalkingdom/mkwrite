@@ -96,9 +96,9 @@ begin
   d.Free;
 
   { tab stops }
-  d := Load(BS + 'pard' + BS + 'tx720' + BS + 'tqr' + BS + 'tx3600' + BS + 'tqdec' + BS + 'tx5000 a' + BS + 'tab b' + BS + 'par' + BS + 'pard plain' + BS + 'par');
+  d := Load(BS + 'pard' + BS + 'tx720' + BS + 'tqr' + BS + 'tldot' + BS + 'tx3600' + BS + 'tqdec' + BS + 'tx5000 a' + BS + 'tab b' + BS + 'par' + BS + 'pard plain' + BS + 'par');
   Check((Length(d.ParaStyle(0).Tabs) = 3) and (d.ParaStyle(0).Tabs[0].Pos = 720) and (d.ParaStyle(0).Tabs[0].Align = taLeft) and
-        (d.ParaStyle(0).Tabs[1].Align = taRight) and (d.ParaStyle(0).Tabs[2].Align = taDecimal), 'tab stops');
+        (d.ParaStyle(0).Tabs[1].Align = taRight) and (d.ParaStyle(0).Tabs[1].Leader = tlDots) and (d.ParaStyle(0).Tabs[0].Leader = tlNone) and (d.ParaStyle(0).Tabs[2].Align = taDecimal), 'tab stops');
   Check(Length(d.ParaStyle(1).Tabs) = 0, 'pard clears tab stops');
   d.Free;
 

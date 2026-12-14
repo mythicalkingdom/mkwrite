@@ -65,9 +65,11 @@ type
   { a tab stop: Pos twips from the left edge of the text area (not from the indent). Beyond the last stop the default stops
     come every DefaultTabTwips. }
   TTabAlign = (taLeft, taCenter, taRight, taDecimal);
+  TTabLeader = (tlNone, tlDots, tlDashes, tlLine);   { what fills the space before the stop }
   TTabStop = record
     Pos: Integer;
     Align: TTabAlign;
+    Leader: TTabLeader;
   end;
   TTabArray = array of TTabStop;
 
@@ -596,7 +598,7 @@ begin
   Result := False;
   if Length(a) <> Length(b) then Exit;
   for i := 0 to High(a) do
-    if (a[i].Pos <> b[i].Pos) or (a[i].Align <> b[i].Align) then Exit;
+    if (a[i].Pos <> b[i].Pos) or (a[i].Align <> b[i].Align) or (a[i].Leader <> b[i].Leader) then Exit;
   Result := True;
 end;
 

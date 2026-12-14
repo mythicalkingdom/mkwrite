@@ -39,7 +39,7 @@ type
     procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     function SelectorW: Integer;
-    procedure DrawTab(B: TBGRABitmap; X, Y: Integer; Kind: TTabAlign; C: TBGRAPixel);
+    procedure DrawTab(B: TBGRABitmap; X, Y: Integer; Kind: TTabAlign; C: TBGRAPixel; Lead: TTabLeader = tlNone);
   public
     constructor Create(AOwner: TComponent); override;
     { where the text area is on the screen: Origin and the page edges in pixels, the scale, the text width in twips }
@@ -115,9 +115,9 @@ begin
 end;
 
 { a tab stop glyph with its corner at X, Y (the bottom of the stem) }
-procedure TFlatRuler.DrawTab(B: TBGRABitmap; X, Y: Integer; Kind: TTabAlign; C: TBGRAPixel);
+procedure TFlatRuler.DrawTab(B: TBGRABitmap; X, Y: Integer; Kind: TTabAlign; C: TBGRAPixel; Lead: TTabLeader);
 var
-  h, w: Integer;
+  h, w, q: Integer;
 begin
   h := S_(9);
   w := S_(5);
@@ -132,6 +132,14 @@ begin
         B.FillEllipseAntialias(X + S_(3), Y - h + S_(3), 1.5, 1.5, C);
       end;
   end;
+  { the leader: a few dots, dashes or a line along the ruler's bottom edge, to the left of the stop }
+  if Lead <> tlNone then
+    for q := 1 to 3 do
+      case Lead of
+        tlDots: B.FillRect(X - w - q * S_(3), Y + S_(2), X - w - q * S_(3) + 1, Y + S_(3), C, dmSet);
+        tlDashes: B.FillRect(X - w - q * S_(4), Y + S_(2), X - w - q * S_(4) + S_(2), Y + S_(3), C, dmSet);
+      else B.FillRect(X - w - q * S_(3), Y + S_(2), X - w - q * S_(3) + S_(3), Y + S_(3), C, dmSet);
+      end;
 end;
 
 procedure TFlatRuler.DoRedraw(Sender: TObject; B: TBGRABitmap);
@@ -186,7 +194,7 @@ begin
   c := Pix(Theme.Accent);
   { tab stops }
   for i := 0 to High(FTabs) do
-    if not (FRemoving and (FDrag = rdTab) and (i = FDragTab)) then DrawTab(B, XOf(FTabs[i].Pos), y1 - S_(3), FTabs[i].Align, c);
+    if not (FRemoving and (FDrag = rdTab) and (i = FDragTab)) then DrawTab(B, XOf(FTabs[i].Pos), y1 - S_(3), FTabs[i].Align, c, FTabs[i].Leader);
   { indents: the first line marker points down from the top, the left and right ones up from the bottom }
   if FShowIndents then
   begin
@@ -212,8 +220,21 @@ var
   na: TTabArray;
   tab: TTabStop;
 begin
-  if Button <> mbLeft then Exit;
   h := Height;
+  if Button = mbRight then
+  begin
+    { a right click on a tab stop changes its leader: none, dots, dashes, a line }
+    for i := 0 to High(FTabs) do
+      if Abs(X - XOf(FTabs[i].Pos)) <= S_(5) then
+      begin
+        FTabs[i].Leader := TTabLeader((Ord(FTabs[i].Leader) + 1) mod 4);
+        DiscardBitmap;
+        if Assigned(FOnTabs) then FOnTabs(Self, Copy(FTabs));
+        Exit;
+      end;
+    Exit;
+  end;
+  if Button <> mbLeft then Exit;
   if X < SelectorW then
   begin
     FKind := TTabAlign((Ord(FKind) + 1) mod 4);

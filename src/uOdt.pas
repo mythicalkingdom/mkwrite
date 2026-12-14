@@ -241,6 +241,11 @@ begin
           taDecimal: begin SetAttribute('style:type', 'char'); SetAttribute('style:char', '.'); end;
         else SetAttribute('style:type', 'left');
         end;
+        case p.V.Tabs[i].Leader of
+          tlDots: SetAttribute('style:leader-style', 'dotted');
+          tlDashes: SetAttribute('style:leader-style', 'dash');
+          tlLine: SetAttribute('style:leader-style', 'solid');
+        end;
       end;
     end;
   end;
@@ -1336,6 +1341,17 @@ var
           else if v = 'right' then Result.V.Tabs[High(Result.V.Tabs)].Align := taRight
           else if v = 'char' then Result.V.Tabs[High(Result.V.Tabs)].Align := taDecimal
           else Result.V.Tabs[High(Result.V.Tabs)].Align := taLeft;
+          v := Attr(TDOMElement(tn), 'style:leader-style');
+          if v = '' then
+          begin
+            { a leader made of a character }
+            v := Attr(TDOMElement(tn), 'style:leader-text');
+            if v = '.' then v := 'dotted' else if v = '-' then v := 'dash' else if v = '_' then v := 'solid' else v := 'none';
+          end;
+          if v = 'solid' then Result.V.Tabs[High(Result.V.Tabs)].Leader := tlLine
+          else if Pos('dash', v) > 0 then Result.V.Tabs[High(Result.V.Tabs)].Leader := tlDashes
+          else if (v = 'dotted') or (v = 'dot-dash') or (v = 'dot-dot-dash') then Result.V.Tabs[High(Result.V.Tabs)].Leader := tlDots
+          else Result.V.Tabs[High(Result.V.Tabs)].Leader := tlNone;
         end;
         tn := tn.NextSibling;
       end;

@@ -29,6 +29,8 @@ type
     Attrs: TCharAttrs;           { resolved }
     IsField: Boolean;            { also true for a tab, which stands for one source character and has no text of its own }
     IsTab: Boolean;
+    Leader: UnicodeString;       { a tab with a leader: the characters that fill it, to be drawn ending at its right edge }
+    LeaderX: Integer;            { where they start, relative to the segment }
     Image: Integer;              { a picture (its number in the document): W is its width and ImgH its height in pixels }
     ImgH: Integer;
     Link: string;                { the hyperlink the text belongs to, '' = none }
@@ -152,6 +154,7 @@ type
   TPiece = record
     IsTab: Boolean;
     W, DecW, X: Integer;
+    Leader: TTabLeader;
   end;
   TAtom = record
     Text: UnicodeString;
@@ -274,16 +277,17 @@ var
     if flSide = iwLeft then Inc(Result, ins);
   end;
 
-  procedure TabStopAt(RelX: Integer; out Kind: TTabAlign; out Stop: Integer);
+  procedure TabStopAt(RelX: Integer; out Kind: TTabAlign; out Stop: Integer; out Lead: TTabLeader);
   var
     n, dt, last: Integer;
   begin
     last := 0;
+    Lead := tlNone;
     for n := 0 to High(st.Tabs) do
     begin
       Stop := TwipsToPx(st.Tabs[n].Pos);
       if Stop > last then last := Stop;
-      if Stop > RelX then begin Kind := st.Tabs[n].Align; Exit; end;
+      if Stop > RelX then begin Kind := st.Tabs[n].Align; Lead := st.Tabs[n].Leader; Exit; end;
     end;
     dt := TwipsToPx(DefaultTabTwips);
     if dt < 8 then dt := 8;
@@ -297,13 +301,15 @@ var
   var
     n, j, x, fb, follow, dec, w, stop: Integer;
     kind: TTabAlign;
+    lead: TTabLeader;
   begin
     x := 0;
     for n := 0 to High(pc) do
     begin
       pc[n].X := x;
       if not pc[n].IsTab then begin Inc(x, pc[n].W); Continue; end;
-      TabStopAt(BaseRel + x, kind, stop);
+      TabStopAt(BaseRel + x, kind, stop, lead);
+      pc[n].Leader := lead;
       follow := 0;
       dec := -1;
       for j := n + 1 to High(pc) do
@@ -324,6 +330,26 @@ var
       Inc(x, w);
     end;
     Result := x;
+  end;
+
+  { the characters that fill a tab with a leader }
+  procedure MakeLeader(var Sg: TSeg; Lead: TTabLeader);
+  var
+    ch: UnicodeString;
+    cw, k, q: Integer;
+  begin
+    case Lead of
+      tlDots: ch := '.';
+      tlDashes: ch := '-';
+    else ch := '_';
+    end;
+    cw := FMeasure.Width(Sg.Attrs, ch);
+    if cw < 1 then Exit;
+    k := (Sg.W - 2) div cw;
+    if k < 1 then Exit;
+    Sg.Leader := '';
+    for q := 1 to k do Sg.Leader := Sg.Leader + ch;
+    Sg.LeaderX := Sg.W - k * cw;
   end;
 
   procedure MeasureAtom(var At: TAtom);
@@ -426,6 +452,7 @@ var
     for n := 0 to High(L.Segs) do
     begin
       pcs[n].IsTab := L.Segs[n].IsTab;
+      pcs[n].Leader := tlNone;
       pcs[n].W := L.Segs[n].W;
       pcs[n].DecW := -1;
       if (L.Segs[n].Image = 0) and not L.Segs[n].IsField then
@@ -448,7 +475,11 @@ var
     for n := 0 to High(L.Segs) do
     begin
       L.Segs[n].X := pcs[n].X;
-      if L.Segs[n].IsTab then L.Segs[n].W := pcs[n].W;
+      if L.Segs[n].IsTab then
+      begin
+        L.Segs[n].W := pcs[n].W;
+        if pcs[n].Leader <> tlNone then MakeLeader(L.Segs[n], pcs[n].Leader);
+      end;
     end;
     extra := (fontAsc + maxDesc) * (pct - 100) div 100;
     L.Asc := maxAsc + extra;

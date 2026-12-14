@@ -583,6 +583,13 @@ begin
   d.ApplyPara(0, 0, tp);
   L.Run;
   Check((L.Lines[0].Segs[2].X + L.Lines[0].Segs[2].W = 200) and (Length(L.Lines) = 1), 'text after a right tab ends at the stop');
+  Check(L.Lines[0].Segs[1].Leader = '', 'no leader: nothing drawn in the tab');
+  tp.V.Tabs[0].Leader := tlDots;
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check((L.Lines[0].Segs[1].Leader <> '') and (L.Lines[0].Segs[1].Leader[1] = '.') and
+        (L.Lines[0].Segs[1].LeaderX + Length(L.Lines[0].Segs[1].Leader) * 6 = L.Lines[0].Segs[1].W), 'a dotted leader fills the tab: ' + IntToStr(Length(L.Lines[0].Segs[1].Leader)));
+  tp.V.Tabs[0].Leader := tlNone;
   SetLength(tp.V.Tabs, 1);
   tp.V.Tabs[0].Pos := 1500;
   tp.V.Tabs[0].Align := taCenter;

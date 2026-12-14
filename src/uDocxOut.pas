@@ -187,7 +187,7 @@ end;
 { the inside of <w:pPr> after the style: keep, page break, list, spacing, indent, alignment }
 function PPrInner(const P: TParaProps; const NumPr: string; Outline: Integer): string;
 var
-  s: string;
+  s, lead: string;
   i: Integer;
 begin
   Result := '';
@@ -211,7 +211,13 @@ begin
           taDecimal: s := 'decimal';
         else s := 'left';
         end;
-        Result := Result + '<w:tab w:val="' + s + '" w:pos="' + IntToStr(P.V.Tabs[i].Pos) + '"/>';
+        case P.V.Tabs[i].Leader of
+          tlDots: lead := ' w:leader="dot"';
+          tlDashes: lead := ' w:leader="hyphen"';
+          tlLine: lead := ' w:leader="underscore"';
+        else lead := '';
+        end;
+        Result := Result + '<w:tab w:val="' + s + '"' + lead + ' w:pos="' + IntToStr(P.V.Tabs[i].Pos) + '"/>';
       end;
       Result := Result + '</w:tabs>';
     end;

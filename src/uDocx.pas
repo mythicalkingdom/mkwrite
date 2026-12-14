@@ -557,6 +557,11 @@ begin
               else if (v = 'right') or (v = 'end') then P.Tabs[High(P.Tabs)].Align := taRight
               else if v = 'decimal' then P.Tabs[High(P.Tabs)].Align := taDecimal
               else P.Tabs[High(P.Tabs)].Align := taLeft;
+              v := LowerCase(Av(x, 'leader'));
+              if v = 'dot' then P.Tabs[High(P.Tabs)].Leader := tlDots
+              else if (v = 'hyphen') or (v = 'heavy') then P.Tabs[High(P.Tabs)].Leader := tlDashes
+              else if (v = 'underscore') or (v = 'middledot') then P.Tabs[High(P.Tabs)].Leader := tlLine
+              else P.Tabs[High(P.Tabs)].Leader := tlNone;
             end;
         end;
         x := x.NextSibling;

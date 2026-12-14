@@ -439,7 +439,7 @@ begin
   tpr2.V.LeftIndent := 720;
   SetLength(tpr2.V.Tabs, 3);
   tpr2.V.Tabs[0].Pos := 1440; tpr2.V.Tabs[0].Align := taLeft;
-  tpr2.V.Tabs[1].Pos := 3000; tpr2.V.Tabs[1].Align := taRight;
+  tpr2.V.Tabs[1].Pos := 3000; tpr2.V.Tabs[1].Align := taRight; tpr2.V.Tabs[1].Leader := tlDots;
   tpr2.V.Tabs[2].Pos := 5000; tpr2.V.Tabs[2].Align := taDecimal;
   d.ApplyPara(0, 0, tpr2);
   d.FindStyle('Quote', k);
@@ -454,7 +454,8 @@ begin
   LoadOdt(e, fn + 'T.odt', warns);
   Check(e.PlainText = d.PlainText, 'tabs are text');
   Check((Length(e.ParaStyle(0).Tabs) = 3) and (e.ParaStyle(0).Tabs[0].Pos = 1440) and (e.ParaStyle(0).Tabs[1].Align = taRight) and
-        (e.ParaStyle(0).Tabs[2].Pos = 5000) and (e.ParaStyle(0).Tabs[2].Align = taDecimal), 'tab stops survive a round trip');
+        (e.ParaStyle(0).Tabs[2].Pos = 5000) and (e.ParaStyle(0).Tabs[2].Align = taDecimal) and
+        (e.ParaStyle(0).Tabs[1].Leader = tlDots) and (e.ParaStyle(0).Tabs[0].Leader = tlNone), 'tab stops survive a round trip');
   e.FindStyle('Quote', k);
   Check((Length(e.StyleAt(k).Para.V.Tabs) = 1) and (e.StyleAt(k).Para.V.Tabs[0].Align = taCenter), 'tab stops of a style survive');
   e.Free;

@@ -866,7 +866,18 @@ begin
           FBmp.FillRect(Zs(x), Zs(ly + L.Asc - L.Segs[n].ImgH), Zs(x + L.Segs[n].W), Zs(ly + L.Asc), PixA(Theme.Accent, 90), dmDrawWithTransparency);
         Continue;
       end;
-      if L.Segs[n].IsTab then Continue;   { a tab is only room }
+      if L.Segs[n].IsTab then
+      begin
+        { a tab is only room, or room filled by its leader }
+        if L.Segs[n].Leader <> '' then
+        begin
+          BmpFont(FBmp, L.Segs[n].Attrs, FZ);
+          FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
+          FBmp.TextOut(Zs(x + L.Segs[n].LeaderX), Zs(ly + L.Asc - asc), UTF8Encode(L.Segs[n].Leader),
+            BGRA((L.Segs[n].Attrs.Color shr 16) and $FF, (L.Segs[n].Attrs.Color shr 8) and $FF, L.Segs[n].Attrs.Color and $FF));
+        end;
+        Continue;
+      end;
       if L.Segs[n].IsField then      { shade fields so they read as fields }
         FBmp.FillRect(Zs(x), Zs(ly), Zs(x + L.Segs[n].W), Zs(ly + L.H), BGRA(0, 0, 0, 28), dmDrawWithTransparency);
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
