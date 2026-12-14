@@ -1909,6 +1909,8 @@ end;
 function TRichView.InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
 var
   p, first: Integer;
+  a, b: TDocPos;
+  before, after: Boolean;
 begin
   Result := '';
   if Length(Paras) = 0 then Exit;
@@ -1922,9 +1924,45 @@ begin
   begin
     p := FCaret.Para;
     if FDoc.InTable(p) then Exit('Text from a helper cannot be put in a table: place the caret in an ordinary paragraph.');
-    if (FDoc.ParaLength(p) = 0) and (FDoc.ParaSource(p) = '') then first := p
-    else first := p + 1;
-    if first = p then FDoc.ReplaceBlock(p, 1, Paras) else FDoc.ReplaceBlock(first, 0, Paras);
+    SelBounds(a, b);
+    if HasSel and (a.Para = b.Para) and (b.Offset - a.Offset <= 200) and (Trim(string(FDoc.GetText(a, b))) <> '') then
+    begin
+      { the selected text (the reference the user typed) is replaced: the quote stands where it was }
+      p := a.Para;
+      { the blanks around it go with it, so no paragraph starts or ends with the gap }
+      while (a.Offset > 0) and (FDoc.GetText(DocPos(p, a.Offset - 1), a) = ' ') do Dec(a.Offset);
+      while (b.Offset < FDoc.ParaLength(p)) and (FDoc.GetText(b, DocPos(p, b.Offset + 1)) = ' ') do Inc(b.Offset);
+      before := Trim(string(FDoc.GetText(DocPos(p, 0), a))) <> '';
+      after := Trim(string(FDoc.GetText(b, DocPos(p, FDoc.ParaLength(p))))) <> '';
+      FDoc.BeginGroup;
+      try
+        if (not before) and (not after) then
+        begin
+          first := p;
+          FDoc.ReplaceBlock(p, 1, Paras);
+        end
+        else
+        begin
+          FDoc.DeleteRange(a, b);
+          if before and after then
+          begin
+            FDoc.InsertText(a, #10, EmptyFormat);
+            first := p + 1;
+          end
+          else if before then first := p + 1
+          else first := p;
+          FDoc.ReplaceBlock(first, 0, Paras);
+        end;
+      finally
+        FDoc.EndGroup;
+      end;
+    end
+    else
+    begin
+      if (FDoc.ParaLength(p) = 0) and (FDoc.ParaSource(p) = '') then first := p
+      else first := p + 1;
+      if first = p then FDoc.ReplaceBlock(p, 1, Paras) else FDoc.ReplaceBlock(first, 0, Paras);
+    end;
   end;
   FCaret := FDoc.Clamp(DocPos(first + Length(Paras) - 1, FDoc.ParaLength(first + Length(Paras) - 1)));
   FAnchor := FCaret;

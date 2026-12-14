@@ -64,7 +64,9 @@ Request:
 
 - `mode`: `"new"` (insert at the caret) or `"edit"` (the user chose Edit Helper Text on text this action inserted;
   `data` is what the helper stored with it, so the helper can start with the old choice filled in).
-- `selection` can be used as the starting point (e.g. a typed reference like "Mt 6:33").
+- `selection` can be used as the starting point (e.g. a typed reference like "Mt 6:33"). When the answer is inserted
+  (mode `new`), a selection of up to 200 characters inside one paragraph is replaced by it, with the blanks around it;
+  a paragraph that held only the selection is replaced whole. With no selection the text goes after the caret's paragraph.
 
 Answer, success:
 
