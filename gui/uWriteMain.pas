@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -96,6 +96,7 @@ type
     procedure CloseTab(Index: Integer);
     procedure OpenInTab(const Fn: string);
     procedure OpenUser(const Fn: string);
+    procedure ShowWordCount;
     procedure AddRecent(const Fn: string);
     procedure ShowRecent;
     procedure RecentPicked(Sender: TObject);
@@ -385,6 +386,7 @@ begin
   FMenu.AddCheck('Ruler', Ord(cmRuler));
   FMenu.AddCheck('Check Spelling', Ord(cmSpell));
   Item('Spelling Language...', cmSpellLang);
+  Item('Word Count...', cmWordCount);
   Item('Next Tab', cmNextTab, VK_TAB, [ssCtrl]);
   Item('Previous Tab', cmPrevTab, VK_TAB, [ssCtrl, ssShift]);
   FMenu.AddSep;
@@ -526,6 +528,7 @@ begin
     cmPasteText: FView.PasteAsPlainText;
     cmSpell: ToggleSpell;
     cmSpellLang: ChooseSpellLanguage;
+    cmWordCount: ShowWordCount;
     cmSelectAll: FView.SelectAll;
     cmBold: FView.ToggleFlag(ffBold);
     cmItalic: FView.ToggleFlag(ffItalic);
@@ -796,7 +799,7 @@ var
   c: TDocPos;
   i, words: Integer;
   t: UnicodeString;
-  inWord, noticeShown: Boolean;
+  noticeShown: Boolean;
   missing: TNameList;
   ms: string;
 begin
@@ -826,11 +829,7 @@ begin
   end;
   c := FView.Caret;
   t := FView.Doc.PlainText;
-  words := 0;
-  inWord := False;
-  for i := 1 to Length(t) do
-    if (t[i] = ' ') or (t[i] = #10) or (t[i] = ImageChar) then inWord := False
-    else if not inWord then begin inWord := True; Inc(words); end;
+  words := CountText(t).Words;
   noticeShown := FNotice <> '';
   if noticeShown then
   begin
@@ -1081,6 +1080,28 @@ begin
   t.Free;
   FView := nil;
   SwitchTo(Min(Index, FDocs.Count - 1));
+end;
+
+procedure TMainForm.ShowWordCount;
+var
+  a, s: TTextCount;
+  m: string;
+
+  function Line(const Name: string; const C: TTextCount): string;
+  begin
+    Result := Format('%s'#10'  Words: %d'#10'  Characters: %d'#10'  Characters without spaces: %d'#10'  Paragraphs: %d',
+      [Name, C.Words, C.Chars, C.CharsNoSpaces, C.Paragraphs]);
+  end;
+
+begin
+  a := CountText(FView.Doc.PlainText);
+  m := Line('Document', a) + #10'  Pages: ' + IntToStr(FView.PageCount);
+  if FView.HasSelection then
+  begin
+    s := CountText(FView.SelectionText);
+    m := Line('Selection', s) + #10#10 + m;
+  end;
+  MessageDlg('Word Count', m, mtInformation, [mbOK], 0);
 end;
 
 { the files used last, newest first, ten of them, kept in the settings }

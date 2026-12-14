@@ -45,7 +45,7 @@ merge, equations, macros, live fields).
    (setting `recent`, files that are gone are left out); dropping files on the window opens each in a tab (`OnDropFiles`; not tried
    with a real drag, Xephyr cannot do one). Still open: pinning, clearing the list, a submenu instead of a list under the menu.
 9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
-10. Later: footnotes, paragraph borders and shading and a horizontal line, a word count dialog (characters, pages), templates
+10. Later: footnotes, paragraph borders and shading and a horizontal line, (word count: done, View > Word Count... for the document and the selection) templates
    ("New from template": letter, resume; Save as Startup Defaults is the start of it), columns.
 
 ## Editing

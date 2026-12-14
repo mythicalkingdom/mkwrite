@@ -80,6 +80,8 @@ test:
 	build/test/spell_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/recovery_test tests/recovery_test.pas
 	build/test/recovery_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/count_test tests/count_test.pas
+	build/test/count_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/color_test tests/color_test.pas
 	build/test/color_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas
