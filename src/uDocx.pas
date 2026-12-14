@@ -44,6 +44,7 @@ type
     Align: Integer;                          { Unset or Ord(TParaAlign) }
     Left, Right, First, Before, After, Line: Integer;
     Keep, Break, ColBreak: Integer;          { -1 not set }
+    SectNum: Integer;                        { > 0: the paragraph ends a section with this many columns }
     Bd, BdColor, Shd: Integer;               { borders: a set of TBorderSide as bits, -1 not set; the line colour; the background, -1 none }
     NumId, Ilvl: Integer;                    { Unset }
     Tabs: TTabArray;                         { stops set here }
@@ -333,6 +334,7 @@ begin
   if O.Keep >= 0 then P.Keep := O.Keep;
   if O.Break >= 0 then P.Break := O.Break;
   if O.ColBreak >= 0 then P.ColBreak := O.ColBreak;
+  if O.SectNum > 0 then P.SectNum := O.SectNum;
   if O.Bd >= 0 then begin P.Bd := O.Bd; P.BdColor := O.BdColor; end;
   if O.Shd >= 0 then P.Shd := O.Shd;
   if O.NumId <> Unset then P.NumId := O.NumId;
@@ -638,6 +640,7 @@ begin
     begin
       if (HexColor(Av(c, 'fill')) >= 0) and (HexColor(Av(c, 'fill')) <> $FFFFFF) then P.Shd := HexColor(Av(c, 'fill'));
     end
+    else if t = 'sectPr' then P.SectNum := Max(1, IntOf(Av(Child(c, 'cols'), 'num'), 1))
     else if t = 'keepNext' then P.Keep := IsOn(c)
     else if t = 'pageBreakBefore' then P.Break := IsOn(c)
     else if t = 'numPr' then
@@ -1393,6 +1396,7 @@ end;
 
 procedure TImp.Emit(Target: TRichDoc; const Pars: TParList; Main: Boolean);
 var
+  prevCols, nextStart: Integer;
   plan: TParList;
   i, j, k, a, b, r, c, cur, cols, nt, id, level, lastCols: Integer;
   p, blank: TPar;
@@ -1410,6 +1414,18 @@ var
   sname: string;
   maxW, total, q, n1: Integer;
   pg: TPageSetup;
+
+  procedure SectMark(Idx, N: Integer);
+  var
+    m: TParaProps;
+  begin
+    if (Idx < 0) or (Idx >= Target.ParaCount) then Exit;
+    m := Default(TParaProps);
+    m.Has := [pfSection];
+    m.V.SectCols := N;
+    Target.ApplyPara(Idx, Idx, m);
+  end;
+
 begin
   pg := Target.PageSetup;
   maxW := 9000;
@@ -1597,6 +1613,25 @@ begin
       if pr.Has <> [] then Target.ApplyPara(i, i, pr);
     end;
   end;
+  { sections: a new one starts after a paragraph that ends one, on a new page, where its number of columns is another }
+  if Main then
+  begin
+    prevCols := -1;
+    nextStart := 0;
+    for i := 0 to High(plan) do
+      if plan[i].P.SectNum > 0 then
+      begin
+        if prevCols < 0 then
+        begin
+          if (plan[i].P.SectNum <> Max(1, FPage.Columns)) then SectMark(0, plan[i].P.SectNum);
+        end
+        else if plan[i].P.SectNum <> prevCols then SectMark(nextStart, plan[i].P.SectNum);
+        prevCols := plan[i].P.SectNum;
+        nextStart := i + 1;
+      end;
+    { the section the document ends with }
+    if (prevCols >= 0) and (Max(1, FPage.Columns) <> prevCols) then SectMark(nextStart, Max(1, FPage.Columns));
+  end;
   if Main then
     for k := High(firstOfTbl) downto 0 do
     begin
@@ -1763,7 +1798,7 @@ begin
     if FWarnBox then Warn('Text boxes, shapes and drawings were left out.');
     if FWarnPic then Warn('Pictures that are not PNG or JPEG were left out.');
     if FWarnNest then Warn('Tables inside tables were imported as their text.');
-    if FWarnSect then Warn('Only the last page setup is used; sections and columns were not kept.');
+    if FWarnSect then Warn('Sections were turned into pages with their own columns; the page size and margins are those of the last one.');
   finally
     d.Free;
     uz.Free;

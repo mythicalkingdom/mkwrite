@@ -272,6 +272,9 @@ type
     procedure SetParaBox(Sides: TBorderSides; LineColor, Shade: Cardinal);
     procedure ParaBox(out Sides: TBorderSides; out LineColor, Shade: Cardinal);
     procedure InsertHorizontalLine;
+    { a new section starts at the paragraph of the caret, on a new page, with Cols text columns; 0 takes the section break away }
+    procedure SetSection(Cols: Integer);
+    function SectionHere: Integer;
     { footnotes: the text of the one at the caret (the marker just before or after it), changing it, or a new one here }
     function NoteAtCaret(out Note: string): Boolean;
     procedure SetNoteAtCaret(const Note: string);
@@ -1881,6 +1884,25 @@ begin
   FTyping := False;
   FPendingValid := False;
   CaretMoved;
+end;
+
+function TRichView.SectionHere: Integer;
+begin
+  Result := FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para)).SectCols;
+end;
+
+procedure TRichView.SetSection(Cols: Integer);
+var
+  m: TParaProps;
+  a: Integer;
+begin
+  FTyping := False;
+  a := Min(FAnchor.Para, FCaret.Para);
+  if FDoc.InTable(a) then a := FDoc.CellStart(a);
+  m := Default(TParaProps);
+  if Cols > 0 then begin m.Has := [pfSection]; m.V.SectCols := Cols; end;
+  FDoc.ApplyPara(a, a, m, [pfSection] - m.Has);
+  StateChanged;
 end;
 
 procedure TRichView.InsertHorizontalLine;

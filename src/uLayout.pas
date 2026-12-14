@@ -122,6 +122,8 @@ type
     function WrapEligible(i: Integer): Boolean;
     procedure ClearCarry;
     function Slot: Integer;
+    procedure SetColumns(N, GapTw: Integer);
+    procedure NotePageGeo;
     procedure NewPage;
     procedure NewPageForced;
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
@@ -136,6 +138,7 @@ type
     Floats: array of TFloatBox;   { floating pictures: each sits at the top of its paragraph, text of that paragraph wraps beside it }
     ParaFirst: array of Integer;  { index of each paragraph's first line }
     PageCount: Integer;
+    PageGeo: array of record Cols, ColW, Gap: Integer; end;    { per page: its text columns }
     PageW, PageH: Integer;
     MarginL, MarginR, MarginT, MarginB: Integer;   { the effective ones: room for a header and footer is included }
     HeaderH, FooterH: Integer;
@@ -1106,23 +1109,19 @@ begin
   FHasContent := False;
   Boxes := nil;
   FOrgX := MarginL;
-  FColW := PageW - MarginL - MarginR;
-  FCols := 1;
-  FColGap := 0;
-  FColIdx := 0;
-  FColOff := 0;
-  if (not Flat) and (ps.Columns > 1) then
-  begin
-    FCols := Min(ps.Columns, 6);
-    FColGap := TwipsToPx(ps.ColumnGap);
-    if FColGap <= 0 then FColGap := TwipsToPx(720);
-    { the columns have to keep some room }
-    while (FCols > 1) and ((FColW - (FCols - 1) * FColGap) div FCols < 60) do Dec(FCols);
-    FColW := (FColW - (FCols - 1) * FColGap) div FCols;
-  end;
+  PageGeo := nil;
+  SetColumns(ps.Columns, ps.ColumnGap);
   i := 0;
   while i < FDoc.ParaCount do
   begin
+    { a new section starts on a new page, with its own number of columns }
+    if (not Flat) and (FDoc.ParaStyle(i).SectCols > 0) then
+    begin
+      if FHasContent or (FColIdx > 0) then NewPageForced;
+      SetColumns(FDoc.ParaStyle(i).SectCols, ps.ColumnGap);
+      ClearCarry;
+      NotePageGeo;
+    end;
     { a block is a paragraph or a table; blocks that are to stay with the next one form a group that is placed whole:
       if the group would be split between two of its blocks, it starts again on the next page }
     SetLength(starts, 0);
@@ -1131,7 +1130,7 @@ begin
       SetLength(starts, Length(starts) + 1);
       starts[High(starts)] := j;
       if FDoc.TableExtent(j, tf, tl) then k := tl + 1 else k := j + 1;
-      more := FDoc.ParaStyle(j).KeepNext and (k < FDoc.ParaCount);
+      more := FDoc.ParaStyle(j).KeepNext and (k < FDoc.ParaCount) and (FDoc.ParaStyle(k).SectCols = 0);
       j := k;
     until not more;
     sLines := Length(Lines);
@@ -1190,6 +1189,34 @@ begin
   end;
 end;
 
+{ N columns with GapTw between them, from the first; the page keeps what it is told, for finding the column of a point }
+procedure TLayout.SetColumns(N, GapTw: Integer);
+begin
+  FColW := PageW - MarginL - MarginR;
+  FCols := 1;
+  FColGap := 0;
+  FColIdx := 0;
+  FColOff := 0;
+  if (not Flat) and (N > 1) then
+  begin
+    FCols := Min(N, 6);
+    FColGap := TwipsToPx(GapTw);
+    if FColGap <= 0 then FColGap := TwipsToPx(720);
+    { the columns have to keep some room }
+    while (FCols > 1) and ((FColW - (FCols - 1) * FColGap) div FCols < 60) do Dec(FCols);
+    FColW := (FColW - (FCols - 1) * FColGap) div FCols;
+  end;
+  NotePageGeo;
+end;
+
+procedure TLayout.NotePageGeo;
+begin
+  if FPage >= Length(PageGeo) then SetLength(PageGeo, FPage + 1);
+  PageGeo[FPage].Cols := FCols;
+  PageGeo[FPage].ColW := FColW;
+  PageGeo[FPage].Gap := FColGap;
+end;
+
 function TLayout.Slot: Integer;
 begin
   Result := FPage * FCols + FColIdx;
@@ -1203,6 +1230,7 @@ begin
   FColOff := FColIdx * (FColW + FColGap);
   FCurY := MarginT;
   FHasContent := False;
+  NotePageGeo;
 end;
 
 { always a new page ("page break before") }
@@ -1563,12 +1591,12 @@ begin
       end;
     if best >= 0 then Exit(best);
   end;
-  if FCols > 1 then
+  if (Page <= High(PageGeo)) and (PageGeo[Page].Cols > 1) then
   begin
     { the column under x, then the line of that column at y }
-    c := (x - MarginL) div (FColW + FColGap);
+    c := (x - MarginL) div (PageGeo[Page].ColW + PageGeo[Page].Gap);
     if c < 0 then c := 0;
-    if c > FCols - 1 then c := FCols - 1;
+    if c > PageGeo[Page].Cols - 1 then c := PageGeo[Page].Cols - 1;
     first := -1;
     last := -1;
     for i := 0 to High(Lines) do

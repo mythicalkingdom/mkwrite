@@ -67,7 +67,13 @@ merge, equations, macros, live fields).
      column to the bottom, then the next, then the next page (`Column` of a line in `uLayout`; headers, footers, tables and pictures
      work within a column; ODT `style:columns`, DOCX `w:cols`; PDF and print follow the layout). Style > Column Break Before (Ctrl+Shift+Enter) starts the paragraph in the next column
      (ODT `fo:break-before="column"`, DOCX a column `w:br` at the start of the paragraph, HTML `break-before:column`); Page Setup has the gap.
-     Still open: a different number of columns for part of the document (sections), balanced columns on the last page, a line between columns,
+     Sections (done, new page only): Insert > Section Break... makes the paragraph with the caret start a new page with 1 to 4 columns (paragraph
+     property `SectCols`; later pages keep it until the next section break; the layout knows each page's columns, `PageGeo`); ODT `text:section`
+     with a column style (LibreOffice shows them as continuous sections, the headline above them is not moved to a new page there), DOCX `w:sectPr` in the last
+     paragraph of the section (read back: a section only counts when its columns differ from the one before it, whatever its type). Not
+     in HTML and RTF. Still open: sections that continue on the same page, other page sizes, margins or headers for a section, a gap
+     of its own, balanced columns,
+     Still open: balanced columns on the last page, a line between columns,
      unequal widths, the ruler showing the column (it shows the page margins), RTF and HTML (HTML ignores them).
 
 ## Editing

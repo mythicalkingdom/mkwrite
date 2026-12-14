@@ -205,6 +205,23 @@ begin
   d.Free;
   e.Free;
 
+  { sections with their own columns }
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two'#10'three'#10'four');
+  tpr := Default(TParaProps);
+  tpr.Has := [pfSection];
+  tpr.V.SectCols := 2;
+  d.ApplyPara(1, 1, tpr);
+  tpr.V.SectCols := 1;
+  d.ApplyPara(3, 3, tpr);
+  SaveDocx(d, 'build/test/sec.docx');
+  e := TRichDoc.Create;
+  ImportDocx(e, 'build/test/sec.docx', w);
+  Check((e.ParaStyle(0).SectCols = 0) and (e.ParaStyle(1).SectCols = 2) and (e.ParaStyle(2).SectCols = 0) and (e.ParaStyle(3).SectCols = 1), 'sections come back from DOCX');
+  Check(e.ParaCount = 4, 'and no paragraph is added');
+  d.Free;
+  e.Free;
+
   { footnotes }
   d := TRichDoc.Create;
   d.SetPlainText('one'#10'two');

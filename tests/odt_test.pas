@@ -557,6 +557,20 @@ begin
   e.Free;
   DeleteFile(fn + 'M.odt');
 
+  { sections with their own columns }
+  d.SetPlainText('before'#10'two cols'#10'more'#10'one col');
+  pr := Default(TParaProps); pr.Has := [pfSection]; pr.V.SectCols := 2;
+  d.ApplyPara(1, 1, pr);
+  pr.V.SectCols := 1;
+  d.ApplyPara(3, 3, pr);
+  SaveOdt(d, fn + 'S.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'S.odt', warns);
+  Check((e.ParaStyle(0).SectCols = 0) and (e.ParaStyle(1).SectCols = 2) and (e.ParaStyle(2).SectCols = 0) and (e.ParaStyle(3).SectCols = 1), 'sections come back from ODT');
+  Check(e.ParaCount = 4, 'and no paragraph is added');
+  e.Free;
+  DeleteFile(fn + 'S.odt');
+
   { footnotes }
   d.SetPlainText('First'#10'Second');
   d.InsertNote(DocPos(0, 5), 'About the first');

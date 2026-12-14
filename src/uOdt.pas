@@ -635,6 +635,7 @@ var
   usedFloat: array[TImageWrap] of Boolean;   { which kinds of floating picture the text has }
   usedImages: array of Integer;    { the pictures in the text: each goes into Pictures/ once }
   colWidths: array of Integer;     { the table columns widths in use: each gets a style }
+  secCols: array of Integer;       { the section column counts in use: each gets a style }
   ms, mc, mm, mmime: TMemoryStream;
   z: TZipper;
   P: TPara;
@@ -918,21 +919,36 @@ var
     end;
 
   var
-    f, l: Integer;
+    f, l, sc, k2, n2: Integer;
+    top: TDOMElement;
   begin
     lists := nil;
     items := nil;
     lnames := nil;
-    cur := parent;
+    top := parent;
+    cur := top;
     i := 0;
     while i < d.ParaCount do
     begin
+      { a new section: its paragraphs go into a text:section with its own number of columns }
+      if d.ParaStyle(i).SectCols > 0 then
+      begin
+        CloseTo(0);
+        sc := d.ParaStyle(i).SectCols;
+        k2 := -1;
+        for n2 := 0 to High(secCols) do if secCols[n2] = sc then k2 := n2;
+        if k2 < 0 then begin SetLength(secCols, Length(secCols) + 1); secCols[High(secCols)] := sc; end;
+        top := NewEl(cd, parent, 'text:section');
+        top.SetAttribute('text:style-name', W('MkwSec' + IntToStr(sc)));
+        top.SetAttribute('text:name', W('Section' + IntToStr(i)));
+        cur := top;
+      end;
       if d.TableExtent(i, f, l) then
       begin
         CloseTo(0);
-        cur := parent;
+        cur := top;
         WriteTable(f, l);
-        cur := parent;
+        cur := top;
         i := l + 1;
       end
       else
@@ -1063,6 +1079,16 @@ begin
         NewEl(cdoc, e, 'style:table-column-properties').SetAttribute('style:column-width',
           W(FormatFloat('0.####', colWidths[k] / 1440, FS) + 'in'));
       end;
+    end;
+    for k := 0 to High(secCols) do
+    begin
+      e := NewEl(cdoc, auto, 'style:style');
+      e.SetAttribute('style:name', W('MkwSec' + IntToStr(secCols[k])));
+      e.SetAttribute('style:family', 'section');
+      e := NewEl(cdoc, e, 'style:section-properties');
+      e := NewEl(cdoc, e, 'style:columns');
+      e.SetAttribute('fo:column-count', W(IntToStr(secCols[k])));
+      e.SetAttribute('fo:column-gap', W(PtStr(Doc.PageSetup.ColumnGap)));
     end;
     { styles.xml gets a copy, for the header and footer paragraphs }
     for k := 0 to High(autoP) do
@@ -1251,6 +1277,8 @@ var
   colStyles: TStringList;                    { table-column style name = width in twips }
   floatStyles: TStringList;                  { graphic style name = 1 (floats left) or 2 (right) }
   borderedCells: TStringList;                { names of cell styles that have a border }
+  sectionCols: TStringList;                  { section style name = its number of columns }
+  pendingSect: Integer;                      { the next paragraph starts a section with this many columns (0 = none) }
   tableSeq: Integer;                         { tables so far in the body }
   needPara: Boolean;                         { a table was just read: a paragraph has to follow it }
   inStory: Boolean;                          { reading a header or footer, which cannot hold tables }
@@ -1570,6 +1598,12 @@ var
         if Attr(TDOMElement(x), 'style:horizontal-pos') = 'right' then floatStyles.Values[Attr(el, 'style:name')] := '2'
         else floatStyles.Values[Attr(el, 'style:name')] := '1';
       end;
+      Exit;
+    end;
+    if fam = 'section' then
+    begin
+      x := ChildEl(ChildEl(el, 'style:section-properties'), 'style:columns');
+      if x <> nil then sectionCols.Values[Attr(el, 'style:name')] := Attr(TDOMElement(x), 'fo:column-count');
       Exit;
     end;
     if fam = 'table-cell' then
@@ -2045,6 +2079,12 @@ var
       SetLength(P.Runs, 1);
       if haveEmpty then P.Runs[0].Fmt := emptyFmt else P.Runs[0].Fmt := f0;
     end;
+    if pendingSect > 0 then
+    begin
+      Include(P.Direct.Has, pfSection);
+      P.Direct.V.SectCols := pendingSect;
+      pendingSect := 0;
+    end;
     P.Cell := cell;
     needPara := False;
     SetLength(paras, Length(paras) + 1);
@@ -2241,7 +2281,7 @@ var
   var
     c: TDOMNode;
     tag, savedStyle: string;
-    savedLevel: Integer;
+    savedLevel, sc: Integer;
     savedKind: TListKind;
   begin
     c := node.FirstChild;
@@ -2276,6 +2316,14 @@ var
         else if Copy(tag, 1, 5) = 'draw:' then Warn('images and drawings were skipped')
         else if (Copy(tag, 1, 5) = 'text:') and ((Copy(tag, Length(tag) - 5, 6) = '-decls') or (tag = 'text:tracked-changes')) then
         else if tag = 'office:forms' then
+        else if (tag = 'text:section') and (not inStory) and (cell.Table = 0) then
+        begin
+          { a section with columns starts a new page; what follows it goes back to one column }
+          sc := StrToIntDef(sectionCols.Values[Attr(TDOMElement(c), 'text:style-name')], 0);
+          if sc > 0 then pendingSect := sc;
+          WalkBlocks(c);
+          if (sc > 0) and not ((c.NextSibling <> nil) and (TagOf(c.NextSibling) = 'text:section')) then pendingSect := 1;
+        end
         else WalkBlocks(c);
       end;
       c := c.NextSibling;
@@ -2294,6 +2342,8 @@ begin
   floatStyles := TStringList.Create;
   imageIds := TStringList.Create;
   borderedCells := TStringList.Create;
+  sectionCols := TStringList.Create;
+  pendingSect := 0;
   tableSeq := 0;
   needPara := False;
   inStory := False;
@@ -2408,6 +2458,7 @@ begin
     floatStyles.Free;
     imageIds.Free;
     borderedCells.Free;
+    sectionCols.Free;
     sdoc.Free;
     cdoc.Free;
     uz.Free;

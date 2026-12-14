@@ -95,6 +95,11 @@ Table > Merge Cells joins cells of a row into one (select them first), Split Cel
 The Table menu also sets the width of a column in inches, shades a cell, row, column or the whole table, and selects a row or the
 table.
 
+### Sections
+
+Insert > Section Break... makes the paragraph with the caret start a new page with its own number of columns (1 to 4); pages after
+it keep that number until the next section break.
+
 ### Footnotes
 
 Insert > Footnote... adds a numbered note at the caret; the note's text is at the foot of the page. With the caret next to a

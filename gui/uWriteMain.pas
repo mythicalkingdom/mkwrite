@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable, cmNextSpell, cmPrevSpell, cmSpacing, cmMerge, cmSplit);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable, cmNextSpell, cmPrevSpell, cmSpacing, cmMerge, cmSplit, cmSection);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -138,6 +138,7 @@ type
     procedure ParaBorders;
     procedure Footnote;
     procedure ColumnWidth;
+    procedure SectionBreak;
     procedure NextSpell(Forward: Boolean);
     procedure ParaSpacingDialog;
     procedure CellShading;
@@ -376,6 +377,7 @@ begin
   Item('Update Table of Contents', cmUpdateToc, VK_F9);
   FMenu.AddSep;
   Item('Footnote...', cmFootnote);
+  Item('Section Break...', cmSection);
   Item('Horizontal Line', cmHLine);
   Item('Page Number', cmPageNumber);
   Item('Date', cmDate);
@@ -519,6 +521,7 @@ begin
     cmFootnote: Footnote;
     cmNextSpell, cmPrevSpell: NextSpell(cmd = cmNextSpell);
     cmSpacing: ParaSpacingDialog;
+    cmSection: SectionBreak;
     cmMerge: if not FView.MergeCells then FNotice := 'Select cells in one row to merge them (or put the caret in a cell that has one after it)';
     cmSplit: if not FView.SplitCell then FNotice := 'The cell is not a merged one';
     cmSelRow: FView.SelectRow;
@@ -1633,6 +1636,28 @@ begin
   CloseFlatPopups;
   FView.ParaSpacing(l, b, a);
   if SpacingDialog(Self, l, b, a) then FView.SetParaSpacing(l, b, a);
+end;
+
+{ a section starts at the paragraph of the caret, on a new page, with its own number of columns }
+procedure TMainForm.SectionBreak;
+var
+  l: TStringList;
+  idx: Integer;
+begin
+  CloseFlatPopups;
+  l := TStringList.Create;
+  try
+    l.Add('No section break here');
+    l.Add('A new page, 1 column');
+    l.Add('A new page, 2 columns');
+    l.Add('A new page, 3 columns');
+    l.Add('A new page, 4 columns');
+    idx := Min(FView.SectionHere, 4) + 0;
+    if not ChooseDialog(Self, 'Section Break', 'Starts here', l, idx) then Exit;
+    FView.SetSection(idx);
+  finally
+    l.Free;
+  end;
 end;
 
 procedure TMainForm.ColumnWidth;

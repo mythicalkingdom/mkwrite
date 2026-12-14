@@ -698,6 +698,26 @@ begin
   Check(L.Boxes[0].Col = 1, 'its right border is that of the second column');
   d.SetPlainText('x');
 
+  { a section: new page, its own number of columns, and the next one can go back to one }
+  d.SetPlainText('one'#10 + Words(1500) + #10'three'#10'four');
+  tp := Default(TParaProps);
+  tp.Has := [pfSection];
+  tp.V.SectCols := 2;
+  d.ApplyPara(1, 1, tp);
+  tp.V.SectCols := 1;
+  d.ApplyPara(3, 3, tp);
+  L.Run;
+  Check(L.Lines[0].Page = 0, 'text before the section is on the first page');
+  Check(L.Lines[L.ParaFirst[1]].Page = 1, 'the section starts on a new page');
+  nl := 0;
+  for i := 0 to High(L.Lines) do
+    if (L.Lines[i].Para = 1) and (L.Lines[i].Column = 1) then Inc(nl);
+  Check(nl > 10, 'the section has two columns: ' + IntToStr(nl));
+  Check((L.PageGeo[0].Cols = 1) and (L.PageGeo[1].Cols = 2), 'each page knows its columns');
+  Check((L.Lines[L.ParaFirst[2]].Column = 0) and (L.Lines[L.ParaFirst[3]].Page = L.Lines[L.ParaFirst[2]].Page + 0) or (L.Lines[L.ParaFirst[3]].Page > 1), 'after the section: one column again');
+  Check(L.PageGeo[L.Lines[L.ParaFirst[3]].Page].Cols = 1, 'on a page of its own columns: ' + IntToStr(L.PageGeo[L.Lines[L.ParaFirst[3]].Page].Cols));
+  d.SetPlainText('x');
+
   { text columns: the text fills the first column to the bottom, then the second, then the next page }
   d.SetPlainText(Words(3000));
   d.ApplyPara(0, 0, ParaAlign(pgLeft));

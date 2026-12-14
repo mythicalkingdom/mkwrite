@@ -70,6 +70,8 @@ type
     FLastKind: TListKind;
     FDocPr: Integer;
     FInStory: Boolean;
+    FHdrIds: array[0..5] of string;       { the header and footer references, for the sections }
+    FCurCols: Integer;                    { the columns of the section being written }
     FCellW: Integer;                     { the width of the table cell being written, twips; 0 = not in a table }
     function Rel(const Typ, Target: string; External: Boolean): string;
     function ImageRel(Id: Integer): string;
@@ -85,7 +87,7 @@ type
     function Styles: string;
     function Numbering: string;
     function StoryPart(d: TRichDoc; Footer: Boolean): string;
-    function SectPr(const hdrIds: array of string): string;
+    function SectPr(const hdrIds: array of string; Cols: Integer): string;
   public
     procedure Save(Doc: TRichDoc; const FileName: string);
   end;
@@ -567,6 +569,10 @@ begin
     FLastNum := 0;
   end;
   inner := '<w:pStyle w:val="' + StyleId(P.StyleName) + '"/>' + PPrInner(dp, numPr, 0);
+  { the paragraph before a new section holds the properties of the section that ends with it }
+  if (not FInStory) and (P.Cell.Table = 0) and (i + 1 < d.ParaCount) and (d.ParaStyle(i + 1).SectCols > 0) then
+    inner := inner + SectPr(FHdrIds, FCurCols);
+  if (not FInStory) and (i + 1 < d.ParaCount) and (d.ParaStyle(i + 1).SectCols > 0) then FCurCols := d.ParaStyle(i + 1).SectCols;
   o.Add('<w:p><w:pPr>' + inner + '</w:pPr>');
   if (pfColBreak in dp.Has) and dp.V.ColBreak and not FInStory then o.Add('<w:r><w:br w:type="column"/></w:r>');
   if (P.Bookmark <> '') and not FInStory then
@@ -693,7 +699,7 @@ begin
   end;
 end;
 
-function TWriter.SectPr(const hdrIds: array of string): string;
+function TWriter.SectPr(const hdrIds: array of string; Cols: Integer): string;
 var
   pg: TPageSetup;
   i: Integer;
@@ -714,7 +720,7 @@ begin
   if pg.Width > pg.Height then Result := Result + ' w:orient="landscape"';
   Result := Result + '/><w:pgMar w:top="' + IntToStr(pg.MarginTop) + '" w:right="' + IntToStr(pg.MarginRight) + '" w:bottom="' + IntToStr(pg.MarginBottom) +
     '" w:left="' + IntToStr(pg.MarginLeft) + '" w:header="' + IntToStr(pg.HeaderDistance) + '" w:footer="' + IntToStr(pg.FooterDistance) + '" w:gutter="0"/>';
-  if pg.Columns > 1 then Result := Result + '<w:cols w:num="' + IntToStr(pg.Columns) + '" w:space="' + IntToStr(pg.ColumnGap) + '"/>';
+  if Cols > 1 then Result := Result + '<w:cols w:num="' + IntToStr(Cols) + '" w:space="' + IntToStr(pg.ColumnGap) + '"/>';
   if pg.DifferentFirst then Result := Result + '<w:titlePg/>';
   Result := Result + '</w:sectPr>';
 end;
@@ -747,6 +753,8 @@ var
 begin
   FDoc := Doc;
   FNotes := nil;
+  FCurCols := Max(1, Doc.PageSetup.Columns);
+  if (Doc.ParaCount > 0) and (Doc.ParaStyle(0).SectCols > 0) then FCurCols := Doc.ParaStyle(0).SectCols;
   FNext := 0;
   FBm := 0;
   FDocPr := 0;
@@ -773,13 +781,14 @@ begin
     parts[i] := StoryPart(hd[i], i >= 3);
     if i < 3 then hdr[i] := Rel('header', names[i], False) else hdr[i] := Rel('footer', names[i], False);
   end;
+  for i := 0 to 5 do FHdrIds[i] := hdr[i];
   body := TOut.Create;
   z := TZipper.Create;
   keep := TList.Create;
   try
     body.Add(XmlHead + '<w:document ' + NS + '><w:body>');
     WriteParas(Doc, body, True);
-    body.Add(SectPr(hdr));
+    body.Add(SectPr(hdr, FCurCols));
     body.Add('</w:body></w:document>');
     SetString(docXml, PChar(body.M.Memory), body.M.Size);
     stylesXml := Styles;
