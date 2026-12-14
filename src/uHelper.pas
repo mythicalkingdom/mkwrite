@@ -409,6 +409,7 @@ begin
       SetLength(Res.Paras, Length(Res.Paras) + 1);
       Res.Paras[High(Res.Paras)] := P;
     end;
+    Doc.ArrangeParts(Res.Paras);
     Res.Ok := Length(Res.Paras) > 0;
     if not Res.Ok then Res.Error := 'the helper gave no text';
     Result := Res.Ok;

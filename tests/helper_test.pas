@@ -13,7 +13,8 @@ var
   res: THelperResult;
   err, h, a, data, cmd, fn: string;
   cmds, keys: TStringList;
-  f, l: Integer;
+  f, l, k: Integer;
+  sdef: TStyleDef;
 begin
   cmd := ExpandFileName('tests/data/fakehelper.sh');
   d := TRichDoc.Create;
@@ -29,6 +30,18 @@ begin
   Check((Length(res.Paras[0].Runs) = 4) and (res.Paras[0].Runs[3].Fmt.Style = 'Bible Reference') and (ffItalic in res.Paras[0].Runs[1].Fmt.Props.Flags), 'runs keep their character style and italic');
   Check(res.Paras[1].Runs[0].Text = (UnicodeString('second ') + WideChar($E4)), 'unicode text');
   Check(ParseSource(res.Paras[0].Source, h, a, data) and (h = 'Fake Verses') and (a = 'insert-verse') and (Pos('Matthew 6:33', data) > 0), 'the source holds helper, action and data');
+
+  { the style of the quote decides where its Reference goes }
+  d.FindStyle('Bible Quote', k);
+  sdef := d.StyleAt(k);
+  sdef.Parts[0].Pos := ppStart;
+  sdef.Parts[0].Separator := ' - ';
+  d.DefineStyle(sdef);
+  Check(RunHelper(d, info, 'insert-verse', 'new', '', '', nil, res), 'run again: ' + res.Error);
+  Check((Length(res.Paras[0].Runs) >= 3) and (res.Paras[0].Runs[0].Fmt.Style = 'Bible Reference') and (res.Paras[0].Runs[1].Text = ' - '), 'the reference comes first');
+  sdef.Parts[0].Pos := ppAsIs;
+  d.DefineStyle(sdef);
+  Check(RunHelper(d, info, 'insert-verse', 'new', '', '', nil, res), 'run once more');
 
   { put the paragraphs in a document, save and load, and edit them again }
   d.SetPlainText('before'#10'after');

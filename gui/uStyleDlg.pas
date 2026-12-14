@@ -35,7 +35,8 @@ type
     FHasColor: Boolean;
     FPartList: TFlatListView;
     FPName: TEdit;
-    FPChar, FPReq: TFlatCombo;
+    FPChar, FPReq, FPPos: TFlatCombo;
+    FPSep: TEdit;
     FPartIdx: Integer;
     FPreview: TRichView;
     FPrevDoc: TRichDoc;
@@ -184,7 +185,7 @@ begin
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
   ClientWidth := S_(X0 + 640);
-  ClientHeight := S_(800);
+  ClientHeight := S_(830);
   for i := 0 to ADoc.StyleCount - 1 do AddWork(ADoc.StyleAt(i), ADoc.StyleAt(i).Name);
 
   FList := TFlatListView.Create(Self);
@@ -267,23 +268,28 @@ begin
   FPName.OnChange := @PartChange;
   FPChar := Cmb('Character style', X0 + 450, y - 17, 180, True);
   FPChar.OnSelect := @PartChange;
-  FPReq := Cmb('Required', X0 + 240, y + 39, 100, True);
+  FPReq := Cmb('Required', X0 + 240, y + 39, 90, True);
   FPReq.Items.Add('yes'); FPReq.Items.Add('no');
   FPReq.OnSelect := @PartChange;
-  btn := FlatButton(Self, 'Add', S_(X0 + 350), S_(y + 56), S_(60), False);
+  FPPos := Cmb('Text from a helper goes', X0 + 340, y + 39, 170, True);
+  FPPos.Items.Add('where it came'); FPPos.Items.Add('at the start'); FPPos.Items.Add('at the end');
+  FPPos.OnSelect := @PartChange;
+  FPSep := Fld('Separator', X0 + 520, y + 39, 110, True);
+  FPSep.OnChange := @PartChange;
+  btn := FlatButton(Self, 'Add', S_(X0 + 350), S_(y + 100), S_(60), False);
   btn.OnClick := @PartAdd;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
-  btn := FlatButton(Self, 'Remove', S_(X0 + 416), S_(y + 56), S_(80), False);
+  btn := FlatButton(Self, 'Remove', S_(X0 + 416), S_(y + 100), S_(80), False);
   btn.OnClick := @PartRemove;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
-  btn := FlatButton(Self, 'Up', S_(X0 + 502), S_(y + 56), S_(60), False);
+  btn := FlatButton(Self, 'Up', S_(X0 + 502), S_(y + 100), S_(60), False);
   btn.OnClick := @PartUp;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
-  btn := FlatButton(Self, 'Down', S_(X0 + 568), S_(y + 56), S_(62), False);
+  btn := FlatButton(Self, 'Down', S_(X0 + 568), S_(y + 100), S_(62), False);
   btn.OnClick := @PartDown;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
   FPartIdx := -1;
-  Inc(y, 114);
+  Inc(y, 144);
   L := FlatLabel(Self, 'Preview', S_(X0), S_(y), False);
   L.Font.Height := -S_(12);
   L.Font.Color := Theme.Muted;
@@ -296,8 +302,8 @@ begin
   FPreview.ReadOnly := True;
   FPreview.TabStop := False;
 
-  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(754), S_(90), True).OnClick := @OkClick;
-  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(754), S_(90), False, mrCancel);
+  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(784), S_(90), True).OnClick := @OkClick;
+  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(784), S_(90), False, mrCancel);
 
   FCur := -1;
   Rebuild(0);
@@ -451,6 +457,7 @@ begin
   Result := P.Name;
   if P.CharStyle <> '' then Result := Result + '  (' + P.CharStyle + ')';
   if P.Required then Result := Result + '  *';
+  if P.Pos = ppStart then Result := Result + '  (start)' else if P.Pos = ppEnd then Result := Result + '  (end)';
 end;
 
 procedure TStyleForm.ShowParts;
@@ -479,20 +486,28 @@ begin
   FPName.Enabled := ok;
   FPChar.Enabled := ok;
   FPReq.Enabled := ok;
+  FPPos.Enabled := ok;
+  FPSep.Enabled := ok;
   FLoading := True;
   try
     if ok then
     begin
       p := FWork[FCur].Def.Parts[FPartIdx];
       FPName.Text := p.Name;
-      if p.CharStyle = '' then FPChar.ItemIndex := 0 else FPChar.Text := p.CharStyle;
+      if p.CharStyle = '' then FPChar.ItemIndex := 0
+      else if FPChar.Items.IndexOf(p.CharStyle) >= 0 then FPChar.ItemIndex := FPChar.Items.IndexOf(p.CharStyle)
+      else FPChar.Text := p.CharStyle;
       FPReq.ItemIndex := Ord(not p.Required);
+      FPPos.ItemIndex := Ord(p.Pos);
+      FPSep.Text := p.Separator;
     end
     else
     begin
       FPName.Text := '';
       FPChar.ItemIndex := 0;
       FPReq.ItemIndex := 1;
+      FPPos.ItemIndex := 0;
+      FPSep.Text := '';
     end;
   finally
     FLoading := False;
@@ -511,8 +526,10 @@ var
 begin
   if FLoading or (FCur < 0) or (FPartIdx < 0) or (FPartIdx > High(FWork[FCur].Def.Parts)) then Exit;
   p.Name := Trim(FPName.Text);
-  if (FPChar.ItemIndex <= 0) or (FPChar.Text = NoneText) then p.CharStyle := '' else p.CharStyle := FPChar.Text;
+  if (FPChar.Text = NoneText) or (FPChar.Text = '') then p.CharStyle := '' else p.CharStyle := FPChar.Text;
   p.Required := FPReq.ItemIndex = 0;
+  p.Pos := TPartPos(Max(0, FPPos.ItemIndex));
+  p.Separator := FPSep.Text;
   FWork[FCur].Def.Parts[FPartIdx] := p;
   FPartList.SetText(FPartIdx, PartText(p));
   FChanged := True;
@@ -527,6 +544,8 @@ begin
   FWork[FCur].Def.Parts[k].Name := 'part ' + IntToStr(k + 1);
   FWork[FCur].Def.Parts[k].CharStyle := '';
   FWork[FCur].Def.Parts[k].Required := False;
+  FWork[FCur].Def.Parts[k].Pos := ppAsIs;
+  FWork[FCur].Def.Parts[k].Separator := '';
   FChanged := True;
   ShowParts;
   FPartList.ItemIndex := k;

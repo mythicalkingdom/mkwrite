@@ -114,6 +114,8 @@ end;
 
 var
   d, e: TRichDoc;
+  k: Integer;
+  sdef: TStyleDef;
   fm: TRunFormat;
   pgs: TPageSetup;
   f, fmt: TRunFormat;
@@ -427,6 +429,25 @@ begin
   Check((e.ParaBookmark(0) = 'top') and (e.ParaBookmark(1) = 'mid') and (e.FindBookmark('Part ä') = 3) and (e.LinkAt(DocPos(0, 2)) = '#Part ä'), 'bookmarks and links to them survive a round trip');
   e.Free;
   DeleteFile(fn + 'B.odt');
+
+  { the position and separator of a style's part }
+  d.Free;
+  d := TRichDoc.Create;
+  d.DefineSampleStyles;
+  d.FindStyle('Bible Quote', k);
+  sdef := d.StyleAt(k);
+  sdef.Parts[0].Pos := ppEnd;
+  sdef.Parts[0].Separator := ' ' + #$E2#$80#$93 + ' ';
+  d.DefineStyle(sdef);
+  SaveOdt(d, fn + 'P.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'P.odt', warns);
+  e.FindStyle('Bible Quote', k);
+  Check((e.StyleAt(k).Parts[0].Pos = ppEnd) and (e.StyleAt(k).Parts[0].Separator = sdef.Parts[0].Separator), 'part position and separator survive a round trip');
+  e.FindStyle('Dictionary Entry', k);
+  Check(e.StyleAt(k).Parts[0].Pos = ppAsIs, 'parts that were not set stay as inserted');
+  e.Free;
+  DeleteFile(fn + 'P.odt');
 
   { the source a helper program left on a paragraph }
   d.Free;

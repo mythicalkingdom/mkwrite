@@ -67,3 +67,4 @@
 
 ## Helpers
 - Helper programs (done: the selected reference text is replaced by the inserted quote; docs/HELPERS.md, Helpers menu, keys, Edit Helper Text, stored source in ODT). Open: the menu is read at start (restart after Helper Programs...), helpers cannot insert into tables, no superscript/images/tables/footnotes in answers, cross-reference links (Ctrl+click a verse reference), a mkverse helper in the mkbible project (notes in mkbible/docs/MKWRITE-HELPER.md).
+- Part order: done for helper text (Styles dialog, ODT). Open: a command to apply it to text already in the document, typed parts, an empty separator meaning none.

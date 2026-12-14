@@ -403,6 +403,11 @@ begin
         SetAttribute('mkw:name', W(d.Parts[i].Name));
         SetAttribute('mkw:char-style', W(d.Parts[i].CharStyle));
         if d.Parts[i].Required then SetAttribute('mkw:required', 'true');
+        if d.Parts[i].Pos <> ppAsIs then
+        begin
+          if d.Parts[i].Pos = ppStart then SetAttribute('mkw:position', 'start') else SetAttribute('mkw:position', 'end');
+          SetAttribute('mkw:separator', W(d.Parts[i].Separator));
+        end;
       end;
   end;
   for i := 0 to High(d.Extra) do
@@ -1468,6 +1473,9 @@ var
           info.Parts[High(info.Parts)].Name := Attr(TDOMElement(c), 'mkw:name');
           info.Parts[High(info.Parts)].CharStyle := Attr(TDOMElement(c), 'mkw:char-style');
           info.Parts[High(info.Parts)].Required := Attr(TDOMElement(c), 'mkw:required') = 'true';
+          if Attr(TDOMElement(c), 'mkw:position') = 'start' then info.Parts[High(info.Parts)].Pos := ppStart
+          else if Attr(TDOMElement(c), 'mkw:position') = 'end' then info.Parts[High(info.Parts)].Pos := ppEnd;
+          info.Parts[High(info.Parts)].Separator := Attr(TDOMElement(c), 'mkw:separator');
         end;
         c := c.NextSibling;
       end;

@@ -105,10 +105,15 @@ type
 
   { a named part a paragraph of some style is made of, marked in the text by a character style (the parts of a
     dictionary entry: Headword, Part of speech, Definition) }
+  { where text that arrives with the part (from a helper program) is put: left as it came, or moved to the start or the end
+    of the paragraph (of the last or first paragraph of the passage), with Separator between it and the rest }
+  TPartPos = (ppAsIs, ppStart, ppEnd);
   TStylePart = record
     Name: string;
     CharStyle: string;
     Required: Boolean;
+    Pos: TPartPos;
+    Separator: string;       { '' = one space; only used when Pos moves the part (UTF-8) }
   end;
   TStylePartArray = array of TStylePart;
   TNameList = array of string;
@@ -310,6 +315,8 @@ type
     function StyleRole(const Name: string): string;          { own or inherited }
     function StyleOutline(const Name: string): Integer;
     function StyleIsA(const Name, Ancestor: string): Boolean;   { Name is Ancestor or based on it }
+    { puts the parts of paragraphs that come from a helper where their styles say (start or end, with the separator) }
+    procedure ArrangeParts(var Paras: TParaArray);
     function StyleParts(const Name: string): TStylePartArray;   { own parts, else those of the nearest base }
     function ParaMissingParts(i: Integer): TNameList;           { required parts the paragraph does not have }
     procedure ClearStyles;                                      { no styles at all, for loading a file }
@@ -1326,6 +1333,109 @@ begin
   Chain(Name, skParagraph, idx, n);
   for k := n - 1 downto 0 do
     if Length(Root.FStyles[idx[k]].Parts) > 0 then Exit(Root.FStyles[idx[k]].Parts);
+end;
+
+procedure TRichDoc.ArrangeParts(var Paras: TParaArray);
+
+  { drops blanks from the start or end of the runs, and runs left empty }
+  procedure TrimRuns(var Runs: TRunArray; AtStart: Boolean);
+  var
+    k, n: Integer;
+    t: UnicodeString;
+  begin
+    if AtStart then
+      while Length(Runs) > 0 do
+      begin
+        t := Runs[0].Text;
+        n := 1;
+        while (n <= Length(t)) and (t[n] in [' ', #9]) do Inc(n);
+        if n > Length(t) then
+        begin
+          for k := 1 to High(Runs) do Runs[k - 1] := Runs[k];
+          SetLength(Runs, Length(Runs) - 1);
+        end
+        else begin Runs[0].Text := Copy(t, n, MaxInt); Break; end;
+      end
+    else
+      while Length(Runs) > 0 do
+      begin
+        t := Runs[High(Runs)].Text;
+        n := Length(t);
+        while (n >= 1) and (t[n] in [' ', #9]) do Dec(n);
+        if n < 1 then SetLength(Runs, Length(Runs) - 1)
+        else begin Runs[High(Runs)].Text := Copy(t, 1, n); Break; end;
+      end;
+  end;
+
+var
+  i, j, k, pi, firstP, lastP, target: Integer;
+  parts: TStylePartArray;
+  moved, keep: TRunArray;
+  sep: UnicodeString;
+  sepRun: TRun;
+  styleName: string;
+begin
+  for pi := 0 to High(Paras) do
+  begin
+    styleName := Paras[pi].StyleName;
+    if (styleName = '') or ((pi > 0) and SameText(Paras[pi - 1].StyleName, styleName)) then Continue;
+    { the paragraphs of this passage: the following ones of the same style }
+    firstP := pi;
+    lastP := pi;
+    while (lastP < High(Paras)) and SameText(Paras[lastP + 1].StyleName, styleName) do Inc(lastP);
+    parts := StyleParts(styleName);
+    for k := 0 to High(parts) do
+    begin
+      if (parts[k].Pos = ppAsIs) or (parts[k].CharStyle = '') then Continue;
+      { take the runs of the part out of the passage }
+      moved := nil;
+      for i := firstP to lastP do
+      begin
+        keep := nil;
+        for j := 0 to High(Paras[i].Runs) do
+          if SameText(Paras[i].Runs[j].Fmt.Style, parts[k].CharStyle) then
+          begin
+            SetLength(moved, Length(moved) + 1);
+            moved[High(moved)] := Paras[i].Runs[j];
+          end
+          else
+          begin
+            SetLength(keep, Length(keep) + 1);
+            keep[High(keep)] := Paras[i].Runs[j];
+          end;
+        if Length(keep) <> Length(Paras[i].Runs) then Paras[i].Runs := keep;
+      end;
+      if Length(moved) = 0 then Continue;
+      TrimRuns(moved, True);
+      TrimRuns(moved, False);
+      if parts[k].Pos = ppEnd then target := lastP else target := firstP;
+      for i := firstP to lastP do
+      begin
+        TrimRuns(Paras[i].Runs, True);
+        TrimRuns(Paras[i].Runs, False);
+      end;
+      sep := UTF8Decode(UTF8String(parts[k].Separator));
+      if sep = '' then sep := ' ';
+      sepRun.Text := sep;
+      sepRun.Fmt := EmptyFormat;
+      keep := Paras[target].Runs;
+      if Length(keep) = 0 then Paras[target].Runs := moved
+      else if parts[k].Pos = ppEnd then
+      begin
+        SetLength(keep, Length(keep) + 1 + Length(moved));
+        keep[Length(Paras[target].Runs)] := sepRun;
+        for j := 0 to High(moved) do keep[Length(Paras[target].Runs) + 1 + j] := moved[j];
+        Paras[target].Runs := keep;
+      end
+      else
+      begin
+        SetLength(moved, Length(moved) + 1 + Length(keep));
+        moved[Length(moved) - 1 - Length(keep)] := sepRun;
+        for j := 0 to High(keep) do moved[Length(moved) - Length(keep) + j] := keep[j];
+        Paras[target].Runs := moved;
+      end;
+    end;
+  end;
 end;
 
 function TRichDoc.ParaMissingParts(i: Integer): TNameList;

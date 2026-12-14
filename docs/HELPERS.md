@@ -104,6 +104,14 @@ Failure: `{ "ok": false, "error": "Module KJV not found" }`.
 Only actions with `"edit": true` can be edited this way. If the helper is not set up on this computer, the text stays as
 it is: it is ordinary text and the stored source is just kept.
 
+## Where the parts go
+
+The style decides the order, not the helper: in `Style > Styles...`, a part of an entry (e.g. Bible Quote's Reference)
+has "Text from a helper goes": *where it came* (as the helper sent it), *at the start* or *at the end* of the paragraph
+(of the first or last paragraph, for a passage of several), and a Separator (empty = one space) between it and the rest.
+mkwrite moves the runs that have the part's character style and puts the separator in; blanks the helper put around
+them are dropped. So a helper just marks the part with its character style and need not offer an order option.
+
 ## What is stored in the document
 
 Each inserted paragraph gets a source: `{"helper": <name>, "action": <id>, "data": <data>}`. In an ODT file it is the

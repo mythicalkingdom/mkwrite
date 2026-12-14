@@ -30,12 +30,36 @@ type
   end;
 
 var
+  sd: TStyleDef;
+  qs: TParaArray;
   changes: Integer;
   counter: TCounter;
 
 procedure TCounter.Hit(Sender: TObject);
 begin
   Inc(changes);
+end;
+
+{ a quote with its reference after it, then a plain paragraph (or a second quote paragraph) }
+procedure MakeQ(out q: TParaArray; Italic, Two: Boolean);
+begin
+  SetLength(q, 2);
+  q[0] := Default(TPara);
+  q[0].StyleName := 'Bible Quote';
+  SetLength(q[0].Runs, 3);
+  q[0].Runs[0].Text := 'Seek first the kingdom.';
+  q[0].Runs[0].Fmt := EmptyFormat;
+  if Italic then q[0].Runs[0].Fmt.Props := PropsFlag(ffItalic, True);
+  q[0].Runs[1].Text := ' ';
+  q[0].Runs[1].Fmt := EmptyFormat;
+  q[0].Runs[2].Text := 'Mt 6:33';
+  q[0].Runs[2].Fmt := EmptyFormat;
+  q[0].Runs[2].Fmt.Style := 'Bible Reference';
+  q[1] := Default(TPara);
+  if Two then q[1].StyleName := 'Bible Quote' else q[1].StyleName := 'Normal';
+  SetLength(q[1].Runs, 1);
+  if Two then q[1].Runs[0].Text := 'More words.' else q[1].Runs[0].Text := 'plain';
+  q[1].Runs[0].Fmt := EmptyFormat;
 end;
 
 var
@@ -630,6 +654,36 @@ begin
   d.SetLink(DocPos(0, 4), DocPos(0, 12), 'x');
   d.SetCharStyle(DocPos(0, 5), DocPos(0, 7), 'Strong');
   Check(d.LinkAt(DocPos(0, 6)) = 'x', 'a character style leaves the link alone');
+
+  { ---- the order of the parts of text that a helper brings ---- }
+  d.Clear;
+  d.DefineSampleStyles;
+  begin
+    d.FindStyle('Bible Quote', i);
+    sd := d.StyleAt(i);
+    MakeQ(qs, False, False);
+    d.ArrangeParts(qs);
+    Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[2].Text = 'Mt 6:33'), 'as inserted: left alone');
+    sd.Parts[0].Pos := ppStart;
+    sd.Parts[0].Separator := ' - ';
+    d.DefineStyle(sd);
+    MakeQ(qs, False, False);
+    d.ArrangeParts(qs);
+    Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[0].Text = 'Mt 6:33') and (qs[0].Runs[0].Fmt.Style = 'Bible Reference') and
+          (qs[0].Runs[1].Text = ' - ') and (qs[0].Runs[2].Text = 'Seek first the kingdom.'), 'the reference goes first, with the separator');
+    Check(qs[1].Runs[0].Text = 'plain', 'other styles are not touched');
+    sd.Parts[0].Pos := ppEnd;
+    sd.Parts[0].Separator := '';
+    d.DefineStyle(sd);
+    MakeQ(qs, True, False);
+    d.ArrangeParts(qs);
+    Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[0].Text = 'Seek first the kingdom.') and (qs[0].Runs[1].Text = ' ') and
+          (qs[0].Runs[2].Text = 'Mt 6:33') and (ffItalic in qs[0].Runs[0].Fmt.Props.Flags), 'at the end: one blank for an empty separator, other runs keep their look');
+    { a passage of two paragraphs, the reference in the first: it goes to the end of the last }
+    MakeQ(qs, False, True);
+    d.ArrangeParts(qs);
+    Check((Length(qs[0].Runs) = 1) and (Length(qs[1].Runs) = 3) and (qs[1].Runs[2].Text = 'Mt 6:33'), 'in a passage of several paragraphs the part moves to the last (or first)');
+  end;
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');
