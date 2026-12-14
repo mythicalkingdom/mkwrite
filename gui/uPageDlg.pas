@@ -37,6 +37,8 @@ var
   f: TForm;
   paper, orient, cols: TFlatCombo;
   m: array[0..3] of TEdit;
+  gap: TEdit;
+  gw: Integer;
   i, w, h, k: Integer;
   portrait, ok: Boolean;
   r: TPageSetup;
@@ -81,9 +83,12 @@ begin
     FlatLabel(f, 'Columns', S_(20), S_(280) + S_(6));
     cols := TFlatCombo.Create(f);
     cols.Parent := f;
-    cols.SetBounds(S_(130), S_(280), S_(100), S_(32));
+    cols.SetBounds(S_(130), S_(280), S_(80), S_(32));
     for i := 1 to 4 do cols.Items.Add(IntToStr(i));
     cols.ItemIndex := Max(1, Min(ps.Columns, 4)) - 1;
+    FlatLabel(f, 'Gap (inches)', S_(226), S_(280) + S_(6));
+    gap := FlatField(f, S_(324), S_(280), S_(56));
+    if ps.ColumnGap > 0 then gap.Text := InchStr(ps.ColumnGap) else gap.Text := '0.5';
     FlatButton(f, 'OK', S_(200), S_(334), S_(86), True, mrOk);
     FlatButton(f, 'Cancel', S_(294), S_(334), S_(86), False, mrCancel);
     if f.ShowModal <> mrOk then Exit;
@@ -104,7 +109,9 @@ begin
       Exit;
     end;
     r.Columns := cols.ItemIndex + 1;
-    if r.ColumnGap <= 0 then r.ColumnGap := 720;
+    if not ParseInch(gap.Text, gw) or (gw < 0) then begin MessageDlg('Page Setup', 'The gap must be a number of inches.', mtError, [mbOK], 0); Exit; end;
+    if gw < 72 then gw := 72;
+    r.ColumnGap := gw;
     ps := r;
     Result := True;
   finally

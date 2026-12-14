@@ -170,6 +170,19 @@ begin
   Check((e.PageSetup.Columns = 3) and (e.PageSetup.ColumnGap = 500), 'columns and their gap come back: ' + IntToStr(e.PageSetup.Columns) + ', ' + IntToStr(e.PageSetup.ColumnGap));
   d.Free;
   e.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two');
+  tpr := Default(TParaProps);
+  tpr.Has := [pfColBreak];
+  tpr.V.ColBreak := True;
+  d.ApplyPara(1, 1, tpr);
+  SaveDocx(d, 'build/test/cb.docx');
+  e := TRichDoc.Create;
+  ImportDocx(e, 'build/test/cb.docx', w);
+  Check(e.ParaStyle(1).ColBreak and not e.ParaStyle(0).ColBreak, 'a column break comes back from DOCX');
+  Check(e.ParaText(1) = 'two', 'without extra text: ' + string(UTF8Encode(e.ParaText(1))));
+  d.Free;
+  e.Free;
 
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);

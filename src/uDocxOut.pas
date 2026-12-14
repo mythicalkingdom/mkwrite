@@ -548,6 +548,7 @@ begin
   end;
   inner := '<w:pStyle w:val="' + StyleId(P.StyleName) + '"/>' + PPrInner(dp, numPr, 0);
   o.Add('<w:p><w:pPr>' + inner + '</w:pPr>');
+  if (pfColBreak in dp.Has) and dp.V.ColBreak and not FInStory then o.Add('<w:r><w:br w:type="column"/></w:r>');
   if (P.Bookmark <> '') and not FInStory then
   begin
     Inc(FBm);

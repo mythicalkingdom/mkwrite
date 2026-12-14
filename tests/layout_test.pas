@@ -645,6 +645,23 @@ begin
   Check(L.Lines[k].X0 = L.Lines[0].X0 + L.Lines[0].BoxR - L.Lines[0].BoxL + 48, 'one column and a gap to the right: ' + IntToStr(L.Lines[k].X0));
   Check(L.Lines[k].BoxR <= L.PageW - L.MarginR, 'inside the right margin');
   Check(L.LineAtXY(0, L.Lines[k].X0 + 5, L.Lines[k].Y + 2) = k, 'a point in column 2 finds its line');
+  { a column break sends the paragraph to the top of the next column }
+  d.SetPlainText('first'#10'second'#10'third');
+  tp := Default(TParaProps);
+  tp.Has := [pfColBreak];
+  tp.V.ColBreak := True;
+  d.ApplyPara(1, 1, tp);
+  L.Run;
+  Check((L.Lines[0].Column = 0) and (L.Lines[1].Column = 1) and (L.Lines[1].Y = L.Lines[0].Y), 'a column break starts the next column');
+  Check(L.Lines[2].Column = 1, 'and the text after it stays there');
+  tp.V.ColBreak := False;
+  d.ApplyPara(2, 2, tp);
+  d.ApplyPara(1, 1, tp);
+  tp.V.ColBreak := True;
+  d.ApplyPara(1, 1, tp);
+  d.ApplyPara(2, 2, tp);
+  L.Run;
+  Check((L.Lines[1].Column = 1) and (L.Lines[2].Column = 0) and (L.Lines[2].Page = 1), 'a column break in the last column goes to the next page');
   ps.Columns := 1;
   d.PageSetup := ps;
 

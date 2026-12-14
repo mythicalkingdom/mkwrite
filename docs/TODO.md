@@ -50,9 +50,10 @@ merge, equations, macros, live fields).
    - Word count: done (View > Word Count...: document and selection; the status bar counts with the same code, `src/uCount.pas`).
    - Columns: done as a setting of the whole document (File > Page Setup...: 1 to 4 columns, a half inch gap): text fills the first
      column to the bottom, then the next, then the next page (`Column` of a line in `uLayout`; headers, footers, tables and pictures
-     work within a column; ODT `style:columns`, DOCX `w:cols`; PDF and print follow the layout). Still open: a column break, a
-     different number of columns for part of the document (sections), balanced columns on the last page, a line between columns,
-     unequal widths, the ruler showing the column (it shows the page margins), the gap in the dialog, RTF and HTML (HTML ignores them).
+     work within a column; ODT `style:columns`, DOCX `w:cols`; PDF and print follow the layout). Style > Column Break Before (Ctrl+Shift+Enter) starts the paragraph in the next column
+     (ODT `fo:break-before="column"`, DOCX a column `w:br` at the start of the paragraph, HTML `break-before:column`); Page Setup has the gap.
+     Still open: a different number of columns for part of the document (sections), balanced columns on the last page, a line between columns,
+     unequal widths, the ruler showing the column (it shows the page margins), RTF and HTML (HTML ignores them).
 
 ## Editing
 - WordStar keys (done, on by default, View menu switches them off): the prefixes ^K and ^Q (^P was dropped so Ctrl+P can print; second key with or

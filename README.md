@@ -86,7 +86,8 @@ and a web page, a Word or LibreOffice selection pastes with its bold, italic, co
 ### Columns
 
 File > Page Setup... has a Columns choice (1 to 4). The text fills the first column down the page, then the next one, like a
-newsletter; headers and footers stay across the whole page. Columns are saved in ODT and DOCX files and used by PDF export and printing.
+newsletter; headers and footers stay across the whole page. Style > Column Break Before (Ctrl+Shift+Enter) starts a paragraph at the top of the next column, and the gap between columns is set in
+the same dialog. Columns are saved in ODT and DOCX files and used by PDF export and printing.
 
 ### Recent files and dropping files
 

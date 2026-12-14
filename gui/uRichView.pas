@@ -247,6 +247,7 @@ type
     function ListLevelBy(Para, Delta: Integer): Boolean;   { move a list item to another level; False if it is no item or cannot }
     function EndListItem(Para: Integer): Boolean;           { an empty item: one level out, or no longer an item }
     procedure TogglePageBreakBefore;
+    procedure ToggleColumnBreakBefore;
     procedure ToggleKeepWithNext;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
@@ -1713,6 +1714,20 @@ begin
   m := Default(TParaProps);
   m.Has := [pfBreak];
   m.V.BreakBefore := on;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
+procedure TRichView.ToggleColumnBreakBefore;
+var
+  m: TParaProps;
+  on: Boolean;
+begin
+  FTyping := False;
+  on := not FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para)).ColBreak;
+  m := Default(TParaProps);
+  m.Has := [pfColBreak];
+  m.V.ColBreak := on;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
   StateChanged;
 end;

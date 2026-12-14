@@ -87,6 +87,7 @@ type
     SpaceBefore, SpaceAfter: Integer;                { twips }
     LinePercent: Integer;                            { 100 = single }
     BreakBefore: Boolean;                            { start a new page }
+    ColBreak: Boolean;                               { start a new column (or the next page after the last column) }
     KeepNext: Boolean;                               { stay on the same page as the next paragraph or table or picture line }
     ListKind: TListKind;
     ListLevel: Integer;                              { 0 .. MaxListLevel }
@@ -97,7 +98,7 @@ type
     Tabs: TTabArray;                                 { sorted by Pos; a paragraph that sets tabs replaces those of its style }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart, pfTabs);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart, pfTabs, pfColBreak);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -626,6 +627,7 @@ begin
   if (pfAfter in a.Has) and (a.V.SpaceAfter <> b.V.SpaceAfter) then Exit;
   if (pfLine in a.Has) and (a.V.LinePercent <> b.V.LinePercent) then Exit;
   if (pfBreak in a.Has) and (a.V.BreakBefore <> b.V.BreakBefore) then Exit;
+  if (pfColBreak in a.Has) and (a.V.ColBreak <> b.V.ColBreak) then Exit;
   if (pfKeep in a.Has) and (a.V.KeepNext <> b.V.KeepNext) then Exit;
   if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
   if (pfListFmt in a.Has) and ((a.V.ListFormat <> b.V.ListFormat) or (a.V.ListBullet <> b.V.ListBullet)) then Exit;
@@ -740,6 +742,7 @@ begin
   if pfAfter in over.Has then Result.V.SpaceAfter := over.V.SpaceAfter;
   if pfLine in over.Has then Result.V.LinePercent := over.V.LinePercent;
   if pfBreak in over.Has then Result.V.BreakBefore := over.V.BreakBefore;
+  if pfColBreak in over.Has then Result.V.ColBreak := over.V.ColBreak;
   if pfKeep in over.Has then Result.V.KeepNext := over.V.KeepNext;
   if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
   if pfListFmt in over.Has then begin Result.V.ListFormat := over.V.ListFormat; Result.V.ListBullet := over.V.ListBullet; end;
@@ -772,6 +775,7 @@ begin
   if pfAfter in p.Has then s.SpaceAfter := p.V.SpaceAfter;
   if pfLine in p.Has then s.LinePercent := p.V.LinePercent;
   if pfBreak in p.Has then s.BreakBefore := p.V.BreakBefore;
+  if pfColBreak in p.Has then s.ColBreak := p.V.ColBreak;
   if pfKeep in p.Has then s.KeepNext := p.V.KeepNext;
   if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
   if pfListFmt in p.Has then begin s.ListFormat := p.V.ListFormat; s.ListBullet := p.V.ListBullet; end;

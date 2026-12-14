@@ -43,7 +43,7 @@ type
   TPFmt = record
     Align: Integer;                          { Unset or Ord(TParaAlign) }
     Left, Right, First, Before, After, Line: Integer;
-    Keep, Break: Integer;                    { -1 not set }
+    Keep, Break, ColBreak: Integer;          { -1 not set }
     NumId, Ilvl: Integer;                    { Unset }
     Tabs: TTabArray;                         { stops set here }
     Clears: array of Integer;                { positions cleared here (w:tab w:val="clear") }
@@ -294,7 +294,7 @@ begin
   P := Default(TPFmt);
   P.Align := Unset;
   P.Left := Unset; P.Right := Unset; P.First := Unset; P.Before := Unset; P.After := Unset; P.Line := Unset;
-  P.Keep := -1; P.Break := -1;
+  P.Keep := -1; P.Break := -1; P.ColBreak := -1;
   P.NumId := Unset; P.Ilvl := Unset;
   P.Tabs := nil; P.Clears := nil;
 end;
@@ -326,6 +326,7 @@ begin
   if O.Line <> Unset then P.Line := O.Line;
   if O.Keep >= 0 then P.Keep := O.Keep;
   if O.Break >= 0 then P.Break := O.Break;
+  if O.ColBreak >= 0 then P.ColBreak := O.ColBreak;
   if O.NumId <> Unset then P.NumId := O.NumId;
   if O.Ilvl <> Unset then P.Ilvl := O.Ilvl;
   { tab stops add up through the style chain; a clear removes one set further down }
@@ -947,6 +948,7 @@ begin
         begin
           if Length(Par.Spans) = 0 then Par.P.Break := 1 else FBreakNext := True;
         end
+        else if (Av(c, 'type') = 'column') and (Length(Par.Spans) = 0) then Par.P.ColBreak := 1
         else AddSpan(Par, ' ', f, lk);
       end
       else if t = 'noBreakHyphen' then AddSpan(Par, '-', f, lk)
@@ -1479,6 +1481,7 @@ begin
       end;
       if Length(p.P.Tabs) > 0 then begin Include(pr.Has, pfTabs); pr.V.Tabs := Copy(p.P.Tabs); end;
       if p.P.Break = 1 then begin Include(pr.Has, pfBreak); pr.V.BreakBefore := True; end;
+      if p.P.ColBreak = 1 then begin Include(pr.Has, pfColBreak); pr.V.ColBreak := True; end;
       if p.P.Keep = 1 then begin Include(pr.Has, pfKeep); pr.V.KeepNext := True; end;
       if level > 0 then
       begin

@@ -202,7 +202,8 @@ begin
   if pfBefore in P.Has then Result := Result + 'margin-top:' + Inches(P.V.SpaceBefore) + ';';
   if pfAfter in P.Has then Result := Result + 'margin-bottom:' + Inches(P.V.SpaceAfter) + ';';
   if pfLine in P.Has then Result := Result + 'line-height:' + Num(P.V.LinePercent / 100, 2) + ';';
-  if (pfBreak in P.Has) and P.V.BreakBefore then Result := Result + 'break-before:page;';
+  if (pfBreak in P.Has) and P.V.BreakBefore then Result := Result + 'break-before:page;'
+  else if (pfColBreak in P.Has) and P.V.ColBreak then Result := Result + 'break-before:column;';
   if (pfKeep in P.Has) and P.V.KeepNext then Result := Result + 'break-after:avoid;';
 end;
 

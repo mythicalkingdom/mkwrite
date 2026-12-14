@@ -230,7 +230,10 @@ begin
   if pfKeep in p.Has then
     if p.V.KeepNext then e.SetAttribute('fo:keep-with-next', 'always') else e.SetAttribute('fo:keep-with-next', 'auto');
   if pfBreak in p.Has then
-    if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page') else e.SetAttribute('fo:break-before', 'auto');
+    if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page')
+    else if (pfColBreak in p.Has) and p.V.ColBreak then e.SetAttribute('fo:break-before', 'column')
+    else e.SetAttribute('fo:break-before', 'auto')
+  else if (pfColBreak in p.Has) and p.V.ColBreak then e.SetAttribute('fo:break-before', 'column');
   if pfTabs in p.Has then
   begin
     { tab stops: ODF measures them from the left indent of the paragraph; an empty list takes the style's stops away }
@@ -1350,6 +1353,7 @@ var
     v2 := Attr(pp, 'fo:keep-with-next');
     if (v2 = 'always') or (v2 = 'auto') then begin Include(Result.Has, pfKeep); Result.V.KeepNext := v2 = 'always'; end;
     if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
+    if v = 'column' then begin Include(Result.Has, pfColBreak); Result.V.ColBreak := True; end;
     ts := ChildEl(pp, 'style:tab-stops');
     if ts <> nil then
     begin

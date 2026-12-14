@@ -1037,7 +1037,8 @@ begin
   st := FDoc.ParaStyle(i);
   n := Length(Lines);
   bottom := PageH - MarginB;
-  if st.BreakBefore and FHasContent then NewPageForced;
+  if st.BreakBefore and FHasContent then NewPageForced
+  else if st.ColBreak and FHasContent then NewPage;
   Inc(FCurY, TwipsToPx(st.SpaceBefore));
   { the lines beside a floating picture stay on one page with it }
   zn := 0;
@@ -1308,7 +1309,8 @@ begin
   bottom := PageH - MarginB;
   hdr := tp.HeaderRows;
   if (hdr < 0) or (hdr >= nrows) then hdr := 0;
-  if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPageForced;
+  if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPageForced
+  else if FDoc.ParaStyle(First).ColBreak and FHasContent then NewPage;
   if FHasContent then Inc(FCurY, TableGap);      { air between the text above and the table }
   for r := 0 to nrows - 1 do
   begin

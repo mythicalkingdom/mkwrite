@@ -46,6 +46,7 @@ begin
   if pfAfter in p.Has then Result += ' after=' + IntToStr(p.V.SpaceAfter);
   if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
   if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
+  if pfColBreak in p.Has then Result += ' colbreak=' + BoolToStr(p.V.ColBreak, True);
   if pfKeep in p.Has then Result += ' keep=' + BoolToStr(p.V.KeepNext, True);
   if pfList in p.Has then Result += ' list=' + IntToStr(Ord(p.V.ListKind)) + '/' + IntToStr(p.V.ListLevel);
   if pfListFmt in p.Has then Result += ' fmt=' + IntToStr(Ord(p.V.ListFormat)) + '/' + IntToHex(Ord(p.V.ListBullet), 4);
@@ -186,6 +187,8 @@ begin
     d.PageSetup := pg;
     pr := Default(TParaProps); pr.Has := [pfBreak]; pr.V.BreakBefore := True;
     d.ApplyPara(3, 3, pr);
+    pr := Default(TParaProps); pr.Has := [pfColBreak]; pr.V.ColBreak := True;
+    d.ApplyPara(4, 4, pr);
     pg := d.PageSetup;
     pg.HeaderDistance := 360; pg.FooterDistance := 500; pg.MarginBottom := 1000;
     d.PageSetup := pg;
