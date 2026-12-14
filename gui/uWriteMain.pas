@@ -207,6 +207,7 @@ begin
   FStatus.DiscardBitmap;
   for i := 0 to FDocs.Count - 1 do TDocTab(FDocs[i]).View.ThemeChanged;
   FTabBar.DiscardBitmap;
+  FRuler.DiscardBitmap;
   if Dark then FMenu.SetCaption(Ord(cmDark), 'Light Theme') else FMenu.SetCaption(Ord(cmDark), 'Dark Theme');
 end;
 
@@ -1783,7 +1784,7 @@ begin
   e := d.InsertText(e, ', emphasized text', f);
   f := a; f.Props := PropsFlag(ffUnderline, True);
   e := d.InsertText(e, ', directly underlined text', f);
-  f := a; f.Props := OverlayChar(PropsSize(32), PropsColor($0000C0), []);
+  f := a; f.Props := OverlayChar(PropsSize(32), PropsColor($C00000), []);
   e := d.InsertText(e, ', and big red text', f);
   e := d.InsertText(e, ' all wrapped onto the lines of the page. Every paragraph here knows its style, so changing Heading 1 or Quote restyles all of it. Read more on the example site.'#10, a);
   e := d.InsertText(e, 'Seek ye first the kingdom of God, and his righteousness; and all these things shall be added unto you. Matthew 6:33 KJV'#10, a);

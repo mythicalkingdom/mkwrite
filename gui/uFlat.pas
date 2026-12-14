@@ -239,6 +239,7 @@ begin
   if ssShift in Shift then Result := Result + 'Shift+';
   case VK of
     VK_RETURN: Result := Result + 'Enter';
+    VK_TAB: Result := Result + 'Tab';
     VK_A..VK_Z, VK_0..VK_9: Result := Result + Chr(VK);
     VK_OEM_PLUS: Result := Result + '=';
     VK_OEM_MINUS: Result := Result + '-';

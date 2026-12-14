@@ -1,83 +1,139 @@
 # mkwrite
 
-A word processor in Free Pascal / Lazarus, drawn with BGRABitmap in the same flat style as mkbible. Documents are
-stored as OpenDocument text (.odt); styles (including custom ones with required parts) are part of the model.
+A fast, clean word processor for Linux and Windows. It opens and saves standard OpenDocument (.odt) files, reads Word and
+RTF documents, and exports to PDF, Word and HTML. Its main idea is **styles**: you describe what a piece of text *is*
+(a heading, a quotation, a dictionary entry) and mkwrite keeps it looking right everywhere.
 
-- `src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
-                    footers, fields, edits, undo (no GUI)
-- `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
-- `src/uImage.pas`  what is needed to know of a PNG or JPEG file (kind, size) without decoding it
-- `src/uOdt.pas`    ODT load/save of the model (no GUI)
-- `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, links, tables, code blocks; one way)
-- `src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
-- `tests/`          `make test` runs the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
-- `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
-- `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
-- `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
-- `gui/uWriteMain.pas` main window (`mkwrite --demo` loads a formatted sample)
+![mkwrite with a formatted document](docs/screenshots/main.png)
 
-## Building
+## Download
 
-mkwrite is drawn with BGRABitmap / BGRAControls on Lazarus (LCL), in the same flat style as mkbible. Lazarus 4 and the
-two packages are needed:
+Get the latest version from the [Releases page](https://github.com/mythicalkingdom/mkwrite/releases/latest):
+
+- **Windows:** `mkwrite-<version>-setup.exe`, run it and follow the steps.
+- **Debian, Ubuntu, Mint and relatives:** `mkwrite_<version>_amd64.deb`, install it with
+  `sudo apt install ./mkwrite_<version>_amd64.deb`.
+
+## What it does
+
+### Write and format
+
+Type, and format with the toolbar, the menus or the keyboard: bold, italic, underline, strikethrough, fonts and sizes,
+colors, left, center, right and justified text, indents, and line spacing. Bulleted and numbered lists can be nested, and
+numbering can be set to start at any number or carry on from an earlier list. Find and Replace stays open beside your
+document, and there is a full undo and redo.
+
+### Styles
+
+Every paragraph has a style, and changing the style changes every paragraph that uses it. You get Normal, Title, Headings
+1 to 6, Quote, lists, Figure and Caption out of the box, and you can make your own, for paragraphs and for characters.
+Select some text you formatted by hand and **Update Style from Selection** turns it into the style.
+
+![The Styles dialog](docs/screenshots/styles.png)
+
+A style can also have **parts**, for entries that always have the same pieces. A *Bible Quote* is the verse plus its
+reference; a *Dictionary Entry* is a headword, a pronunciation, a part of speech and a meaning. Each part has its own look,
+may be required, and is joined to the next by a separator of your choice. (If you use a helper program that fills in
+the parts, they can arrive in the order you listed.)
+
+**Save as Startup Defaults** keeps your styles, page setup and default font for every new document.
+
+### Ruler, tab stops and leaders
+
+The ruler shows the margins and the indents of the paragraph you are in. Drag the markers to change the first-line, left
+and right indents. Click the ruler to add a **tab stop**, then press Tab in your text to line up on it. The square at the
+left end of the ruler chooses the kind of stop: left, center, right or decimal. Right-click a stop to give it a
+**leader** (dots, dashes or a line), as in a table of contents. Drag a stop away to remove it. The ruler can be hidden
+from the View menu.
+
+![Tabs, tab stops with dotted leaders and the ruler](docs/screenshots/tabs.png)
+
+### Several documents at once
+
+Each document opens in its own tab. Drag the tabs to put them in order, click the dot or cross to close one, and switch
+with Ctrl+Tab. The files that were open when you quit come back the next time you start. Unsaved changes are always asked
+about before anything is closed.
+
+### Tables, pictures and links
+
+- **Tables:** insert a table, add and remove rows and columns, give it a header row and borders.
+- **Pictures:** insert PNG and JPEG pictures in the text, resize them, add a description, or let text flow around a
+  picture floating at the left or right. Figure and Caption styles keep a picture with its caption.
+- **Links and bookmarks:** web and mail links (Ctrl+click opens them), and bookmarks you can link to inside the document.
+
+![A table](docs/screenshots/table.png)
+
+### Pages, headers and footers
+
+Page Setup sets the paper size, orientation and margins. Headers and footers can hold text and page numbers ("Page 3 of
+12"), with a different first page or different odd and even pages. Page breaks and "keep with next" give you control of
+where pages end, and widows and orphans are looked after for you.
+
+### Opening and saving
+
+| | Open | Save / export |
+|---|---|---|
+| OpenDocument text (.odt) | yes | yes (the native format) |
+| Word (.docx) | yes: text, formatting, styles, lists, tables, links, pictures, page setup, headers and footers | yes (File > Export as Word) |
+| Rich Text Format (.rtf) | yes | |
+| Markdown (.md) | yes, onto real styles, lists and tables | |
+| PDF | | yes, with the fonts embedded |
+| HTML | | yes, one self-contained page; the styles become classes, or choose "Classes Only" to bring your own style sheet |
+| Plain text | yes | yes |
+
+Files from Word, RTF and Markdown open as new, unsaved documents, so they are never overwritten by mistake. Word files
+are read for everyday use, not for pixel-perfect round trips: if something could not be kept, you are told.
+
+### Comfortable to use
+
+- **Light and dark themes** (Ctrl+Shift+D), a flat modern look that scales on high-resolution screens.
+- **Zoom** from the View menu, Ctrl+mouse wheel, Fit Page Width and Fit Whole Page.
+- **Keyboard first:** Alt+letter opens a menu (Alt+F for File), the arrow keys move through it, and every common command
+  has a shortcut.
+- **WordStar keys:** if you grew up on WordStar, the `^K`, `^Q` and `^P` commands work too (View > WordStar Keys turns them
+  off). See [docs/DEVELOPING.md](docs/DEVELOPING.md#wordstar-style-keys) for the list.
+
+![The dark theme](docs/screenshots/dark.png)
+
+![The Style menu](docs/screenshots/menu.png)
+
+### Helper programs
+
+Other programs can add features to mkwrite, such as inserting Bible verses, dictionary entries or citations as styled
+text. They show up in the **Helpers** menu and can have their own keyboard shortcuts. mkwrite works fine without any. See
+[docs/HELPERS.md](docs/HELPERS.md).
+
+## Your settings
+
+Settings such as the theme, zoom and open files are kept in `~/.config/mkwrite/mkwrite.ini` on Linux and in
+`%LOCALAPPDATA%\mkwrite` on Windows.
+
+## What is coming
+
+See [docs/TODO.md](docs/TODO.md).
+
+---
+
+## For developers
+
+mkwrite is written in Free Pascal with Lazarus (LCL) and drawn with
+[BGRABitmap](https://github.com/bgrabitmap/bgrabitmap) and [BGRAControls](https://github.com/bgrabitmap/bgracontrols).
+The document model, layout, and the file readers and writers are plain Free Pascal with no GUI code, and have their own
+tests.
 
     git clone https://github.com/bgrabitmap/bgrabitmap ~/lazarus-packages/bgrabitmap
     git clone https://github.com/bgrabitmap/bgracontrols ~/lazarus-packages/bgracontrols
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
-    make              # build/mkwrite   (the LCL widgetset is gtk2 on Linux; WS=qt6 or WS=gtk3 to change it)
-    make test         # model, ODT, layout, PDF and Markdown tests
+    make              # build/mkwrite
+    make test         # model, ODT, layout, PDF, Markdown, HTML, RTF, Word and helper tests
+    make deb          # Debian package
+    make win          # Windows build, cross-compiled on Linux
+    make installer    # Windows installer
 
-Windows: `make win` cross-compiles `build/mkwrite.exe` on Linux with `tools/cross-win64.sh` (the cross compiler from
-fpcupdeluxe, mingw-w64 binutils and the Lazarus sources; see `tools/lazbuild-win64.sh`, shared with mkbible). It has
-been run under wine; it has not been run on real Windows. There is no GUI build for arm64; the model, layout and ODT
-units and their tests are plain FPC and have no OS-specific code.
+The source layout, the file-format notes and the WordStar key table are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+The version number is in `src/uVersion.pas`; `tools/release.sh` builds and publishes a release.
 
-Settings (the dark theme) are in `~/.config/mkwrite/mkwrite.ini` (`%LOCALAPPDATA%\mkwrite` on Windows).
+## Licence
 
-See `docs/TODO.md` for what is planned.
-
-## WordStar-style keys
-
-On by default (View menu, "WordStar Keys", turns them off, which gives Ctrl+K = Link, Ctrl+Y = Redo back).
-The `^Q` prefix is **off by default** so Ctrl+Q stays Quit; View > "WordStar ^Q Prefix" turns it on (Quit is then `^KQ`).
-The second key of a pair may be typed with or without Ctrl; Esc cancels. The status bar lists the choices after a prefix.
-
-| Keys | Does |
-|---|---|
-| `^KB` `^KK` | mark block begin / end (selects it); `^KH` unmark |
-| `^KC` `^KV` (`^KM`) | copy / move the block to the caret; `^KY` delete it |
-| `^KR` `^KW` | insert a text file at the caret / write the block to a text file |
-| `^KS` `^KD` `^KX` `^KQ` | save / save and new / save and exit / quit |
-| `^KU` `^KE` | start / end of document (also `^QR` `^QC` with the `^Q` prefix on) |
-| `^K-` | previous position |
-| `^KF` `^KN` `^KP` | find / next / previous (`^QF` find, `^QA` replace with the `^Q` prefix on) |
-| `^QS` `^QD` `^QB` `^QK` `^QP` | (^Q prefix on) start / end of line, block begin / end, previous position |
-| `^KL` | go to paragraph |
-| `^Y` `^T` `^QY` | delete paragraph / word / to end of line (`^QY` needs the `^Q` prefix) |
-| `^KA` `^K,` `^K.` | centre paragraph, outdent, indent |
-| `^K0`..`^K3` `^KT` | Normal, Heading 1-3, Title |
-| `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |
-
-Find and Replace: Ctrl+F, Ctrl+H, F3 next, Shift+F3 previous (Edit menu). The window stays open beside the document.
-
-Zoom: View menu, Ctrl+= / Ctrl+- (or the keypad's + and -), Ctrl+0 for actual size, Ctrl+mouse wheel; Fit Page Width and Fit Whole Page. When the page is wider than the window, Shift+wheel or the bottom bar scrolls sideways. The zoom is remembered, and 100% is real size on HiDPI screens too.
-
-## HTML export
-
-File > Export as HTML... writes one self-contained HTML5 page: the structure and the style names are kept as tags and classes
-(`Bible Quote` -> `<blockquote class="bible-quote" data-role="bible-quote">`, a character style such as the reference of a quote
--> `<span class="bible-reference">`, headings -> `<h1>`..`<h6>`, lists, tables with `<thead>`, a Figure with its Caption ->
-`<figure>` / `<figcaption>`), the style sheet becomes a `<style>` block, and pictures are inside the file. "Export as HTML, Classes
-Only..." leaves out the `<style>` block and every style attribute, so a style sheet of your own can do the looks.
-
-## Lists
-
-Ctrl+Shift+L and Ctrl+Shift+N make bulleted and numbered lists; Tab and Shift+Tab change the level. Style > List Options... chooses the
-look (numbers as `1.`, `1)`, `a.`, `a)`, `A.`, `I.`, `i.`, or by level; the bullet), and where numbering starts: follow the list above,
-start again at a number, or go on from the last list. Style > Restart Numbering at 1 is the quick form.
-
-## Packages
-
-`make deb` builds a Debian package and `make installer` the Windows installer (cross-compiled on Linux with wine and Inno
-Setup); see `installer/README.md`. The version is in `src/uVersion.pas`.
+GNU General Public License, version 3. See [LICENSE](LICENSE).
