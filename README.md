@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Smart quotes and dashes
+
+While you type, straight quotes become curly ones (opening or closing as the text needs) and two hyphens become an em dash. View >
+Smart Quotes and Dashes turns this off.
+
 ### Columns
 
 File > Page Setup... has a Columns choice (1 to 4). The text fills the first column down the page, then the next one, like a

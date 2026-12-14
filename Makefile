@@ -82,6 +82,8 @@ test:
 	build/test/recovery_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/count_test tests/count_test.pas
 	build/test/count_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/smart_test tests/smart_test.pas
+	build/test/smart_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/color_test tests/color_test.pas
 	build/test/color_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas

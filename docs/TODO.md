@@ -44,7 +44,10 @@ merge, equations, macros, live fields).
 8. **File > Open Recent**, and dropping a file on the window to open it. Done: File > Open Recent... lists the last ten files opened or saved
    (setting `recent`, files that are gone are left out); dropping files on the window opens each in a tab (`OnDropFiles`; not tried
    with a real drag, Xephyr cannot do one). Still open: pinning, clearing the list, a submenu instead of a list under the menu.
-9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
+9. **Smart quotes and automatic dashes.** Done (`src/uSmart.pas`): typing ' or " gives a curly quote that opens after a space, bracket or
+   dash and at the start of a paragraph, else closes (an apostrophe is a closing single quote); `--` becomes an em dash. View >
+   Smart Quotes and Dashes turns it off (setting `smart`, on by default). Only typing is changed, never pasted or loaded text. Still open: `...` to
+   an ellipsis, " - " to an en dash, fractions, a language for the style of quotes (German, French), undoing the change on the first Backspace.
 10. Later: footnotes, paragraph borders and shading and a horizontal line, templates ("New from template": letter, resume; Save as Startup
    Defaults is the start of it).
    - Word count: done (View > Word Count...: document and selection; the status bar counts with the same code, `src/uCount.pas`).

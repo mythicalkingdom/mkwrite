@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math,
-  BGRABitmap, BGRABitmapTypes, uTheme, uFlat, uRich, uLayout, uToc, uClip, uSpell;
+  BGRABitmap, BGRABitmapTypes, uTheme, uFlat, uRich, uLayout, uToc, uClip, uSpell, uSmart;
 
 type
   TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
@@ -68,6 +68,7 @@ type
     FOnHeaderFooter: TNotifyEvent;
     FOnLink: TLinkEvent;
     FSpellOn: Boolean;
+    FSmart: Boolean;
     FSpellTexts: array of UnicodeString;       { per paragraph: the text that was checked and the misspelled words in it }
     FSpellR: array of TSpellRanges;
     FSpellOk: array of Boolean;
@@ -155,6 +156,7 @@ type
     property Doc: TRichDoc read FDoc;
     property Zoom: Integer read FZoom write SetZoom;      { percent }
     procedure ZoomFit(WholePage: Boolean);
+    property SmartText: Boolean read FSmart write FSmart;             { curly quotes and em dashes as you type }
     property SpellCheck: Boolean read FSpellOn write SetSpellOn;      { underline misspelled words, suggestions on right click }
     procedure SpellFlush;                                              { check again (after another language or a word added) }
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
@@ -1365,11 +1367,28 @@ end;
 procedure TRichView.InsertString(const s: UnicodeString; Typing: Boolean);
 var
   at: TRunFormat;
+  txt, ins: UnicodeString;
+  del: Integer;
+  at0: TDocPos;
 begin
   at := InsertFormat;
   if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+  txt := s;
+  { smart quotes and dashes: what is typed may be replaced by a nicer character }
+  if FSmart and Typing and (Length(s) = 1) then
+    if SmartReplace(Copy(FDoc.ParaText(FCaret.Para), 1, FCaret.Offset), s[1], del, ins) then
+    begin
+      txt := ins;
+      if del > 0 then
+      begin
+        at0 := DocPos(FCaret.Para, FCaret.Offset - del);
+        FDoc.Coalesce := False;
+        FDoc.DeleteRange(at0, FCaret);
+        FCaret := at0;      { the change moved the caret already: this is the place to type at }
+      end;
+    end;
   FDoc.Coalesce := Typing and FTyping;
-  FCaret := FDoc.InsertText(FCaret, s, at);
+  FCaret := FDoc.InsertText(FCaret, txt, at);
   FDoc.Coalesce := False;
   FAnchor := FCaret;
   FGoalX := -1;
