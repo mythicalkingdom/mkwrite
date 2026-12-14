@@ -2,6 +2,7 @@
 
 The user guide is in the [README](../README.md); this file is about how the program is put together.
 
+A word processor in Free Pascal / Lazarus, drawn with BGRABitmap in the same flat style as mkbible. Documents are
 stored as OpenDocument text (.odt); styles (including custom ones with required parts) are part of the model.
 
 - `src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
