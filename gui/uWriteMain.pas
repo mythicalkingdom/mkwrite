@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,12 +15,22 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab);
+
+  { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
+  TDocTab = class
+    View: TRichView;
+    FileName: string;
+    Modified: Boolean;
+  end;
 
   TMainForm = class(TForm)
   private
     FMenu: TFlatMenuBar;
-    FView: TRichView;
+    FView: TRichView;             { the view of the current tab }
+    FDocs: TList;                 { of TDocTab }
+    FCur: Integer;                { index of the current tab }
+    FTabBar: TFlatTabs;
     FBar: TPanel;
     FFont: TFlatCombo;
     FSize: TFlatCombo;
@@ -29,7 +39,7 @@ type
     FStatus: TFlatStatus;
     FRuler: TFlatRuler;
     FBtn: array[TCommand] of TFlatTool;
-    FFileName: string;
+    FFileName: string;            { of the current tab }
     FModified: Boolean;
     FFindForm: TFindForm;
     FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
@@ -70,7 +80,17 @@ type
     procedure ViewModified(Sender: TObject);
     procedure UpdateTitle;
     function ConfirmDiscard: Boolean;
-    procedure OpenFile(const Fn: string);
+    function OpenFile(const Fn: string): Boolean;
+    function CreateView: TRichView;
+    function NewTab: TDocTab;
+    procedure SwitchTo(Index: Integer);
+    procedure CloseTab(Index: Integer);
+    procedure OpenInTab(const Fn: string);
+    procedure TabSelected(Sender: TObject; Index: Integer);
+    procedure TabClosed(Sender: TObject; Index: Integer);
+    procedure TabMoved(Sender: TObject; From, To_: Integer);
+    procedure RestoreTabs;
+    procedure CycleTab(Delta: Integer);
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
@@ -100,11 +120,10 @@ type
     constructor Create(AOwner: TComponent); override;
   end;
 
+
 implementation
 
 constructor TMainForm.Create(AOwner: TComponent);
-var
-  da: TCharAttrs;
 begin
   inherited CreateNew(AOwner);
   Scaled := False;
@@ -129,28 +148,26 @@ begin
   FStatus.Parent := Self;
   FStatus.Align := alBottom;
   FStatus.Height := S_(26);
+  FTabBar := TFlatTabs.Create(Self);
+  FTabBar.Parent := Self;
+  FTabBar.Align := alTop;
+  FTabBar.Height := S_(34);
+  FTabBar.Top := FBar.Top + FBar.Height;
+  FTabBar.Visible := False;
+  FTabBar.OnSelect := @TabSelected;
+  FTabBar.OnClose := @TabClosed;
+  FTabBar.OnMoved := @TabMoved;
   FRuler := TFlatRuler.Create(Self);
   FRuler.Parent := Self;
   FRuler.Align := alTop;
   FRuler.Height := S_(28);
-  FRuler.Top := FBar.Top + FBar.Height;
+  FRuler.Top := FTabBar.Top + FTabBar.Height;
   FRuler.OnIndents := @RulerIndents;
   FRuler.OnTabs := @RulerTabs;
   FRuler.Visible := GetSetting('ruler', '1') = '1';
-  FView := TRichView.Create(Self);
-  FView.Parent := Self;
-  FView.Align := alClient;
-  FView.Zoom := StrToIntDef(GetSetting('zoom', '100'), 100);
-  FView.OnState := @ViewState;
-  FView.OnPainted := @UpdateRuler;
-  FView.OnModified := @ViewModified;
-  FView.OnHeaderFooter := @HeaderFooterRequest;
-  FView.OnLinkClick := @LinkClicked;
-  FView.OnMouseDown := @ViewMouse;
-  { the default font of a new document: a serif face that this system has }
-  da := FView.Doc.DefaultAttrs;
-  da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
-  FView.Doc.DefaultAttrs := da;
+  FDocs := TList.Create;
+  FCur := -1;
+  NewTab;
   LoadHelpers;
   BuildMenus;
   FMenu.SetChecked(Ord(cmWsKeys), FWs);
@@ -159,8 +176,14 @@ begin
   ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
-  else if ParamCount >= 1 then OpenFile(ParamStr(1))
-  else StartDocument;
+  else
+  begin
+    StartDocument;
+    FModified := False;
+    UpdateTitle;
+    RestoreTabs;
+    if ParamCount >= 1 then OpenInTab(ParamStr(1));
+  end;
   FModified := False;
   UpdateTitle;
   ViewState(nil);
@@ -170,6 +193,7 @@ end;
 procedure TMainForm.ApplyTheme;
 var
   c: TCommand;
+  i: Integer;
 begin
   Color := Theme.Bg;
   FBar.Color := Theme.Bg;
@@ -181,7 +205,8 @@ begin
   for c := Low(TCommand) to High(TCommand) do
     if FBtn[c] <> nil then FBtn[c].DiscardBitmap;
   FStatus.DiscardBitmap;
-  FView.ThemeChanged;
+  for i := 0 to FDocs.Count - 1 do TDocTab(FDocs[i]).View.ThemeChanged;
+  FTabBar.DiscardBitmap;
   if Dark then FMenu.SetCaption(Ord(cmDark), 'Light Theme') else FMenu.SetCaption(Ord(cmDark), 'Dark Theme');
 end;
 
@@ -301,6 +326,8 @@ begin
   Item('Fit Whole Page', cmFitPage);
   FMenu.AddSep;
   FMenu.AddCheck('Ruler', Ord(cmRuler));
+  Item('Next Tab', cmNextTab, VK_TAB, [ssCtrl]);
+  Item('Previous Tab', cmPrevTab, VK_TAB, [ssCtrl, ssShift]);
   FMenu.AddSep;
   FMenu.AddCheck('WordStar Keys', Ord(cmWsKeys));
   FMenu.AddCheck('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', Ord(cmWsQ));
@@ -386,27 +413,36 @@ begin
         DeleteFile(DefaultsPath);
         FNotice := 'Startup defaults reset: new documents start with the built-in styles';
       end;
-    cmNew, cmClose: if ConfirmDiscard then begin StartDocument; FFileName := ''; FModified := False; UpdateTitle; end;
+    cmNew:
+      begin
+        NewTab;
+        StartDocument;
+        FFileName := '';
+        FModified := False;
+        UpdateTitle;
+        ViewState(nil);
+      end;
+    cmClose: CloseTab(FCur);
+    cmNextTab: CycleTab(1);
+    cmPrevTab: CycleTab(-1);
     cmOpen:
-      if ConfirmDiscard then
-        with TOpenDialog.Create(Self) do
-        try
-          Filter := 'OpenDocument text|*.odt|Word document (imported)|*.docx|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
-          if Execute then OpenFile(FileName);
-        finally
-          Free;
-        end;
+      with TOpenDialog.Create(Self) do
+      try
+        Filter := 'OpenDocument text|*.odt|Word document (imported)|*.docx|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
+        if Execute then OpenInTab(FileName);
+      finally
+        Free;
+      end;
     cmSave: DoSave(False);
     cmSaveAs: DoSave(True);
     cmImportMd:
-      if ConfirmDiscard then
-        with TOpenDialog.Create(Self) do
-        try
-          Filter := 'Markdown|*.md;*.markdown|All files|*';
-          if Execute then OpenFile(FileName);
-        finally
-          Free;
-        end;
+      with TOpenDialog.Create(Self) do
+      try
+        Filter := 'Markdown|*.md;*.markdown|All files|*';
+        if Execute then OpenInTab(FileName);
+      finally
+        Free;
+      end;
     cmExportPdf: DoExportPdf;
     cmExportDocx: DoExportDocx;
     cmExportHtml: DoExportHtml(True);
@@ -755,9 +791,181 @@ begin
   if FFileName = '' then n := 'Untitled' else n := ExtractFileName(FFileName);
   if FModified then n := n + ' *';
   Caption := n + ' - mkwrite';
+  if (FCur >= 0) and (FCur < FDocs.Count) then
+  begin
+    TDocTab(FDocs[FCur]).FileName := FFileName;
+    TDocTab(FDocs[FCur]).Modified := FModified;
+    FTabBar.SetTab(FCur, StringReplace(n, ' *', '', []), FModified);
+  end;
 end;
 
 { ----- files (plain text for now) }
+
+{ ----- tabs }
+
+function TMainForm.CreateView: TRichView;
+var
+  da: TCharAttrs;
+begin
+  Result := TRichView.Create(Self);
+  Result.Parent := Self;
+  Result.Align := alClient;
+  Result.Visible := False;
+  if FView <> nil then Result.Zoom := FView.Zoom
+  else Result.Zoom := StrToIntDef(GetSetting('zoom', '100'), 100);
+  Result.OnState := @ViewState;
+  Result.OnPainted := @UpdateRuler;
+  Result.OnModified := @ViewModified;
+  Result.OnHeaderFooter := @HeaderFooterRequest;
+  Result.OnLinkClick := @LinkClicked;
+  Result.OnMouseDown := @ViewMouse;
+  { the default font of a new document: a serif face that this system has }
+  da := Result.Doc.DefaultAttrs;
+  da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
+  Result.Doc.DefaultAttrs := da;
+end;
+
+{ a new, empty tab, which becomes the current one }
+function TMainForm.NewTab: TDocTab;
+begin
+  Result := TDocTab.Create;
+  Result.View := CreateView;
+  FDocs.Add(Result);
+  FTabBar.Add('Untitled', False);
+  SwitchTo(FDocs.Count - 1);
+end;
+
+procedure TMainForm.SwitchTo(Index: Integer);
+var
+  t: TDocTab;
+begin
+  if (Index < 0) or (Index >= FDocs.Count) then Exit;
+  if (FCur >= 0) and (FCur < FDocs.Count) then
+  begin
+    t := TDocTab(FDocs[FCur]);
+    t.FileName := FFileName;
+    t.Modified := FModified;
+    if FCur <> Index then t.View.Visible := False;
+  end;
+  FCur := Index;
+  t := TDocTab(FDocs[Index]);
+  FView := t.View;
+  FFileName := t.FileName;
+  FModified := t.Modified;
+  FView.Visible := True;
+  FTabBar.Index := Index;
+  FTabBar.Visible := FDocs.Count > 1;
+  FRuler.Top := FTabBar.Top + FTabBar.Height;
+  UpdateTitle;
+  if Visible then
+  begin
+    ViewState(nil);
+    UpdateRuler(nil);
+    FView.SetFocus;
+  end;
+end;
+
+procedure TMainForm.TabSelected(Sender: TObject; Index: Integer);
+begin
+  SwitchTo(Index);
+end;
+
+procedure TMainForm.TabMoved(Sender: TObject; From, To_: Integer);
+begin
+  { the dragged tab is the current one }
+  TDocTab(FDocs[FCur]).FileName := FFileName;
+  TDocTab(FDocs[FCur]).Modified := FModified;
+  FDocs.Move(From, To_);
+  FCur := To_;
+end;
+
+{ the files that were open when the program last closed come back as tabs (documents that were never saved do not) }
+procedure TMainForm.RestoreTabs;
+var
+  sl: TStringList;
+  i, want: Integer;
+begin
+  sl := TStringList.Create;
+  try
+    sl.Delimiter := '|';
+    sl.StrictDelimiter := True;
+    sl.DelimitedText := GetSetting('tabs', '');
+    want := StrToIntDef(GetSetting('tab', '0'), 0);
+    for i := 0 to sl.Count - 1 do
+      if (sl[i] <> '') and FileExists(sl[i]) then OpenInTab(sl[i]);
+    if (want >= 0) and (want < FDocs.Count) then SwitchTo(want);
+  finally
+    sl.Free;
+  end;
+end;
+
+procedure TMainForm.TabClosed(Sender: TObject; Index: Integer);
+begin
+  CloseTab(Index);
+end;
+
+procedure TMainForm.CycleTab(Delta: Integer);
+begin
+  if FDocs.Count > 1 then SwitchTo((FCur + Delta + FDocs.Count) mod FDocs.Count);
+end;
+
+{ closes a tab after asking about unsaved changes; the last tab is replaced by a blank document }
+procedure TMainForm.CloseTab(Index: Integer);
+var
+  t: TDocTab;
+begin
+  if (Index < 0) or (Index >= FDocs.Count) then Exit;
+  if Index <> FCur then SwitchTo(Index);
+  if not ConfirmDiscard then Exit;
+  if FDocs.Count = 1 then
+  begin
+    StartDocument;
+    FFileName := '';
+    FModified := False;
+    UpdateTitle;
+    ViewState(nil);
+    Exit;
+  end;
+  t := TDocTab(FDocs[Index]);
+  FDocs.Delete(Index);
+  FTabBar.Delete(Index);
+  FCur := -1;                                   { nothing is current while the neighbour is chosen }
+  t.View.Visible := False;
+  t.View.Free;
+  t.Free;
+  FView := nil;
+  SwitchTo(Min(Index, FDocs.Count - 1));
+end;
+
+{ opens a file in a tab of its own, or switches to the tab that has it; an untouched blank tab is used instead of a new one }
+procedure TMainForm.OpenInTab(const Fn: string);
+var
+  i: Integer;
+  full: string;
+  fresh: Boolean;
+  prev: Integer;
+begin
+  full := ExpandFileName(Fn);
+  for i := 0 to FDocs.Count - 1 do
+    if ((i = FCur) and (FFileName = full)) or ((i <> FCur) and (TDocTab(FDocs[i]).FileName = full)) then
+    begin
+      SwitchTo(i);
+      Exit;
+    end;
+  fresh := not ((FFileName = '') and not FModified and (FView.Doc.PlainText = ''));
+  prev := FCur;
+  if fresh then NewTab;
+  if not OpenFile(full) then
+    if fresh then
+    begin
+      { it could not be read: take the tab away again }
+      FModified := False;
+      UpdateTitle;
+      CloseTab(FCur);
+      if prev < FDocs.Count then SwitchTo(prev);
+    end;
+  ViewState(nil);
+end;
 
 function TMainForm.ConfirmDiscard: Boolean;
 begin
@@ -771,13 +979,14 @@ begin
   end;
 end;
 
-procedure TMainForm.OpenFile(const Fn: string);
+function TMainForm.OpenFile(const Fn: string): Boolean;
 var
   k: Integer;
   sl: TStringList;
   warns: TStringList;
   rtf: RawByteString;
 begin
+  Result := False;
   sl := TStringList.Create;
   warns := TStringList.Create;
   try
@@ -797,6 +1006,7 @@ begin
         UpdateTitle;
         FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
         for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Result := True;
         Exit;
       end
       else if (LowerCase(ExtractFileExt(Fn)) = '.rtf') then
@@ -816,6 +1026,7 @@ begin
         UpdateTitle;
         FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
         for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Result := True;
         Exit;
       end
       else if (LowerCase(ExtractFileExt(Fn)) = '.md') or (LowerCase(ExtractFileExt(Fn)) = '.markdown') then
@@ -829,6 +1040,7 @@ begin
         UpdateTitle;
         FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
         for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Result := True;
         Exit;
       end
       else
@@ -849,6 +1061,7 @@ begin
   FFileName := Fn;
   FModified := False;
   UpdateTitle;
+  Result := True;
 end;
 
 function TMainForm.SaveFile(const Fn: string): Boolean;
@@ -1009,7 +1222,7 @@ begin
         'D':
           begin
             Run(cmSave);
-            if not FModified then Run(cmNew);
+            if not FModified then Run(cmClose);
           end;
         'X':
           begin
@@ -1622,8 +1835,37 @@ begin
 end;
 
 procedure TMainForm.DoClose(Sender: TObject; var CanClose: Boolean);
+var
+  i: Integer;
+  names, fn: string;
+  n, curIdx: Integer;
 begin
-  CanClose := ConfirmDiscard;
+  CanClose := False;
+  { every tab with unsaved changes gets asked about }
+  for i := 0 to FDocs.Count - 1 do
+    if (i = FCur) and FModified or (i <> FCur) and TDocTab(FDocs[i]).Modified then
+    begin
+      SwitchTo(i);
+      if not ConfirmDiscard then Exit;
+    end;
+  CanClose := True;
+  { remember the open files for the next start }
+  names := '';
+  n := 0;
+  curIdx := 0;
+  for i := 0 to FDocs.Count - 1 do
+  begin
+    if i = FCur then fn := FFileName else fn := TDocTab(FDocs[i]).FileName;
+    if fn <> '' then
+    begin
+      if i = FCur then curIdx := n;
+      Inc(n);
+      if names <> '' then names := names + '|';
+      names := names + fn;
+    end;
+  end;
+  PutSetting('tabs', names);
+  PutSetting('tab', IntToStr(curIdx));
 end;
 
 end.
