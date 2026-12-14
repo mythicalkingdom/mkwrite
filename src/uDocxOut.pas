@@ -183,6 +183,7 @@ begin
   if cfSize in P.Has then Result := Result + '<w:sz w:val="' + IntToStr(P.SizeHalfPt) + '"/><w:szCs w:val="' + IntToStr(P.SizeHalfPt) + '"/>';
   if cfUnderline in P.Has then
     if ffUnderline in P.Flags then Result := Result + '<w:u w:val="single"/>' else Result := Result + '<w:u w:val="none"/>';
+  if (cfHighlight in P.Has) and (P.Highlight <> 0) then Result := Result + '<w:shd w:val="clear" w:color="auto" w:fill="' + IntToHex(P.Highlight and $FFFFFF, 6) + '"/>';
 end;
 
 { the inside of <w:pPr> after the style: keep, page break, list, spacing, indent, alignment }

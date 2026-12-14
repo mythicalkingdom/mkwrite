@@ -157,6 +157,7 @@ begin
         if ffStrike in a.Flags then fmt := fmt + BS + 'strike';
         c := a.Color and $FFFFFF;
         if c <> 0 then fmt := fmt + BS + 'cf' + IntToStr(ColorNo(c));
+        if a.Highlight <> 0 then fmt := fmt + BS + 'highlight' + IntToStr(ColorNo(a.Highlight and $FFFFFF));
         link := r.Fmt.Link;
         if (link <> '') and (link[1] <> '#') then
           runs := runs + '{' + BS + 'field{' + BS + '*' + BS + 'fldinst HYPERLINK "' + StringReplace(link, '"', '%22', [rfReplaceAll]) + '"}{' + BS + 'fldrslt {' + fmt + ' ' + Esc(r.Text) + '}}}'

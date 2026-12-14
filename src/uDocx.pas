@@ -36,6 +36,7 @@ type
     Font: string;                            { UTF-8, '' not set }
     Size: Integer;                           { half points, 0 not set }
     Color: Integer;                          { $RRGGBB, -1 not set, -2 automatic }
+    Hi: Integer;                             { highlight or shading: $RRGGBB, -1 not set, -2 none }
   end;
 
   TPFmt = record
@@ -246,6 +247,31 @@ begin
   Result := StrToIntDef(Trim(s), Def);
 end;
 
+{ the colours Word's marker pen has, by name; -2 for none }
+function NamedHighlight(const s: string): Integer;
+begin
+  case LowerCase(s) of
+    'yellow': Result := $FFFF00;
+    'green': Result := $00FF00;
+    'cyan': Result := $00FFFF;
+    'magenta': Result := $FF00FF;
+    'blue': Result := $0000FF;
+    'red': Result := $FF0000;
+    'darkblue': Result := $000080;
+    'darkcyan': Result := $008080;
+    'darkgreen': Result := $008000;
+    'darkmagenta': Result := $800080;
+    'darkred': Result := $800000;
+    'darkyellow': Result := $808000;
+    'darkgray': Result := $808080;
+    'lightgray': Result := $C0C0C0;
+    'black': Result := $000000;
+    'white': Result := $FFFFFF;
+  else
+    Result := -2;
+  end;
+end;
+
 function HexColor(const s: string): Integer;
 begin
   Result := -1;
@@ -258,6 +284,7 @@ begin
   F := Default(TFmt);
   F.Bold := -1; F.Italic := -1; F.Under := -1; F.Strike := -1;
   F.Color := -1;
+  F.Hi := -1;
 end;
 
 procedure InitP(out P: TPFmt);
@@ -280,6 +307,7 @@ begin
   if O.Font <> '' then F.Font := O.Font;
   if O.Size > 0 then F.Size := O.Size;
   if O.Color <> -1 then F.Color := O.Color;
+  if O.Hi <> -1 then F.Hi := O.Hi;
 end;
 
 procedure MergeP(var P: TPFmt; const O: TPFmt);
@@ -316,7 +344,7 @@ end;
 function SameFmt(const A, B: TFmt): Boolean;
 begin
   Result := (A.Bold = B.Bold) and (A.Italic = B.Italic) and (A.Under = B.Under) and (A.Strike = B.Strike) and (A.Font = B.Font) and
-            (A.Size = B.Size) and (A.Color = B.Color);
+            (A.Size = B.Size) and (A.Color = B.Color) and (A.Hi = B.Hi);
 end;
 
 function MapStyleName(const N: string): string;
@@ -478,6 +506,12 @@ begin
     else if (t = 'strike') or (t = 'dstrike') then F.Strike := IsOn(c)
     else if t = 'sz' then begin if IntOf(Av(c, 'val'), 0) > 0 then F.Size := IntOf(Av(c, 'val'), 0); end
     else if t = 'color' then begin v := Av(c, 'val'); if HexColor(v) <> -1 then F.Color := HexColor(v); end
+    else if t = 'highlight' then F.Hi := NamedHighlight(Av(c, 'val'))
+    else if t = 'shd' then
+    begin
+      v := Av(c, 'fill');
+      if (HexColor(v) >= 0) and (HexColor(v) <> $FFFFFF) then F.Hi := HexColor(v) else if LowerCase(v) = 'auto' then F.Hi := -2;
+    end
     else if t = 'rFonts' then
     begin
       v := Av(c, 'asciiTheme');
@@ -1397,6 +1431,7 @@ begin
         if sp.F.Italic = 1 then begin Include(cp.Has, cfItalic); Include(cp.Flags, ffItalic); end;
         if sp.F.Under = 1 then begin Include(cp.Has, cfUnderline); Include(cp.Flags, ffUnderline); end;
         if sp.F.Color >= 0 then begin Include(cp.Has, cfColor); cp.Color := sp.F.Color; end;
+        if sp.F.Hi >= 0 then begin Include(cp.Has, cfHighlight); cp.Highlight := HighlightOn or sp.F.Hi; end;
       end;
       if sp.F.Strike = 1 then begin Include(cp.Has, cfStrike); Include(cp.Flags, ffStrike); end;
       if (sp.F.Size > 0) and (sp.F.Size <> FBody.Size) then begin Include(cp.Has, cfSize); cp.SizeHalfPt := sp.F.Size; end;

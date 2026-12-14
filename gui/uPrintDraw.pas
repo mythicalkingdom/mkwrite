@@ -116,6 +116,13 @@ var
           if s.Leader <> '' then Text(s.Attrs, ox + Arr[i].X0 + s.X + s.LeaderX, oy + Arr[i].Y + Arr[i].Asc, s.Leader);
           Continue;
         end;
+        if (s.Attrs.Highlight <> 0) and (s.W > 0) then
+        begin
+          C.Brush.Style := bsSolid;
+          C.Brush.Color := RGBToColor((s.Attrs.Highlight shr 16) and $FF, (s.Attrs.Highlight shr 8) and $FF, s.Attrs.Highlight and $FF);
+          C.FillRect(X_(ox + Arr[i].X0 + s.X), Y_(oy + Arr[i].Y), X_(ox + Arr[i].X0 + s.X + s.W), Y_(oy + Arr[i].Y + Arr[i].H));
+          C.Brush.Style := bsClear;
+        end;
         Text(s.Attrs, ox + Arr[i].X0 + s.X, oy + Arr[i].Y + Arr[i].Asc, s.Text);
       end;
     end;

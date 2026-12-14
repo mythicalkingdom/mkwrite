@@ -43,6 +43,28 @@ type
     property OnPick: TNotifyEvent read FOnPick write FOnPick;
   end;
 
+  { ---- a grid of colours, with a choice for none (or automatic) and one for other colours ---- }
+  TPaletteKind = (pkNone, pkColor, pkMore);
+
+  TFlatPalette = class(TFlatPopup)
+  private
+    FNoneCap: string;
+    FKind: TPaletteKind;
+    FColor: Cardinal;
+    FOnPick: TNotifyEvent;
+    procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
+    procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    function CellAt(X, Y: Integer): Integer;
+    function CellRect(i: Integer): TRect;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Popup(AForm: TCustomForm; const AnchorScreen: TPoint; const NoneCaption: string);
+    property Kind: TPaletteKind read FKind;
+    property Color: Cardinal read FColor;                { $RRGGBB, when Kind = pkColor }
+    property OnPick: TNotifyEvent read FOnPick write FOnPick;
+  end;
+
   { ---- a list that stays open: rows can be section headers (not selectable) ---- }
   TFlatListView = class(TBGRAVirtualScreen)
   private
@@ -86,12 +108,14 @@ type
 
   TFlatTool = class(TBGRAVirtualScreen)
   private
+    FBar: Integer;                  { a bar of this colour under the text ($RRGGBB), -1 = none }
     FGlyph: TToolGlyph;
     FText: string;
     FDown, FHover: Boolean;
     FStyle: TFontStyles;
     procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
     procedure SetDown(v: Boolean);
+    procedure SetBar(v: Integer);
   protected
     procedure MouseEnter; override;
     procedure MouseLeave; override;
@@ -101,6 +125,7 @@ type
     property FontStyle: TFontStyles read FStyle write FStyle;
     property Down: Boolean read FDown write SetDown;
     property Glyph: TToolGlyph read FGlyph write FGlyph;
+    property Bar: Integer read FBar write SetBar;
   end;
 
   { ---- combo box: a drop-down list, optionally with an edit field ---- }
@@ -568,9 +593,17 @@ end;
 constructor TFlatTool.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FBar := -1;
   OnRedraw := @DoRedraw;
   Cursor := crHandPoint;
   ControlStyle := ControlStyle + [csClickEvents];
+end;
+
+procedure TFlatTool.SetBar(v: Integer);
+begin
+  if v = FBar then Exit;
+  FBar := v;
+  DiscardBitmap;
 end;
 
 procedure TFlatTool.MouseEnter;
@@ -626,7 +659,133 @@ begin
     Exit;
   end;
   sz := B.TextSize(FText);
-  B.TextOut((Width - sz.cx) div 2, (Height - sz.cy) div 2, FText, c);
+  if FBar <> -1 then
+  begin
+    B.TextOut((Width - sz.cx) div 2, (Height - sz.cy) div 2 - S_(3), FText, c);
+    if FBar = -2 then B.FillRect((Width - S_(18)) div 2, Height - S_(9), (Width + S_(18)) div 2, Height - S_(5), Pix(Theme.Text), dmSet)
+    else B.FillRect((Width - S_(18)) div 2, Height - S_(9), (Width + S_(18)) div 2, Height - S_(5),
+      BGRA((FBar shr 16) and $FF, (FBar shr 8) and $FF, FBar and $FF), dmSet);
+  end
+  else B.TextOut((Width - sz.cx) div 2, (Height - sz.cy) div 2, FText, c);
+end;
+
+{ ===================================================================== TFlatPalette }
+
+const
+  PaletteColors: array[0..27] of Cardinal = (
+    $C00000, $FF0000, $FF8000, $FFC000, $FFFF00, $92D050, $00B050,
+    $00B0F0, $0070C0, $002060, $7030A0, $FF66CC, $996633, $000000,
+    $FFFF99, $CCFFCC, $B7F0FF, $FFD6E7, $FFE0B3, $E0CCFF, $D9D9D9,
+    $404040, $7F7F7F, $A6A6A6, $BFBFBF, $D9D9D9, $F2F2F2, $FFFFFF);
+  PalCols = 7;
+
+constructor TFlatPalette.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  OnRedraw := @DoRedraw;
+  OnMouseMove := @DoMove;
+  OnMouseUp := @DoUp;
+end;
+
+{ 0..27 a colour, 100 the choice for none, 101 more colours }
+function TFlatPalette.CellRect(i: Integer): TRect;
+var
+  c, g, m: Integer;
+begin
+  c := S_(24); g := S_(4); m := S_(8);
+  if i < 100 then
+  begin
+    Result.Left := m + (i mod PalCols) * (c + g);
+    Result.Top := m + (i div PalCols) * (c + g);
+    Result.Right := Result.Left + c;
+    Result.Bottom := Result.Top + c;
+  end
+  else
+  begin
+    Result.Left := m;
+    Result.Right := Width - m;
+    Result.Top := m + 4 * (c + g) + (i - 100) * S_(30);
+    Result.Bottom := Result.Top + S_(28);
+  end;
+end;
+
+function TFlatPalette.CellAt(X, Y: Integer): Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  for i := 0 to 27 do if PtInRect(CellRect(i), Point(X, Y)) then Exit(i);
+  for i := 100 to 101 do if PtInRect(CellRect(i), Point(X, Y)) then Exit(i);
+end;
+
+procedure TFlatPalette.Popup(AForm: TCustomForm; const AnchorScreen: TPoint; const NoneCaption: string);
+var
+  p: TPoint;
+  w, h: Integer;
+begin
+  FNoneCap := NoneCaption;
+  FHover := -1;
+  Parent := AForm;
+  w := 2 * S_(8) + PalCols * S_(24) + (PalCols - 1) * S_(4);
+  h := 2 * S_(8) + 4 * S_(28) + 2 * S_(30);
+  p := AForm.ScreenToClient(AnchorScreen);
+  if p.X + w > AForm.ClientWidth then p.X := Max(0, AForm.ClientWidth - w);
+  if p.Y + h > AForm.ClientHeight then p.Y := Max(0, AForm.ClientHeight - h);
+  SetBounds(p.X, p.Y, w, h);
+  Visible := True;
+  BringToFront;
+  FEntered := False;
+  if OpenPops.IndexOf(Self) < 0 then OpenPops.Add(Self);
+  DiscardBitmap;
+end;
+
+procedure TFlatPalette.DoRedraw(Sender: TObject; B: TBGRABitmap);
+var
+  i: Integer;
+  r: TRect;
+  c: Cardinal;
+begin
+  B.Fill(Pix(Theme.Line));
+  B.FillRect(1, 1, Width - 1, Height - 1, Pix(Theme.Bg), dmSet);
+  B.FontQuality := fqFineAntialiasing;
+  B.FontName := Theme.SansName;
+  B.FontHeight := S_(15);
+  B.FontStyle := [];
+  for i := 0 to 27 do
+  begin
+    r := CellRect(i);
+    c := PaletteColors[i];
+    B.FillRoundRectAntialias(r.Left, r.Top, r.Right, r.Bottom, S_(5), S_(5), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+    B.RoundRectAntialias(r.Left, r.Top, r.Right, r.Bottom, S_(5), S_(5), Pix(Theme.Line), 1);
+    if i = FHover then B.RoundRectAntialias(r.Left - 2, r.Top - 2, r.Right + 2, r.Bottom + 2, S_(6), S_(6), Pix(Theme.Accent), 2);
+  end;
+  for i := 100 to 101 do
+  begin
+    r := CellRect(i);
+    if i = FHover then B.FillRoundRectAntialias(r.Left, r.Top, r.Right, r.Bottom, S_(7), S_(7), Pix(Theme.Hover));
+    if i = 100 then B.TextOut(r.Left + S_(8), r.Top + (S_(28) - B.TextSize('Ag').cy) div 2, FNoneCap, Pix(Theme.Text))
+    else B.TextOut(r.Left + S_(8), r.Top + (S_(28) - B.TextSize('Ag').cy) div 2, 'More Colors...', Pix(Theme.Text));
+  end;
+end;
+
+procedure TFlatPalette.DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+var
+  h: Integer;
+begin
+  FEntered := True;
+  h := CellAt(X, Y);
+  if h <> FHover then begin FHover := h; DiscardBitmap; end;
+end;
+
+procedure TFlatPalette.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  DoMove(Sender, Shift, X, Y);
+  if FHover < 0 then Exit;
+  if FHover = 100 then FKind := pkNone
+  else if FHover = 101 then FKind := pkMore
+  else begin FKind := pkColor; FColor := PaletteColors[FHover]; end;
+  Close;
+  if Assigned(FOnPick) then FOnPick(Self);
 end;
 
 { ===================================================================== TFlatCombo }

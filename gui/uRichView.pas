@@ -187,7 +187,9 @@ type
     procedure Undo;
     procedure Redo;
     procedure ToggleFlag(f: TFontFlag);
-    procedure ApplyMod(const m: TCharProps);
+    procedure ApplyMod(const m: TCharProps; Drop: TCharFields = []);
+    procedure SetTextColor(AColor: Integer);      { $RRGGBB, -1 = automatic (the color of the style) }
+    procedure SetHighlight(AColor: Integer);      { $RRGGBB, -1 = none }
     procedure SetAlign(a: TParaAlign);
     { the ruler: where the text area is on the screen, and the indents and tab stops of the caret's paragraph }
     procedure RulerInfo(out Origin: Integer; out PxPerTwip: Double; out PageL, PageR, TextTw: Integer);
@@ -432,6 +434,9 @@ begin
           Zs(Arr[i].Segs[n].W), Zs(Arr[i].Segs[n].ImgH));
         Continue;
       end;
+      if Arr[i].Segs[n].Attrs.Highlight <> 0 then
+        B.FillRect(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y), Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X + Arr[i].Segs[n].W), Zs(oy + Arr[i].Y + Arr[i].H),
+          BGRA((Arr[i].Segs[n].Attrs.Highlight shr 16) and $FF, (Arr[i].Segs[n].Attrs.Highlight shr 8) and $FF, Arr[i].Segs[n].Attrs.Highlight and $FF), dmSet);
       BmpFont(B, Arr[i].Segs[n].Attrs, FZ);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
       B.TextOut(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - asc), UTF8Encode(Arr[i].Segs[n].Text),
@@ -1009,6 +1014,11 @@ begin
       end;
       if L.Segs[n].IsField then      { shade fields so they read as fields }
         FBmp.FillRect(Zs(x), Zs(ly), Zs(x + L.Segs[n].W), Zs(ly + L.H), BGRA(0, 0, 0, 28), dmDrawWithTransparency);
+      if L.Segs[n].Attrs.Highlight <> 0 then
+      begin
+        c := L.Segs[n].Attrs.Highlight;
+        FBmp.FillRect(Zs(x), Zs(ly), Zs(x + L.Segs[n].W), Zs(ly + L.H), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF), dmSet);
+      end;
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
       c := L.Segs[n].Attrs.Color;
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
@@ -1542,7 +1552,7 @@ begin
   CaretMoved;
 end;
 
-procedure TRichView.ApplyMod(const m: TCharProps);
+procedure TRichView.ApplyMod(const m: TCharProps; Drop: TCharFields);
 var
   a, b: TDocPos;
 begin
@@ -1550,18 +1560,28 @@ begin
   if HasSel then
   begin
     SelBounds(a, b);
-    FDoc.ApplyChar(a, b, m);
+    FDoc.ApplyChar(a, b, m, Drop);
   end
   else
   begin
     FPending := InsertFormat;
-    FPending.Props := OverlayChar(FPending.Props, m, []);
+    FPending.Props := OverlayChar(FPending.Props, m, Drop);
     FPendingValid := True;
     { an empty paragraph shows the format at once }
-    if FDoc.ParaLength(FCaret.Para) = 0 then FDoc.ApplyChar(FCaret, FCaret, m);
+    if FDoc.ParaLength(FCaret.Para) = 0 then FDoc.ApplyChar(FCaret, FCaret, m, Drop);
   end;
   Redraw;
   StateChanged;
+end;
+
+procedure TRichView.SetTextColor(AColor: Integer);
+begin
+  if AColor < 0 then ApplyMod(Default(TCharProps), [cfColor]) else ApplyMod(PropsColor(AColor));
+end;
+
+procedure TRichView.SetHighlight(AColor: Integer);
+begin
+  if AColor < 0 then ApplyMod(Default(TCharProps), [cfHighlight]) else ApplyMod(PropsHighlight(AColor));
 end;
 
 procedure TRichView.ToggleFlag(f: TFontFlag);

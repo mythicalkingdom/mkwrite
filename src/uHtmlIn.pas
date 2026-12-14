@@ -22,6 +22,8 @@ type
     Bold, Ital, Under, Strike: Integer;
     ColorOn: Boolean;
     Color: Cardinal;
+    HiOn: Boolean;
+    Hi: Cardinal;
   end;
 
 function DecodeEntities(const s: string): string;
@@ -194,6 +196,8 @@ var
     if strike > 0 then Result.Props := OverlayChar(Result.Props, PropsFlag(ffStrike, True), []);
     for q := High(spans) downto 0 do
       if spans[q].ColorOn then begin Result.Props := OverlayChar(Result.Props, PropsColor(spans[q].Color), []); Break; end;
+    for q := High(spans) downto 0 do
+      if spans[q].HiOn then begin Result.Props := OverlayChar(Result.Props, PropsHighlight(spans[q].Hi), []); Break; end;
     if (Length(linkStack) > 0) and (linkStack[High(linkStack)] <> '') then
     begin
       Result.Link := linkStack[High(linkStack)];
@@ -273,6 +277,9 @@ var
     v := AttrOf(Attrs, 'color');
     if v = '' then v := CssValue(css, 'color');
     if (v <> '') and CssColor(LowerCase(v), c) then begin sp.ColorOn := True; sp.Color := c; end;
+    v := CssValue(css, 'background-color');
+    if v = '' then v := CssValue(css, 'background');
+    if (v <> '') and CssColor(LowerCase(v), c) and (c <> $FFFFFF) then begin sp.HiOn := True; sp.Hi := c; end;
     w := CssValue(css, 'font-weight');
     if (w = 'bold') or (StrToIntDef(w, 0) >= 600) then begin sp.Bold := 1; Inc(bold); end;
     if CssValue(css, 'font-style') = 'italic' then begin sp.Ital := 1; Inc(ital); end;

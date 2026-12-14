@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -43,6 +43,8 @@ type
     FModified: Boolean;
     FFindForm: TFindForm;
     FSpell: Boolean;
+    FPalette: TFlatPalette;
+    FPaletteFor: TCommand;
     FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
     FWs: Boolean;                 { the WordStar-style keys are on }
     FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
@@ -114,6 +116,8 @@ type
     procedure InsertTable;
     procedure InsertToc;
     procedure DoPrint;
+    procedure ShowPalette(Cmd: TCommand);
+    procedure PalettePicked(Sender: TObject);
     procedure ToggleSpell;
     procedure ChooseSpellLanguage;
     procedure InsertPicture;
@@ -269,6 +273,8 @@ begin
   Item('Italic', cmItalic, VK_I, [ssCtrl]);
   Item('Underline', cmUnderline, VK_U, [ssCtrl]);
   Item('Strikethrough', cmStrike, VK_5, [ssCtrl]);
+  Item('Text Color...', cmTextColor);
+  Item('Highlight...', cmHighlight);
   FMenu.AddSep;
   Item('Align Left', cmLeft, VK_L, [ssCtrl]);
   Item('Align Center', cmCenter, VK_E, [ssCtrl]);
@@ -489,6 +495,7 @@ begin
     cmItalic: FView.ToggleFlag(ffItalic);
     cmUnderline: FView.ToggleFlag(ffUnderline);
     cmStrike: FView.ToggleFlag(ffStrike);
+    cmTextColor, cmHighlight: ShowPalette(Cmd);
     cmLeft: FView.SetAlign(pgLeft);
     cmCenter: FView.SetAlign(pgCenter);
     cmRight: FView.SetAlign(pgRight);
@@ -638,7 +645,9 @@ begin
   AddButton('B', 'Bold (Ctrl+B)', cmBold, x, [fsBold]);              Inc(x, S_(34));
   AddButton('I', 'Italic (Ctrl+I)', cmItalic, x, [fsItalic]);        Inc(x, S_(34));
   AddButton('U', 'Underline (Ctrl+U)', cmUnderline, x, [fsUnderline]); Inc(x, S_(34));
-  AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(44));
+  AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(34));
+  AddButton('A', 'Text color', cmTextColor, x).Bar := -2;            Inc(x, S_(34));
+  AddButton('ab', 'Highlight', cmHighlight, x).Bar := $FFFF00;       Inc(x, S_(44));
   AddButton('', 'Align left (Ctrl+L)', cmLeft, x).Glyph := tgLeft;          Inc(x, S_(34));
   AddButton('', 'Center (Ctrl+E)', cmCenter, x).Glyph := tgCenter;          Inc(x, S_(34));
   AddButton('', 'Align right (Ctrl+R)', cmRight, x).Glyph := tgRight;       Inc(x, S_(34));
@@ -1150,6 +1159,54 @@ begin
   ps := FView.Doc.PageSetup;
   wr := FView.PictureWrap;
   if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight, wr) then FView.SetPictureSize(w, h, alt, wr);
+end;
+
+procedure TMainForm.ShowPalette(Cmd: TCommand);
+var
+  b: TFlatTool;
+begin
+  CloseFlatPopups;
+  if FPalette = nil then
+  begin
+    FPalette := TFlatPalette.Create(Self);
+    FPalette.OnPick := @PalettePicked;
+  end;
+  FPaletteFor := Cmd;
+  b := FBtn[Cmd];
+  if Cmd = cmTextColor then FPalette.Popup(Self, b.ClientToScreen(Point(0, b.Height + S_(2))), 'Automatic')
+  else FPalette.Popup(Self, b.ClientToScreen(Point(0, b.Height + S_(2))), 'No Highlight');
+end;
+
+procedure TMainForm.PalettePicked(Sender: TObject);
+var
+  c: Integer;
+  d: TColorDialog;
+begin
+  c := -1;
+  case FPalette.Kind of
+    pkColor: c := Integer(FPalette.Color);
+    pkMore:
+      begin
+        d := TColorDialog.Create(Self);
+        try
+          if not d.Execute then Exit;
+          c := Integer(((Cardinal(d.Color) and $FF) shl 16) or (Cardinal(d.Color) and $FF00) or ((Cardinal(d.Color) shr 16) and $FF));
+        finally
+          d.Free;
+        end;
+      end;
+  end;
+  if FPaletteFor = cmTextColor then
+  begin
+    FView.SetTextColor(c);
+    FBtn[cmTextColor].Bar := IfThen(c >= 0, c, -2);
+  end
+  else
+  begin
+    FView.SetHighlight(c);
+    if c >= 0 then FBtn[cmHighlight].Bar := c;
+  end;
+  FView.SetFocus;
 end;
 
 procedure TMainForm.ToggleSpell;

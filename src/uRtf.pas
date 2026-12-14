@@ -30,6 +30,7 @@ type
     Bold, Italic, Under, Strike: Boolean;
     Font: Integer;
     Size, Color: Integer;       { half points, 0 = not set; colour index into the table, 0 = automatic }
+    Hi: Integer;                { highlight: colour index, 0 = none }
     Link: string;
     Image, ImgW, ImgH: Integer;
     Bin: RawByteString;         { a picture's bytes }
@@ -39,7 +40,7 @@ type
   TState = record
     Dest: TDest;
     Bold, Italic, Under, Strike: Boolean;
-    Font, Size, Color: Integer;
+    Font, Size, Color, Hi: Integer;
     Uc: Integer;                { characters to skip after \u }
     Align: TParaAlign;
     Left, Right, First, Before, After: Integer;
@@ -198,6 +199,7 @@ begin
   s.Bold := False; s.Italic := False; s.Under := False; s.Strike := False;
   s.Size := 0;
   s.Color := 0;
+  s.Hi := 0;
   s.Font := -1;
 end;
 
@@ -276,7 +278,7 @@ begin
   n := Length(FPar.Spans);
   if (n > 0) and (FPar.Spans[n - 1].Image = 0) and (FPar.Spans[n - 1].Bold = FCur.Bold) and (FPar.Spans[n - 1].Italic = FCur.Italic) and
      (FPar.Spans[n - 1].Under = FCur.Under) and (FPar.Spans[n - 1].Strike = FCur.Strike) and (FPar.Spans[n - 1].Font = FCur.Font) and
-     (FPar.Spans[n - 1].Size = FCur.Size) and (FPar.Spans[n - 1].Color = FCur.Color) and (FPar.Spans[n - 1].Link = FCur.Link) then
+     (FPar.Spans[n - 1].Size = FCur.Size) and (FPar.Spans[n - 1].Color = FCur.Color) and (FPar.Spans[n - 1].Hi = FCur.Hi) and (FPar.Spans[n - 1].Link = FCur.Link) then
   begin
     FPar.Spans[n - 1].Text := FPar.Spans[n - 1].Text + s;
     Exit;
@@ -284,7 +286,7 @@ begin
   sp := Default(TSpan);
   sp.Text := s;
   sp.Bold := FCur.Bold; sp.Italic := FCur.Italic; sp.Under := FCur.Under; sp.Strike := FCur.Strike;
-  sp.Font := FCur.Font; sp.Size := FCur.Size; sp.Color := FCur.Color; sp.Link := FCur.Link;
+  sp.Font := FCur.Font; sp.Size := FCur.Size; sp.Color := FCur.Color; sp.Hi := FCur.Hi; sp.Link := FCur.Link;
   SetLength(FPar.Spans, n + 1);
   FPar.Spans[n] := sp;
 end;
@@ -433,6 +435,7 @@ begin
   else if w = 'fs' then FCur.Size := n
   else if w = 'f' then FCur.Font := n
   else if w = 'cf' then FCur.Color := n
+  else if w = 'highlight' then FCur.Hi := n
   else if w = 'uc' then FCur.Uc := n
   { paragraph formatting }
   else if w = 'pard' then ResetPara(FCur)
@@ -919,6 +922,11 @@ begin
         begin
           Include(cp.Has, cfColor);
           cp.Color := FColors[sp.Color];
+        end;
+        if (sp.Hi > 0) and (sp.Hi <= High(FColors)) and (FColors[sp.Hi] <> $FFFFFFFF) then
+        begin
+          Include(cp.Has, cfHighlight);
+          cp.Highlight := HighlightOn or FColors[sp.Hi];
         end;
       end;
       if sp.Strike then begin Include(cp.Has, cfStrike); Include(cp.Flags, ffStrike); end;

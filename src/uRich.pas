@@ -39,9 +39,10 @@ type
     SizeHalfPt: Integer;
     Flags: TFontFlags;
     Color: Cardinal;
+    Highlight: Cardinal;     { the marker pen: 0 = none, else HighlightOn or $RRGGBB }
   end;
 
-  TCharField = (cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike);
+  TCharField = (cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike, cfHighlight);
   TCharFields = set of TCharField;
 
   { character properties where each field may be unset (inherit): a field counts only if it is in Has }
@@ -51,8 +52,13 @@ type
     SizeHalfPt: Integer;
     Flags: TFontFlags;      { for a flag field in Has: the flag is on when it is in Flags, off when not }
     Color: Cardinal;
+    Highlight: Cardinal;    { in Has with 0: no highlight (even if the style has one) }
   end;
 
+const
+  HighlightOn = $01000000;       { set in TCharAttrs.Highlight when there is a highlight: the colour is in the low 24 bits }
+
+type
   TParaAlign = (pgLeft, pgCenter, pgRight, pgJustify);
 
   { a paragraph can be an item of a list: bulleted or numbered, nested up to MaxListLevel. The marker (bullet or
@@ -449,6 +455,8 @@ function EmptyFormat: TRunFormat;
 function PropsFont(const Name: string): TCharProps;
 function PropsSize(HalfPt: Integer): TCharProps;
 function PropsColor(Color: Cardinal): TCharProps;
+{ the marker pen in Color ($RRGGBB); no highlight is Has = [cfHighlight] with 0, so PropsHighlight(0) takes a highlight away }
+function PropsHighlight(Color: Cardinal): TCharProps;
 function PropsFlag(f: TFontFlag; On: Boolean): TCharProps;
 function ParaAlign(a: TParaAlign): TParaProps;
 function FlagField(f: TFontFlag): TCharField;
@@ -493,7 +501,7 @@ end;
 
 function AttrsEqual(const a, b: TCharAttrs): Boolean;
 begin
-  Result := (a.SizeHalfPt = b.SizeHalfPt) and (a.Flags = b.Flags) and (a.Color = b.Color) and (a.FontName = b.FontName);
+  Result := (a.SizeHalfPt = b.SizeHalfPt) and (a.Flags = b.Flags) and (a.Color = b.Color) and (a.Highlight = b.Highlight) and (a.FontName = b.FontName);
 end;
 
 { only fields in Has count; flag bits of fields not in Has are ignored }
@@ -506,6 +514,7 @@ begin
   if (cfName in a.Has) and (a.FontName <> b.FontName) then Exit;
   if (cfSize in a.Has) and (a.SizeHalfPt <> b.SizeHalfPt) then Exit;
   if (cfColor in a.Has) and (a.Color <> b.Color) then Exit;
+  if (cfHighlight in a.Has) and (a.Highlight <> b.Highlight) then Exit;
   for f := Low(TFontFlag) to High(TFontFlag) do
     if (FlagFields[f] in a.Has) and ((f in a.Flags) <> (f in b.Flags)) then Exit;
   Result := True;
@@ -646,6 +655,13 @@ begin
   Result.SizeHalfPt := HalfPt;
 end;
 
+function PropsHighlight(Color: Cardinal): TCharProps;
+begin
+  Result := Default(TCharProps);
+  Result.Has := [cfHighlight];
+  if Color <> 0 then Result.Highlight := HighlightOn or (Color and $FFFFFF);
+end;
+
 function PropsColor(Color: Cardinal): TCharProps;
 begin
   Result := Default(TCharProps);
@@ -693,6 +709,7 @@ begin
   if cfName in over.Has then Result.FontName := over.FontName;
   if cfSize in over.Has then Result.SizeHalfPt := over.SizeHalfPt;
   if cfColor in over.Has then Result.Color := over.Color;
+  if cfHighlight in over.Has then Result.Highlight := over.Highlight;
   for f := Low(TFontFlag) to High(TFontFlag) do
     if FlagFields[f] in over.Has then
       if f in over.Flags then Include(Result.Flags, f) else Exclude(Result.Flags, f);
@@ -701,6 +718,7 @@ begin
   if not (cfName in Result.Has) then Result.FontName := '';
   if not (cfSize in Result.Has) then Result.SizeHalfPt := 0;
   if not (cfColor in Result.Has) then Result.Color := 0;
+  if not (cfHighlight in Result.Has) then Result.Highlight := 0;
   for f := Low(TFontFlag) to High(TFontFlag) do
     if not (FlagFields[f] in Result.Has) then Exclude(Result.Flags, f);
 end;
@@ -730,6 +748,7 @@ begin
   if cfName in p.Has then a.FontName := p.FontName;
   if cfSize in p.Has then a.SizeHalfPt := p.SizeHalfPt;
   if cfColor in p.Has then a.Color := p.Color;
+  if cfHighlight in p.Has then a.Highlight := p.Highlight;
   if cfBold in p.Has then if ffBold in p.Flags then Include(a.Flags, ffBold) else Exclude(a.Flags, ffBold);
   if cfItalic in p.Has then if ffItalic in p.Flags then Include(a.Flags, ffItalic) else Exclude(a.Flags, ffItalic);
   if cfUnderline in p.Has then if ffUnderline in p.Flags then Include(a.Flags, ffUnderline) else Exclude(a.Flags, ffUnderline);
@@ -1716,6 +1735,7 @@ begin
         cfName: ok := Runs[Idx[k]].Fmt.Props.FontName = first.FontName;
         cfSize: ok := Runs[Idx[k]].Fmt.Props.SizeHalfPt = first.SizeHalfPt;
         cfColor: ok := Runs[Idx[k]].Fmt.Props.Color = first.Color;
+        cfHighlight: ok := Runs[Idx[k]].Fmt.Props.Highlight = first.Highlight;
       else
         for fl := Low(TFontFlag) to High(TFontFlag) do
           if FlagFields[fl] = f then ok := (fl in Runs[Idx[k]].Fmt.Props.Flags) = (fl in first.Flags);
@@ -1729,6 +1749,7 @@ begin
         cfName: Result.FontName := first.FontName;
         cfSize: Result.SizeHalfPt := first.SizeHalfPt;
         cfColor: Result.Color := first.Color;
+        cfHighlight: Result.Highlight := first.Highlight;
       else
         for fl := Low(TFontFlag) to High(TFontFlag) do
           if (FlagFields[fl] = f) and (fl in first.Flags) then Include(Result.Flags, fl);

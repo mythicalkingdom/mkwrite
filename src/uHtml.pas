@@ -169,6 +169,8 @@ begin
   if cfName in C.Has then Result := Result + 'font-family:"' + Esc(C.FontName) + '";';
   if cfSize in C.Has then Result := Result + 'font-size:' + Num(C.SizeHalfPt / 2, 1) + 'pt;';
   if cfColor in C.Has then Result := Result + 'color:' + Hex(C.Color) + ';';
+  if cfHighlight in C.Has then
+    if C.Highlight <> 0 then Result := Result + 'background-color:' + Hex(C.Highlight) + ';' else Result := Result + 'background-color:transparent;';
   if cfBold in C.Has then
     if ffBold in C.Flags then Result := Result + 'font-weight:bold;' else Result := Result + 'font-weight:normal;';
   if cfItalic in C.Has then
@@ -303,7 +305,7 @@ begin
     sty := '';
     if Css then
     begin
-      c.Has := c.Has * [cfName, cfSize, cfColor];
+      c.Has := c.Has * [cfName, cfSize, cfColor, cfHighlight];
       sty := CharCss(c);
     end;
     { direct flags, innermost last }

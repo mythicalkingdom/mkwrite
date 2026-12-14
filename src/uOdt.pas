@@ -193,6 +193,9 @@ begin
   if cfName in p.Has then e.SetAttribute('fo:font-family', W(p.FontName));
   if cfSize in p.Has then e.SetAttribute('fo:font-size', W(SizeStr(p.SizeHalfPt)));
   if cfColor in p.Has then e.SetAttribute('fo:color', W('#' + LowerCase(IntToHex(p.Color and $FFFFFF, 6))));
+  if cfHighlight in p.Has then
+    if p.Highlight <> 0 then e.SetAttribute('fo:background-color', W('#' + LowerCase(IntToHex(p.Highlight and $FFFFFF, 6))))
+    else e.SetAttribute('fo:background-color', W('transparent'));
   Flag(ffBold, 'fo:font-weight', 'bold', 'normal');
   Flag(ffItalic, 'fo:font-style', 'italic', 'normal');
   Flag(ffUnderline, 'style:text-underline-style', 'solid', 'none');
@@ -1263,6 +1266,10 @@ var
     v := Attr(tp, 'fo:color');
     if (Length(v) = 7) and (v[1] = '#') and TryStrToDWord('$' + Copy(v, 2, 6), c) then
     begin Include(Result.Has, cfColor); Result.Color := c; end;
+    v := Attr(tp, 'fo:background-color');
+    if v = 'transparent' then begin Include(Result.Has, cfHighlight); Result.Highlight := 0; end
+    else if (Length(v) = 7) and (v[1] = '#') and TryStrToDWord('$' + Copy(v, 2, 6), c) then
+    begin Include(Result.Has, cfHighlight); Result.Highlight := HighlightOn or c; end;
     v := Attr(tp, 'fo:font-weight');
     if v <> '' then
     begin

@@ -285,6 +285,13 @@ begin
         Continue;
       end;
       if (s.Text = '') or s.IsTab then Continue;
+      if (s.Attrs.Highlight <> 0) and (s.W > 0) then
+      begin
+        { a highlight is a wide line the height of the text line }
+        FPage.SetColor(s.Attrs.Highlight and $FFFFFF, True);
+        FPage.DrawLine((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].H / 2) * PxToPt,
+          (ox + Arr[i].X0 + s.X + s.W) * PxToPt, (oy + Arr[i].Y + Arr[i].H / 2) * PxToPt, Arr[i].H * PxToPt);
+      end;
       FPage.SetFont(FontIndex(s.Attrs), PdfPoints(s.Attrs));
       FPage.SetColor(s.Attrs.Color and $FFFFFF, False);
       FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
