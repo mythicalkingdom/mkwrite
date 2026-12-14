@@ -248,6 +248,11 @@ begin
   y1 := B.Y * PxToPt;
   x2 := (B.X + B.W) * PxToPt;
   y2 := (B.Y + B.H) * PxToPt;
+  if B.Shade <> 0 then
+  begin
+    FPage.SetColor(B.Shade and $FFFFFF, False);
+    FPage.DrawRect(x1, y2, x2 - x1, y2 - y1, 0, True, False);
+  end;
   if B.Border then FPage.SetColor($202020, True) else Exit;
   FPage.DrawLine(x1, y1, x2, y1, 0.5);
   FPage.DrawLine(x2, y1, x2, y2, 0.5);

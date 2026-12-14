@@ -672,6 +672,20 @@ begin
   L.Run;
   Check((Length(L.Notes) = 0), 'no notes after the notes are gone');
 
+  { a shade on the paragraphs of a table cell is the background of the cell and adds no room }
+  d.SetPlainText('before');
+  k := d.InsertTable(0, 2, 2);
+  L.Run;
+  nl := L.Lines[1].H;
+  tp := Default(TParaProps);
+  tp.Has := [pfShade];
+  tp.V.Shade := HighlightOn or $FFF8C8;
+  d.ApplyPara(k, k, tp);
+  L.Run;
+  Check((L.Boxes[0].Shade <> 0) and (L.Boxes[1].Shade = 0), 'the cell has the shade, the next one does not');
+  Check(L.Lines[1].H = nl, 'and the line is as tall as before: ' + IntToStr(L.Lines[1].H) + ' / ' + IntToStr(nl));
+  d.SetPlainText('x');
+
   { text columns: the text fills the first column to the bottom, then the second, then the next page }
   d.SetPlainText(Words(3000));
   d.ApplyPara(0, 0, ParaAlign(pgLeft));

@@ -241,6 +241,13 @@ type
     function InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
     procedure TableCommand(Op: TTableOp);
     function CurrentTableProps(out Props: TTableProps): Boolean;
+    { Scope: 0 the cell the caret is in (all cells the selection reaches, if it spans cells), 1 its row, 2 its column, 3 the table;
+      Shade 0 takes the background away }
+    procedure ShadeCells(Scope: Integer; Shade: Cardinal);
+    procedure SelectRow;
+    procedure SelectTable;
+    function CurrentColumnWidth: Integer;                  { twips }
+    procedure SetCurrentColumnWidth(Tw: Integer);
     procedure SetCurrentTableProps(const Props: TTableProps);
     function HasSelection: Boolean;
     function LinkAtSelection: string;               { the link at the caret, or at the start of the selection }
@@ -998,6 +1005,9 @@ begin
     begin
       sy := PageTop(FLayout.Boxes[i].Page) - FScrollY + FLayout.Boxes[i].Y;
       if (sy + FLayout.Boxes[i].H < 0) or (sy > VH) then Continue;
+      if FLayout.Boxes[i].Shade <> 0 then
+        FBmp.FillRect(Zs(pl + FLayout.Boxes[i].X), Zs(sy), Zs(pl + FLayout.Boxes[i].X + FLayout.Boxes[i].W + 1), Zs(sy + FLayout.Boxes[i].H + 1),
+          BGRA((FLayout.Boxes[i].Shade shr 16) and $FF, (FLayout.Boxes[i].Shade shr 8) and $FF, FLayout.Boxes[i].Shade and $FF), dmSet);
       if FLayout.Boxes[i].Border then c := $FF202020 else c := $FFD0D0D0;
       FBmp.Rectangle(Zs(pl + FLayout.Boxes[i].X), Zs(sy), Zs(pl + FLayout.Boxes[i].X + FLayout.Boxes[i].W + 1), Zs(sy + FLayout.Boxes[i].H + 1),
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF), dmSet);
@@ -2637,6 +2647,113 @@ begin
   end;
   MoveToPara(p);
   StateChanged;
+end;
+
+procedure TRichView.ShadeCells(Scope: Integer; Shade: Cardinal);
+var
+  f, l, k, a, b: Integer;
+  cc: TCellRef;
+  m: TParaProps;
+  hit: Boolean;
+begin
+  if not InTable then Exit;
+  FTyping := False;
+  FDoc.TableExtent(FCaret.Para, f, l);
+  cc := FDoc.ParaAt(FCaret.Para).Cell;
+  a := Max(f, Min(FAnchor.Para, FCaret.Para));
+  b := Min(l, Max(FAnchor.Para, FCaret.Para));
+  m := Default(TParaProps);
+  if Shade <> 0 then begin m.Has := [pfShade]; m.V.Shade := Shade; end;
+  FDoc.BeginGroup;
+  try
+    for k := f to l do
+    begin
+      case Scope of
+        0: if a = b then hit := (FDoc.ParaAt(k).Cell.Row = cc.Row) and (FDoc.ParaAt(k).Cell.Col = cc.Col)
+           else hit := (k >= a) and (k <= b);
+        1: hit := FDoc.ParaAt(k).Cell.Row = cc.Row;
+        2: hit := FDoc.ParaAt(k).Cell.Col = cc.Col;
+      else hit := True;
+      end;
+      if hit then FDoc.ApplyPara(k, k, m, [pfShade] - m.Has);
+    end;
+  finally
+    FDoc.EndGroup;
+  end;
+  StateChanged;
+end;
+
+procedure TRichView.SelectRow;
+var
+  f, l, a, b: Integer;
+  r: Integer;
+begin
+  if not InTable then Exit;
+  FDoc.TableExtent(FCaret.Para, f, l);
+  r := FDoc.ParaAt(FCaret.Para).Cell.Row;
+  a := FCaret.Para;
+  while (a > f) and (FDoc.ParaAt(a - 1).Cell.Row = r) do Dec(a);
+  b := FCaret.Para;
+  while (b < l) and (FDoc.ParaAt(b + 1).Cell.Row = r) do Inc(b);
+  FAnchor := DocPos(a, 0);
+  FCaret := DocPos(b, FDoc.ParaLength(b));
+  FPendingValid := False;
+  FGoalX := -1;
+  FTyping := False;
+  CaretMoved;
+end;
+
+procedure TRichView.SelectTable;
+var
+  f, l: Integer;
+begin
+  if not InTable then Exit;
+  FDoc.TableExtent(FCaret.Para, f, l);
+  FAnchor := DocPos(f, 0);
+  FCaret := DocPos(l, FDoc.ParaLength(l));
+  FPendingValid := False;
+  FGoalX := -1;
+  FTyping := False;
+  CaretMoved;
+end;
+
+function TRichView.CurrentColumnWidth: Integer;
+var
+  p: TTableProps;
+  c: Integer;
+begin
+  Result := 0;
+  if not CurrentTableProps(p) then Exit;
+  c := FDoc.ParaAt(FCaret.Para).Cell.Col;
+  if c < Length(p.Cols) then Result := p.Cols[c];
+end;
+
+{ the column the caret is in gets the width; what the table gains over the text width is taken from the columns to its right,
+  and then from those on its left, down to a minimum }
+procedure TRichView.SetCurrentColumnWidth(Tw: Integer);
+var
+  p: TTableProps;
+  c, n, k, sum, over, take, maxW: Integer;
+  ps: TPageSetup;
+begin
+  if not CurrentTableProps(p) then Exit;
+  c := FDoc.ParaAt(FCaret.Para).Cell.Col;
+  n := Length(p.Cols);
+  if c >= n then Exit;
+  p.Cols := Copy(p.Cols, 0, n);
+  ps := FDoc.PageSetup;
+  maxW := ps.Width - ps.MarginLeft - ps.MarginRight;
+  p.Cols[c] := Max(600, Min(Tw, maxW - 600 * (n - 1)));
+  sum := 0;
+  for k := 0 to n - 1 do Inc(sum, p.Cols[k]);
+  over := sum - maxW;
+  for k := n - 1 downto 0 do
+  begin
+    if (over <= 0) or (k = c) then Continue;
+    take := Min(over, p.Cols[k] - 600);
+    if take > 0 then begin Dec(p.Cols[k], take); Dec(over, take); end;
+  end;
+  SetCurrentTableProps(p);
 end;
 
 function TRichView.CurrentTableProps(out Props: TTableProps): Boolean;

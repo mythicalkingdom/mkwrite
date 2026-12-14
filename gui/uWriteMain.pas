@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -137,6 +137,8 @@ type
     procedure NewFromTemplate;
     procedure ParaBorders;
     procedure Footnote;
+    procedure ColumnWidth;
+    procedure CellShading;
     procedure SaveAsTemplate;
     procedure InsertPageNumber;
     procedure SymbolInserted(const S: UnicodeString);
@@ -388,6 +390,11 @@ begin
   Item('Delete Column', cmDelCol);
   Item('Delete Table', cmDelTable);
   FMenu.AddSep;
+  Item('Select Row', cmSelRow);
+  Item('Select Table', cmSelTable);
+  FMenu.AddSep;
+  Item('Column Width...', cmColWidth);
+  Item('Cell Shading...', cmCellShade);
   Item('First Row is a Header', cmTableHeader);
   Item('Cell Borders', cmTableBorders);
   FMenu.AddMenu('View');
@@ -502,6 +509,10 @@ begin
       end;
     cmHLine: FView.InsertHorizontalLine;
     cmFootnote: Footnote;
+    cmSelRow: FView.SelectRow;
+    cmSelTable: FView.SelectTable;
+    cmColWidth: ColumnWidth;
+    cmCellShade: CellShading;
     cmBorders: ParaBorders;
     cmNewTemplate: NewFromTemplate;
     cmSaveTemplate: SaveAsTemplate;
@@ -1594,6 +1605,37 @@ end;
 
 { File > New from Template: a new tab that starts as a copy of a built-in or saved template, and is not saved under the template's name }
 { a new footnote at the caret; with the caret by a marker, change that one (no text takes it away) }
+{ the width of the column the caret is in, in inches }
+procedure TMainForm.ColumnWidth;
+var
+  t: string;
+  v: Double;
+  fs: TFormatSettings;
+begin
+  if FView.CurrentColumnWidth = 0 then Exit;
+  CloseFlatPopups;
+  fs := DefaultFormatSettings;
+  fs.DecimalSeparator := '.';
+  t := FormatFloat('0.##', FView.CurrentColumnWidth / 1440, fs);
+  if not NameDialog(Self, 'Column Width', 'Width of the column in inches', t) then Exit;
+  t := StringReplace(Trim(t), ',', '.', []);
+  if TryStrToFloat(t, v, fs) and (v >= 0.4) and (v <= 20) then FView.SetCurrentColumnWidth(Round(v * 1440))
+  else MessageDlg('Column Width', 'Please give a width in inches, from 0.4.', mtInformation, [mbOK], 0);
+end;
+
+procedure TMainForm.CellShading;
+var
+  scope: Integer;
+  sh: Cardinal;
+  tp0: TTableProps;
+begin
+  if not FView.CurrentTableProps(tp0) then Exit;
+  CloseFlatPopups;
+  scope := 0;
+  sh := 0;
+  if ShadeDialog(Self, scope, sh) then FView.ShadeCells(scope, sh);
+end;
+
 procedure TMainForm.Footnote;
 var
   t: string;

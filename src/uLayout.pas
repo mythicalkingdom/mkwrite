@@ -62,6 +62,7 @@ type
   TBox = record
     Page, X, Y, W, H: Integer;
     Border: Boolean;
+    Shade: Cardinal;         { the background of the cell (the shade of its first paragraph), 0 = none }
     Col: Integer;            { its column }
     First: Integer;          { the first paragraph of its table }
   end;
@@ -561,7 +562,8 @@ begin
   pct := st.LinePercent;
   if pct < 50 then pct := 100;
   bpad := 0;
-  if (st.Borders <> []) or (st.Shade <> 0) then bpad := 5;       { the text keeps off its lines and shading }
+  { in a table cell a shade is the background of the cell (drawn with the cell), so it takes no room }
+  if (st.Borders <> []) or ((st.Shade <> 0) and not FDoc.InTable(i)) then bpad := 5;       { the text keeps off its lines and shading }
   indentL := TwipsToPx(st.LeftIndent) + bpad;
   firstL := TwipsToPx(st.FirstIndent);
   marker := '';
@@ -792,7 +794,7 @@ begin
       Lines[k].BdR := FOrgX + FColW - TwipsToPx(st.RightIndent);
       Lines[k].Bd := st.Borders - [bsTop, bsBottom];
       Lines[k].BdColor := st.BorderColor;
-      Lines[k].Shade := st.Shade;
+      if not FDoc.InTable(i) then Lines[k].Shade := st.Shade;
     end;
     if High(Lines) >= 0 then
     begin
@@ -1398,6 +1400,8 @@ var
       Boxes[bi].W := widths[cc];
       Boxes[bi].H := rowH[row];
       Boxes[bi].Border := tp.Borders;
+      Boxes[bi].Shade := 0;
+      if Length(cells[row][cc]) > 0 then Boxes[bi].Shade := FDoc.ParaStyle(cells[row][cc][0].Para).Shade;
       Boxes[bi].Col := cc;
       Boxes[bi].First := First;
       for t := 0 to High(cells[row][cc]) do

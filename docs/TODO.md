@@ -79,8 +79,11 @@ merge, equations, macros, live fields).
 - Find and replace (done: Edit menu, Ctrl+F, Ctrl+H, F3 / Shift+F3; match case, whole words; Replace All is one undo
   step; the replacement takes the format of the first replaced character). Still open: highlighting all matches,
   search in headers/footers, a search that crosses paragraphs, regular expressions, find by style or format.
-- Tables, beyond the first version (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
-  their text), setting a column width by number, merged cells, cell shading and per-side borders, a table in a table, rows
+- Tables, done since the first version: Table > Column Width... (inches, for the column the caret is in), Cell Shading... (a background for the
+  cell, its row, its column or the table; it is the shade of the cell's paragraphs, drawn as the background of the cell box in the view, PDF
+  and print, and saved with the paragraphs in ODT and DOCX), Select Row and Select Table.
+- Tables, still open (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
+  their text), merged cells, per-side borders and any colour for the shade, selecting a column, a table in a table, rows
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and
   paste of a table (a copy across cells pastes as plain paragraphs), "convert text to table", tab characters in
   cells, vertical alignment, a bold header row by style, a table in headers and footers.

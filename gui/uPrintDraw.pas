@@ -157,6 +157,14 @@ begin
     C.Pen.Style := psSolid;
     C.Pen.Width := Max(1, Round(ScaleX * 0.7));
     for i := 0 to High(Lay.Boxes) do
+      if (Lay.Boxes[i].Page = Page) and (Lay.Boxes[i].Shade <> 0) then
+      begin
+        b := Lay.Boxes[i];
+        C.Brush.Style := bsSolid;
+        C.Brush.Color := RGBToColor((b.Shade shr 16) and $FF, (b.Shade shr 8) and $FF, b.Shade and $FF);
+        C.FillRect(X_(b.X), Y_(b.Y), X_(b.X + b.W), Y_(b.Y + b.H));
+      end;
+    for i := 0 to High(Lay.Boxes) do
       if (Lay.Boxes[i].Page = Page) and Lay.Boxes[i].Border then
       begin
         b := Lay.Boxes[i];

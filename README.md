@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Tables
+
+The Table menu also sets the width of a column in inches, shades a cell, row, column or the whole table, and selects a row or the
+table.
+
 ### Footnotes
 
 Insert > Footnote... adds a numbered note at the caret; the note's text is at the foot of the page. With the caret next to a
