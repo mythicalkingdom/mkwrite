@@ -99,6 +99,7 @@ begin
   Result := TStringList.Create;
   Result.Add(ExtractFilePath(ParamStr(0)) + 'dict');
   Result.Add(ExtractFilePath(ParamStr(0)) + 'dict' + DirectorySeparator + 'hunspell');
+  Result.Add(GetAppConfigDir(False) + 'dict');          { dictionaries of one user, no administrator needed }
   {$IFNDEF WINDOWS}
   Result.Add('/usr/share/hunspell');
   Result.Add('/usr/share/myspell');

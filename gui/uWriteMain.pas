@@ -1158,8 +1158,16 @@ var
 begin
   if SpellLanguage = '' then
   begin
-    ShowMessage('Spell checking needs the Hunspell library and a dictionary for your language (on Debian and Ubuntu: libhunspell and hunspell-en-us, or the package for your language).');
     FMenu.SetChecked(Ord(cmSpell), False);
+    {$IFDEF WINDOWS}
+    if MessageDlg('Spell checking', 'Spell checking is not installed.' + LineEnding + LineEnding +
+      'Download mkwrite-spell-win64.zip (about 2 MB) from the releases page, unzip it into the folder where mkwrite.exe is, ' +
+      'and start mkwrite again. Open the download page now?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+      OpenURL('https://github.com/mythicalkingdom/mkwrite/releases/latest');
+    {$ELSE}
+    ShowMessage('Spell checking is not installed. It needs the Hunspell library and a dictionary for your language. ' +
+      'On Debian and Ubuntu: sudo apt install libhunspell-1.7-0 hunspell-en-us (or the dictionary of your language), then start mkwrite again.');
+    {$ENDIF}
     Exit;
   end;
   FSpell := not FSpell;

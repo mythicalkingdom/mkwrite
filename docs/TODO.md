@@ -20,8 +20,9 @@ merge, equations, macros, live fields).
 3. **Spell check.** Done on Linux (`src/uSpell.pas`): Hunspell loaded at run time if present (so nothing breaks without it), its
    dictionaries from /usr/share/hunspell and friends; red squiggles under unknown words (not the word being typed; numbers, addresses,
    CAPITALS and one-letter words are skipped), right-click gives suggestions, Add to Dictionary (`dictionary.txt` in the settings
-   folder) and Ignore All; View > Check Spelling and Spelling Language.... Still open: Windows (needs `libhunspell.dll` and a `dict`
-   folder with .dic/.aff files next to the program, so the installer has to bring them; the loader already looks there), a Next
+   folder) and Ignore All; View > Check Spelling and Spelling Language.... Windows: an optional download, `build/mkwrite-spell-win64.zip` from `tools/make-spell-pack.sh` (MSYS2's Hunspell 1.7.6 and the en_US
+   dictionary, 1.5 MB; attach it to each release), unzipped next to mkwrite.exe; View > Check Spelling offers the download page when it is
+   missing. Tested under Wine, not on a real Windows. Still open: a Next
    Misspelling key (F7), several languages in one document (a language per style or run), checking headers and footers.
 4. **Text color and highlight** on the toolbar and the Format menu (colors can be set in styles now, not on selected text).
 5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
