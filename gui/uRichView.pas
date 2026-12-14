@@ -72,6 +72,7 @@ type
     procedure RenderBitmap;
     procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs; Scale: Double = 1.0);
     function Zs(v: Integer): Integer;           { a layout length on the screen }
+    function ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;   { screen x of a position, measured as the text is drawn }
     function VW: Integer;                       { the view's size in layout pixels }
     function VH: Integer;
     procedure SetZoom(v: Integer);
@@ -715,6 +716,25 @@ begin
   Result := FLayout.XOfPos(L, off);
 end;
 
+{ the text is drawn in the zoomed font, whose width is not exactly the layout width times the zoom: the selection follows the drawing }
+function TRichView.ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;
+var
+  n: Integer;
+begin
+  Result := Zs(pl + L.X0);
+  for n := 0 to High(L.Segs) do
+    if off <= L.Segs[n].EndOff then
+    begin
+      Result := Zs(pl + L.X0 + L.Segs[n].X);
+      if off <= L.Segs[n].StartOff then Exit;
+      if L.Segs[n].IsField then Exit(Zs(pl + L.X0 + L.Segs[n].X + L.Segs[n].W));
+      BmpFont(FBmp, L.Segs[n].Attrs, FZ);
+      Exit(Result + FBmp.TextSize(UTF8Encode(Copy(L.Segs[n].Text, 1, off - L.Segs[n].StartOff))).cx);
+    end;
+  if Length(L.Segs) > 0 then
+    Result := Zs(pl + L.X0 + L.Segs[High(L.Segs)].X + L.Segs[High(L.Segs)].W);
+end;
+
 function TRichView.LineEndCaret(const L: TLine): Integer;
 begin
   Result := FLayout.LineEndCaret(L);
@@ -816,10 +836,10 @@ begin
       hi := L.EndOff;
       if L.Para = sa.Para then lo := Max(lo, sa.Offset);
       if L.Para = sb.Para then hi := Min(hi, sb.Offset);
-      x1 := pl + L.X0 + XOfPos(L, lo);
-      x2 := pl + L.X0 + XOfPos(L, hi);
-      if L.Last and (L.Para < sb.Para) then Inc(x2, 6);   { the paragraph mark is selected }
-      if x2 > x1 then FBmp.FillRect(Zs(x1), Zs(ly), Zs(x2), Zs(ly + L.H), PixA(Theme.Accent, 70), dmDrawWithTransparency);
+      x1 := ZXOfPos(L, lo, pl);
+      x2 := ZXOfPos(L, hi, pl);
+      if L.Last and (L.Para < sb.Para) then Inc(x2, Zs(6));   { the paragraph mark is selected }
+      if x2 > x1 then FBmp.FillRect(x1, Zs(ly), x2, Zs(ly + L.H), PixA(Theme.Accent, 70), dmDrawWithTransparency);
     end;
     if L.Marker <> '' then
     begin
