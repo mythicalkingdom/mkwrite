@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build everything for a release on this machine and publish it on GitHub:
 #   tools/release.sh -n    dry run: build the .deb and the Windows installer, publish nothing
-#   tools/release.sh       the same, then tag v<VERSION>, push the tag and create the GitHub release with both files
+#   tools/release.sh       the same, then tag v<VERSION>, push the tag and create the GitHub release with both files and the spell-check pack
 # VERSION is the one in src/uVersion.pas. Run it from a clean main that has been pushed. Needs what `make deb` (Lazarus,
 # BGRABitmap, BGRAControls), `make installer` (see installer/README.md) and the `gh` command (logged in) need.
 set -e
@@ -14,6 +14,7 @@ TAG=v$VERSION
 ARCH=$(dpkg --print-architecture)
 DEB=build/mkwrite_${VERSION}_${ARCH}.deb
 SETUP=installer/Output/mkwrite-${VERSION}-setup.exe
+SPELL=build/mkwrite-spell-win64.zip      # made by tools/make-spell-pack.sh (it downloads, so it is not run here); the same file goes with every release
 
 if [ "$DRY" = no ]; then
   command -v gh > /dev/null || { echo "the gh command is needed"; exit 1; }
@@ -31,10 +32,11 @@ make deb > /dev/null
 make installer > /dev/null
 [ -f "$DEB" ] || { echo "missing $DEB"; exit 1; }
 [ -f "$SETUP" ] || { echo "missing $SETUP"; exit 1; }
-ls -l "$DEB" "$SETUP"
+[ -f "$SPELL" ] || { echo "missing $SPELL: run tools/make-spell-pack.sh first"; exit 1; }
+ls -l "$DEB" "$SETUP" "$SPELL"
 
 if [ "$DRY" = yes ]; then echo "dry run: nothing published"; exit 0; fi
 git tag -a "$TAG" -m "mkwrite $VERSION"
 git push origin "$TAG"
-gh release create "$TAG" "$DEB" "$SETUP" --title "$TAG" --generate-notes
+gh release create "$TAG" "$DEB" "$SETUP" "$SPELL" --title "$TAG" --generate-notes
 echo "published $TAG"

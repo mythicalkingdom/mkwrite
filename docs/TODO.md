@@ -20,7 +20,7 @@ merge, equations, macros, live fields).
    dictionaries from /usr/share/hunspell and friends; red squiggles under unknown words (not the word being typed; numbers, addresses,
    CAPITALS and one-letter words are skipped), right-click gives suggestions, Add to Dictionary (`dictionary.txt` in the settings
    folder) and Ignore All; View > Check Spelling and Spelling Language.... Windows: an optional download, `build/mkwrite-spell-win64.zip` from `tools/make-spell-pack.sh` (MSYS2's Hunspell 1.7.6 and the en_US
-   dictionary, 1.5 MB; attach it to each release), unzipped next to mkwrite.exe; View > Check Spelling offers the download page when it is
+   dictionary, 1.5 MB; tools/release.sh attaches it to each release), unzipped next to mkwrite.exe; View > Check Spelling offers the download page when it is
    missing. Tested under Wine, not on a real Windows. F7 and Shift+F7 (View > Next / Previous Misspelling) select the next or previous misspelled word, round the end of the document. Still open: several languages in one document (a language per style or run), checking headers and footers.
 4. **Text color and highlight.** Done: toolbar buttons (A, ab) and Format > Text Color..., Highlight... open a palette (28 colors,
    Automatic / No Highlight, More Colors...). Highlight is a character property of its own (`cfHighlight`; ODT `fo:background-color`,
