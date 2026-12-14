@@ -188,6 +188,7 @@ end;
 function PPrInner(const P: TParaProps; const NumPr: string; Outline: Integer): string;
 var
   s: string;
+  i: Integer;
 begin
   Result := '';
   if pfKeep in P.Has then
@@ -195,6 +196,26 @@ begin
   if pfBreak in P.Has then
     if P.V.BreakBefore then Result := Result + '<w:pageBreakBefore/>' else Result := Result + '<w:pageBreakBefore w:val="0"/>';
   Result := Result + NumPr;
+  if pfTabs in P.Has then
+  begin
+    if Length(P.V.Tabs) = 0 then
+      Result := Result + '<w:tabs/>'
+    else
+    begin
+      Result := Result + '<w:tabs>';
+      for i := 0 to High(P.V.Tabs) do
+      begin
+        case P.V.Tabs[i].Align of
+          taCenter: s := 'center';
+          taRight: s := 'right';
+          taDecimal: s := 'decimal';
+        else s := 'left';
+        end;
+        Result := Result + '<w:tab w:val="' + s + '" w:pos="' + IntToStr(P.V.Tabs[i].Pos) + '"/>';
+      end;
+      Result := Result + '</w:tabs>';
+    end;
+  end;
   s := '';
   if pfBefore in P.Has then s := s + ' w:before="' + IntToStr(P.V.SpaceBefore) + '"';
   if pfAfter in P.Has then s := s + ' w:after="' + IntToStr(P.V.SpaceAfter) + '"';

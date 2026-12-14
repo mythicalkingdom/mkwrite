@@ -9,6 +9,7 @@ var
   k: Integer;
   pa: TPara;
   tb: TTableProps;
+  tpr: TParaProps;
 
 procedure Check(c: Boolean; const msg: string);
 begin
@@ -61,6 +62,12 @@ begin
   Check(w.Count = 0, 'no warnings: ' + w.CommaText);
 
   { the same document written as .docx and read again }
+  tpr := Default(TParaProps);
+  Include(tpr.Has, pfTabs);
+  SetLength(tpr.V.Tabs, 2);
+  tpr.V.Tabs[0].Pos := 2160; tpr.V.Tabs[0].Align := taRight;
+  tpr.V.Tabs[1].Pos := 4320; tpr.V.Tabs[1].Align := taDecimal;
+  d.ApplyPara(3, 3, tpr);
   SaveDocx(d, 'build/test/roundtrip.docx');
   e := TRichDoc.Create;
   w.Clear;
@@ -70,6 +77,8 @@ begin
   Check(e.ParaStyleName(0) = 'Heading 1', 'round trip: styles');
   Check((e.ParaStyle(6).ListKind = lkBullet) and (e.ParaStyle(6).ListLevel = 1) and (e.ParaStyle(7).ListKind = lkNumber), 'round trip: lists');
   Check(e.ParaStyle(9).ListStart = 1, 'round trip: a list restarts');
+  Check((Length(e.ParaStyle(3).Tabs) = 2) and (e.ParaStyle(3).Tabs[0].Pos = 2160) and (e.ParaStyle(3).Tabs[0].Align = taRight) and
+        (e.ParaStyle(3).Tabs[1].Align = taDecimal) and (Length(e.ParaStyle(2).Tabs) = 0), 'round trip: tab stops');
   Check((e.ParaAt(2).Runs[1].Fmt.Link = 'http://example.org/') and (e.ParaAt(2).Runs[3].Fmt.Link = '#target') and (e.ParaAt(3).Bookmark = 'target'), 'round trip: links and bookmark');
   Check((e.ParaAt(1).Runs[5].Fmt.Props.SizeHalfPt = 40) and (e.ParaAt(1).Runs[5].Fmt.Props.Color = $FF0000), 'round trip: direct formatting');
   Check((e.ParaAt(11).Cell.Table > 0) and (e.TableProps(11).HeaderRows = 1) and (Length(e.TableProps(11).Cols) = 3) and (e.TableProps(11).Cols[1] = 2000), 'round trip: table');

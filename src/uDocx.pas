@@ -43,6 +43,8 @@ type
     Left, Right, First, Before, After, Line: Integer;
     Keep, Break: Integer;                    { -1 not set }
     NumId, Ilvl: Integer;                    { Unset }
+    Tabs: TTabArray;                         { stops set here }
+    Clears: array of Integer;                { positions cleared here (w:tab w:val="clear") }
   end;
 
   TSty = record
@@ -265,6 +267,7 @@ begin
   P.Left := Unset; P.Right := Unset; P.First := Unset; P.Before := Unset; P.After := Unset; P.Line := Unset;
   P.Keep := -1; P.Break := -1;
   P.NumId := Unset; P.Ilvl := Unset;
+  P.Tabs := nil; P.Clears := nil;
 end;
 
 { Over wins where it says something }
@@ -280,6 +283,8 @@ begin
 end;
 
 procedure MergeP(var P: TPFmt; const O: TPFmt);
+var
+  i, j, k: Integer;
 begin
   if O.Align <> Unset then P.Align := O.Align;
   if O.Left <> Unset then P.Left := O.Left;
@@ -292,6 +297,20 @@ begin
   if O.Break >= 0 then P.Break := O.Break;
   if O.NumId <> Unset then P.NumId := O.NumId;
   if O.Ilvl <> Unset then P.Ilvl := O.Ilvl;
+  { tab stops add up through the style chain; a clear removes one set further down }
+  for i := 0 to High(O.Clears) do
+  begin
+    k := 0;
+    for j := 0 to High(P.Tabs) do
+      if P.Tabs[j].Pos <> O.Clears[i] then begin P.Tabs[k] := P.Tabs[j]; Inc(k); end;
+    SetLength(P.Tabs, k);
+  end;
+  for i := 0 to High(O.Tabs) do
+  begin
+    SetLength(P.Tabs, Length(P.Tabs) + 1);
+    P.Tabs[High(P.Tabs)] := O.Tabs[i];
+  end;
+  SortTabs(P.Tabs);
 end;
 
 function SameFmt(const A, B: TFmt): Boolean;
@@ -514,6 +533,34 @@ begin
       if Av(c, 'after') <> '' then P.After := IntOf(Av(c, 'after'), 0);
       if (Av(c, 'line') <> '') and ((Av(c, 'lineRule') = '') or (Av(c, 'lineRule') = 'auto')) then
         P.Line := IntOf(Av(c, 'line'), 240) * 100 div 240;
+    end
+    else if t = 'tabs' then
+    begin
+      x := c.FirstChild;
+      while x <> nil do
+      begin
+        if Loc(x) = 'tab' then
+        begin
+          v := LowerCase(Av(x, 'val'));
+          h := IntOf(Av(x, 'pos'), -1);
+          if h >= 0 then
+            if v = 'clear' then
+            begin
+              SetLength(P.Clears, Length(P.Clears) + 1);
+              P.Clears[High(P.Clears)] := h;
+            end
+            else if v <> 'bar' then
+            begin
+              SetLength(P.Tabs, Length(P.Tabs) + 1);
+              P.Tabs[High(P.Tabs)].Pos := h;
+              if v = 'center' then P.Tabs[High(P.Tabs)].Align := taCenter
+              else if (v = 'right') or (v = 'end') then P.Tabs[High(P.Tabs)].Align := taRight
+              else if v = 'decimal' then P.Tabs[High(P.Tabs)].Align := taDecimal
+              else P.Tabs[High(P.Tabs)].Align := taLeft;
+            end;
+        end;
+        x := x.NextSibling;
+      end;
     end
     else if t = 'keepNext' then P.Keep := IsOn(c)
     else if t = 'pageBreakBefore' then P.Break := IsOn(c)
@@ -1378,6 +1425,7 @@ begin
         if (p.P.After <> Unset) and (p.P.After <> FBodyP.After) then begin Include(pr.Has, pfAfter); pr.V.SpaceAfter := p.P.After; end;
         if (p.P.Line <> Unset) and (p.P.Line <> FBodyP.Line) and (p.P.Line > 0) then begin Include(pr.Has, pfLine); pr.V.LinePercent := p.P.Line; end;
       end;
+      if Length(p.P.Tabs) > 0 then begin Include(pr.Has, pfTabs); pr.V.Tabs := Copy(p.P.Tabs); end;
       if p.P.Break = 1 then begin Include(pr.Has, pfBreak); pr.V.BreakBefore := True; end;
       if p.P.Keep = 1 then begin Include(pr.Has, pfKeep); pr.V.KeepNext := True; end;
       if level > 0 then
