@@ -13,6 +13,7 @@ uses SysUtils, Math, uRich;
 
 const
   FloatGap = 12;         { the room between a floating picture and the text beside it }
+  NoteGapH = 12;         { room above the footnotes of a page, with the rule that sets them off }
   FloatGapV = 6;         { and below it }
 
 type
@@ -80,8 +81,18 @@ type
     Side: TImageWrap;
   end;
 
+  { a footnote as placed: on Page, its lines (Y from the top of the text, X0 from the text area's left edge) start at Top }
+  TNoteBox = record
+    Page, No, Para, Offset: Integer;
+    Text: string;
+    Lines: TLineArray;
+    H, Top: Integer;
+  end;
+
   TLayout = class
   private
+    FNoteList: array of TNoteBox;   { the footnotes of the document in order, with their lines; Page and Top are set after a pass }
+    FReserve: array of Integer;     { per page: how much room the footnotes there take at the foot of the page }
     FCarry: TCarry;              { a floating picture the following paragraphs still wrap around }
     FUseCarry: Boolean;          { the paragraph just laid out wraps around the carried picture, for FCarryRem pixels }
     FCarryRem: Integer;
@@ -100,6 +111,10 @@ type
     FCount: array[0..MaxListLevel] of Integer;      { list numbering: items so far at each level }
     FKind: array[0..MaxListLevel] of TListKind;     { and what kind of list they are in }
     FPrev: array[0..MaxListLevel] of Integer;       { the count a list at that level ended with: a later list can go on from it }
+    function NoteNo(Para, Offset: Integer): Integer;
+    function PageBottom: Integer;
+    procedure BuildNotes;
+    procedure RunPass;
     function FieldText(k: TFieldKind): UnicodeString;
     procedure StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
     function HasFloatRun(i: Integer): Boolean;
@@ -115,6 +130,8 @@ type
   public
     Lines: TLineArray;
     Boxes: array of TBox;         { the cells of tables }
+    Notes: array of TNoteBox;     { the footnotes as placed, with the page each is on }
+    NoteSep: array of Integer;    { per page: the top of the foot of the page where the footnotes are, or 0 when there are none }
     Floats: array of TFloatBox;   { floating pictures: each sits at the top of its paragraph, text of that paragraph wraps beside it }
     ParaFirst: array of Integer;  { index of each paragraph's first line }
     PageCount: Integer;
@@ -678,12 +695,22 @@ begin
       SetLength(atoms, Length(atoms) + 1);
       with atoms[High(atoms)] do
       begin
-        Text := FieldText(R.Fmt.Field);
+        if R.Fmt.Field = fkNote then
+        begin
+          Text := UnicodeString(IntToStr(NoteNo(i, base)));
+          Attrs := FDoc.ResolveRun(i, j);
+          Include(Attrs.Flags, ffSuper);
+          Attrs := ScriptAttrs(Attrs);
+        end
+        else
+        begin
+          Text := FieldText(R.Fmt.Field);
+          Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
+        end;
         Start := base;
         SrcLen := Length(R.Text);
         IsField := True;
         Link := R.Fmt.Link;
-        Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
       end;
       Inc(base, Length(R.Text));
       Continue;
@@ -889,7 +916,137 @@ begin
   end;
 end;
 
+function TLayout.NoteNo(Para, Offset: Integer): Integer;
+var
+  k: Integer;
+begin
+  for k := 0 to High(FNoteList) do
+    if (FNoteList[k].Para = Para) and (FNoteList[k].Offset = Offset) then Exit(FNoteList[k].No);
+  Result := 0;
+end;
+
+function TLayout.PageBottom: Integer;
+begin
+  Result := PageH - MarginB;
+  if FPage <= High(FReserve) then Dec(Result, FReserve[FPage]);
+end;
+
+{ find the footnotes and lay out the text of each; their page comes later }
+procedure TLayout.BuildNotes;
+var
+  i, j, off, n: Integer;
+  d: TRichDoc;
+  ls: TLineArray;
+  h: Integer;
+  R: TRun;
+  np: TCharProps;
+begin
+  FNoteList := nil;
+  np := Default(TCharProps);
+  np.Has := [cfSize];
+  np.SizeHalfPt := 20;
+  if Flat then Exit;
+  n := 0;
+  for i := 0 to FDoc.ParaCount - 1 do
+  begin
+    off := 0;
+    for j := 0 to High(FDoc.ParaAt(i).Runs) do
+    begin
+      R := FDoc.ParaAt(i).Runs[j];
+      if R.Fmt.Field = fkNote then
+      begin
+        Inc(n);
+        SetLength(FNoteList, n);
+        with FNoteList[n - 1] do
+        begin
+          No := n;
+          Para := i;
+          Offset := off;
+          Text := R.Fmt.Note;
+          Page := 0;
+        end;
+        { the note is its own small document, a size smaller than the text }
+        d := TRichDoc.Create;
+        try
+          d.PageSetup := FDoc.PageSetup;
+          d.SetPlainText(UnicodeString(IntToStr(n) + ' ' + R.Fmt.Note));
+          d.ApplyChar(DocPos(0, 0), DocPos(0, d.ParaLength(0)), np, []);
+          StoryLayout(d, 0, 0, ls, h);
+        finally
+          d.Free;
+        end;
+        FNoteList[n - 1].Lines := ls;
+        FNoteList[n - 1].H := h;
+      end;
+      Inc(off, Length(R.Text));
+    end;
+  end;
+end;
+
 procedure TLayout.Run;
+var
+  pass, p, k, n, t, need: Integer;
+  changed: Boolean;
+  Used: array of Integer;
+begin
+  BuildNotes;
+  FReserve := nil;
+  Notes := nil;
+  NoteSep := nil;
+  for pass := 0 to 5 do
+  begin
+    RunPass;
+    if Length(FNoteList) = 0 then Break;
+    { which page is each marker on; the room each page needs for its notes }
+    Used := nil;
+    SetLength(Used, PageCount + 1);
+    for k := 0 to High(FNoteList) do
+    begin
+      FNoteList[k].Page := 0;
+      for n := 0 to High(Lines) do
+        if (Lines[n].Para = FNoteList[k].Para) and not Lines[n].Repeated and (Lines[n].StartOff <= FNoteList[k].Offset) and
+           ((FNoteList[k].Offset < Lines[n].EndOff) or (Lines[n].Last and (FNoteList[k].Offset <= Lines[n].EndOff))) then
+        begin
+          FNoteList[k].Page := Lines[n].Page;
+          Break;
+        end;
+      if FNoteList[k].Page > High(Used) then Continue;
+      if Used[FNoteList[k].Page] = 0 then Inc(Used[FNoteList[k].Page], NoteGapH);
+      Inc(Used[FNoteList[k].Page], FNoteList[k].H);
+    end;
+    changed := False;
+    if Length(FReserve) < Length(Used) then SetLength(FReserve, Length(Used));
+    for p := 0 to High(Used) do
+    begin
+      { never more than most of the page; and the room only grows, so that the passes settle }
+      need := Min(Used[p], (PageH - MarginT - MarginB) * 3 div 5);
+      if need > FReserve[p] then begin FReserve[p] := need; changed := True; end;
+    end;
+    if not changed then Break;
+  end;
+  { where the notes go: stacked at the foot of the page, the first at the top }
+  SetLength(NoteSep, PageCount);
+  Notes := nil;
+  for p := 0 to PageCount - 1 do
+  begin
+    t := 0;
+    for k := 0 to High(FNoteList) do
+      if FNoteList[k].Page = p then Inc(t, FNoteList[k].H);
+    if t = 0 then Continue;
+    NoteSep[p] := PageH - MarginB - t - NoteGapH + 4;
+    t := NoteSep[p] + NoteGapH - 4;
+    for k := 0 to High(FNoteList) do
+      if FNoteList[k].Page = p then
+      begin
+        FNoteList[k].Top := t;
+        Inc(t, FNoteList[k].H);
+        SetLength(Notes, Length(Notes) + 1);
+        Notes[High(Notes)] := FNoteList[k];
+      end;
+  end;
+end;
+
+procedure TLayout.RunPass;
 var
   i, j, k, n, tf, tl, attempt, sLines, sBoxes, sFloats, sPage, sCol, sY: Integer;
   starts: array of Integer;
@@ -1061,7 +1218,7 @@ var
 begin
   st := FDoc.ParaStyle(i);
   n := Length(Lines);
-  bottom := PageH - MarginB;
+  bottom := PageBottom;
   if st.BreakBefore and FHasContent then NewPageForced
   else if st.ColBreak and FHasContent then NewPage;
   Inc(FCurY, TwipsToPx(st.SpaceBefore));
@@ -1084,6 +1241,7 @@ begin
   while idx < n do
   begin
     { how many of the remaining lines fit on this page }
+    bottom := PageBottom;
     f := 0;
     y := FCurY;
     while (idx + f < n) and (y + Lines[idx + f].H <= bottom) do
@@ -1335,7 +1493,7 @@ begin
   FillChar(FCount, SizeOf(FCount), 0);
   FillChar(FKind, SizeOf(FKind), 0);
   FillChar(FPrev, SizeOf(FPrev), 0);
-  bottom := PageH - MarginB;
+  bottom := PageBottom;
   hdr := tp.HeaderRows;
   if (hdr < 0) or (hdr >= nrows) then hdr := 0;
   if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPageForced
@@ -1343,6 +1501,7 @@ begin
   if FHasContent then Inc(FCurY, TableGap);      { air between the text above and the table }
   for r := 0 to nrows - 1 do
   begin
+    bottom := PageBottom;
     if (FCurY + rowH[r] > bottom) and FHasContent then
     begin
       NewPage;

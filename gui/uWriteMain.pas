@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -136,6 +136,7 @@ type
     procedure DoPrint(PreviewFirst: Boolean);
     procedure NewFromTemplate;
     procedure ParaBorders;
+    procedure Footnote;
     procedure SaveAsTemplate;
     procedure InsertPageNumber;
     procedure SymbolInserted(const S: UnicodeString);
@@ -369,6 +370,7 @@ begin
   Item('Table of Contents...', cmInsertToc);
   Item('Update Table of Contents', cmUpdateToc, VK_F9);
   FMenu.AddSep;
+  Item('Footnote...', cmFootnote);
   Item('Horizontal Line', cmHLine);
   Item('Page Number', cmPageNumber);
   Item('Date', cmDate);
@@ -499,6 +501,7 @@ begin
         ViewState(nil);
       end;
     cmHLine: FView.InsertHorizontalLine;
+    cmFootnote: Footnote;
     cmBorders: ParaBorders;
     cmNewTemplate: NewFromTemplate;
     cmSaveTemplate: SaveAsTemplate;
@@ -1590,6 +1593,19 @@ begin
 end;
 
 { File > New from Template: a new tab that starts as a copy of a built-in or saved template, and is not saved under the template's name }
+{ a new footnote at the caret; with the caret by a marker, change that one (no text takes it away) }
+procedure TMainForm.Footnote;
+var
+  t: string;
+  had: Boolean;
+begin
+  CloseFlatPopups;
+  had := FView.NoteAtCaret(t);
+  if not NameDialog(Self, 'Footnote', 'Text of the footnote', t) then Exit;
+  if had then FView.SetNoteAtCaret(t)
+  else if t <> '' then FView.InsertFootnote(t);
+end;
+
 procedure TMainForm.ParaBorders;
 var
   sides: TBorderSides;

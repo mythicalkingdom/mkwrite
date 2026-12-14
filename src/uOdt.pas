@@ -678,7 +678,7 @@ var
     i, j: Integer;
     P: TPara;
     R: TRun;
-    pel, e, target, fe, container, linkEl, host: TDOMElement;
+    pel, e, target, fe, nb, container, linkEl, host: TDOMElement;
     linkURL: string;
     pname, tname, ftag: string;
     prevSpace: Boolean;
@@ -829,6 +829,17 @@ var
         if R.Fmt.Image <> 0 then
         begin
           WriteImage(target, R.Fmt);
+          prevSpace := False;
+        end
+        else if R.Fmt.Field = fkNote then
+        begin
+          fe := NewEl(cd, target, 'text:note');
+          fe.SetAttribute('text:note-class', 'footnote');
+          nb := NewEl(cd, fe, 'text:note-citation');
+          nb.AppendChild(cd.CreateTextNode('1'));
+          nb := NewEl(cd, fe, 'text:note-body');
+          nb := NewEl(cd, nb, 'text:p');
+          nb.AppendChild(cd.CreateTextNode(W(R.Fmt.Note)));
           prevSpace := False;
         end
         else if R.Fmt.Field <> fkNone then
@@ -1878,6 +1889,7 @@ var
       k, cnt: Integer;
       tag: string;
       ff: TRunFormat;
+      nn: TDOMNode;
     begin
       c := node.FirstChild;
       while c <> nil do
@@ -1922,6 +1934,20 @@ var
                 Emit(' ', f);
                 prevSpace := True;
                 lineBreak := True;
+              end
+              else if (tag = 'text:note') and (Attr(TDOMElement(c), 'text:note-class') <> 'endnote') then
+              begin
+                ff := f;
+                ff.Field := fkNote;
+                ff.Note := '';
+                nn := c.FirstChild;
+                while nn <> nil do
+                begin
+                  if TagOf(nn) = 'text:note-body' then ff.Note := Trim(UTF8Encode(nn.TextContent));
+                  nn := nn.NextSibling;
+                end;
+                Emit(UnicodeString(FieldChar), ff);
+                prevSpace := False;
               end
               else if (tag = 'text:note') or (tag = 'office:annotation') then Warn('notes and comments were skipped')
               else if tag = 'draw:frame' then Frame(TDOMElement(c), f)

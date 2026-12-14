@@ -59,6 +59,7 @@ type
   private
     FDoc: TRichDoc;
     FRels: array of TRelItem;
+    FNotes: array of string;        { the footnotes written so far (id = index + 1) }
     FNext: Integer;
     FImages: array of Integer;           { the pictures used: AddImage numbers }
     FAbs: array of TAbs;
@@ -482,6 +483,13 @@ begin
   if R.Fmt.Image > 0 then begin WriteImage(R, o); Exit; end;
   rp := RPrInner(R.Fmt.Style, R.Fmt.Props);
   if rp <> '' then rp := '<w:rPr>' + rp + '</w:rPr>';
+  if R.Fmt.Field = fkNote then
+  begin
+    SetLength(FNotes, Length(FNotes) + 1);
+    FNotes[High(FNotes)] := R.Fmt.Note;
+    o.Add('<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="' + IntToStr(Length(FNotes)) + '"/></w:r>');
+    Exit;
+  end;
   if R.Fmt.Field <> fkNone then
   begin
     if R.Fmt.Field = fkPage then t := ' PAGE ' else t := ' NUMPAGES ';
@@ -717,7 +725,7 @@ var
   body: TOut;
   z: TZipper;
   keep: TList;
-  docXml, relsXml, ct, settings: string;
+  docXml, relsXml, ct, settings, nx: string;
   hdr: array[0..5] of string;
   hd: array[0..5] of TRichDoc;
   parts: array[0..5] of string;
@@ -728,6 +736,7 @@ var
   names: array[0..5] of string;
 begin
   FDoc := Doc;
+  FNotes := nil;
   FNext := 0;
   FBm := 0;
   FDocPr := 0;
@@ -767,7 +776,9 @@ begin
     numXml := Numbering;
     settings := XmlHead + '<w:settings ' + NS + '>';
     if pg.OddEven then settings := settings + '<w:evenAndOddHeaders/>';
+    if Length(FNotes) > 0 then settings := settings + '<w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr>';
     settings := settings + '</w:settings>';
+    if Length(FNotes) > 0 then Rel('footnotes', 'footnotes.xml', False);
     relsXml := XmlHead + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
     for i := 0 to High(FRels) do
     begin
@@ -788,6 +799,7 @@ begin
       if parts[i] <> '' then
         if i < 3 then ct := ct + '<Override PartName="/word/' + names[i] + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>'
         else ct := ct + '<Override PartName="/word/' + names[i] + '" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>';
+    if Length(FNotes) > 0 then ct := ct + '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>';
     ct := ct + '</Types>';
     PutZip(z, '[Content_Types].xml', ct, keep);
     PutZip(z, '_rels/.rels', XmlHead + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
@@ -796,6 +808,16 @@ begin
     PutZip(z, 'word/styles.xml', stylesXml, keep);
     PutZip(z, 'word/numbering.xml', numXml, keep);
     PutZip(z, 'word/settings.xml', settings, keep);
+    if Length(FNotes) > 0 then
+    begin
+      nx := XmlHead + '<w:footnotes ' + NS + '><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+        '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>';
+      for i := 0 to High(FNotes) do
+        nx := nx + '<w:footnote w:id="' + IntToStr(i + 1) + '"><w:p><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r>' +
+          '<w:r><w:t xml:space="preserve"> ' + EscA(FNotes[i]) + '</w:t></w:r></w:p></w:footnote>';
+      nx := nx + '</w:footnotes>';
+      PutZip(z, 'word/footnotes.xml', nx, keep);
+    end;
     PutZip(z, 'word/_rels/document.xml.rels', relsXml, keep);
     for i := 0 to 5 do
       if parts[i] <> '' then PutZip(z, 'word/' + names[i], parts[i], keep);

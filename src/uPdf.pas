@@ -166,6 +166,7 @@ type
     property Targets: TStringList read FTargets write FTargets;
     procedure Begin_(Width, Height: Integer);
     procedure Lines(const Arr: TLineArray; ox, oy: Integer);
+    procedure Rule(x, y, w: Integer);
     procedure Box(const B: TBox);
     procedure FloatPic(const F: TFloatBox);
   end;
@@ -252,6 +253,12 @@ begin
   FPage.DrawLine(x2, y1, x2, y2, 0.5);
   FPage.DrawLine(x2, y2, x1, y2, 0.5);
   FPage.DrawLine(x1, y2, x1, y1, 0.5);
+end;
+
+procedure TPageWriter.Rule(x, y, w: Integer);
+begin
+  FPage.SetColor($5A5A5A, True);
+  FPage.DrawLine(x * PxToPt, y * PxToPt, (x + w) * PxToPt, y * PxToPt, 0.5);
 end;
 
 procedure TPageWriter.Lines(const Arr: TLineArray; ox, oy: Integer);
@@ -479,6 +486,12 @@ begin
       begin
         Lay.FooterLines(pg + 1, Lay.PageCount, ls, h);
         W.Lines(ls, Lay.MarginL, Lay.PageH - TwipsToPx(ps.FooterDistance) - h);
+      end;
+      if (pg <= High(Lay.NoteSep)) and (Lay.NoteSep[pg] > 0) then
+      begin
+        W.Rule(Lay.MarginL, Lay.NoteSep[pg], (Lay.PageW - Lay.MarginL - Lay.MarginR) div 3);
+        for i := 0 to High(Lay.Notes) do
+          if Lay.Notes[i].Page = pg then W.Lines(Lay.Notes[i].Lines, Lay.MarginL, Lay.Notes[i].Top);
       end;
     end;
     ms := TMemoryStream.Create;

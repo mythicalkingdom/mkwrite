@@ -111,6 +111,7 @@ type
     Doc: TRichDoc;
     Css: Boolean;
     Out: string;
+    Notes: array of string;             { the footnotes met so far, for the end of the page }
     ListKinds: array of TListKind;      { the open lists, outermost first }
     ListKeys: array of string;          { and the look of each (format or bullet), a different look is another list }
     procedure Put(const s: string);
@@ -297,6 +298,13 @@ begin
   for j := 0 to Doc.RunCount(i) - 1 do
   begin
     r := Doc.Run(i, j);
+    if r.Fmt.Field = fkNote then
+    begin
+      SetLength(Notes, Length(Notes) + 1);
+      Notes[High(Notes)] := r.Fmt.Note;
+      Result := Result + '<sup id="fnref' + IntToStr(Length(Notes)) + '"><a href="#fn' + IntToStr(Length(Notes)) + '">' + IntToStr(Length(Notes)) + '</a></sup>';
+      Continue;
+    end;
     if r.Fmt.Field <> fkNone then Continue;
     if (r.Text = '') and (r.Fmt.Image = 0) then Continue;
     if linkOpen and (r.Fmt.Link <> link) then begin Result := Result + '</a>'; linkOpen := False; end;
@@ -546,6 +554,7 @@ end;
 function HtmlFromDoc(Doc: TRichDoc; Css: Boolean; const Title: string): string;
 var
   e: TExporter;
+  k: Integer;
 begin
   e := TExporter.Create;
   try
@@ -555,6 +564,12 @@ begin
     if Css then e.Out := e.Out + '<style>'#10 + e.StyleSheetCss + '</style>'#10;
     e.Out := e.Out + '</head>'#10'<body>'#10;
     e.EmitRange(0, Doc.ParaCount - 1, False);
+    if Length(e.Notes) > 0 then
+    begin
+      e.Out := e.Out + '<hr>'#10;
+      for k := 0 to High(e.Notes) do
+        e.Out := e.Out + '<p id="fn' + IntToStr(k + 1) + '"><sup>' + IntToStr(k + 1) + '</sup> ' + Esc(e.Notes[k]) + ' <a href="#fnref' + IntToStr(k + 1) + '">&#8617;</a></p>'#10;
+    end;
     e.Out := e.Out + '</body>'#10'</html>'#10;
     Result := e.Out;
   finally

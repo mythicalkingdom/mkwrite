@@ -203,6 +203,20 @@ begin
   d.Free;
   e.Free;
 
+  { footnotes }
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two');
+  d.InsertNote(DocPos(0, 3), 'First note');
+  d.InsertNote(DocPos(1, 3), 'Second & <last>');
+  SaveDocx(d, 'build/test/fn.docx');
+  e := TRichDoc.Create;
+  ImportDocx(e, 'build/test/fn.docx', w);
+  Check((e.Run(0, 1).Fmt.Field = fkNote) and (e.Run(0, 1).Fmt.Note = 'First note'), 'a footnote comes back from DOCX');
+  Check(e.Run(1, 1).Fmt.Note = 'Second & <last>', 'with its text, characters escaped');
+  Check(e.ParaText(0) = 'one#', 'one character for the marker');
+  d.Free;
+  e.Free;
+
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);
 end.

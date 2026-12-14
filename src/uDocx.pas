@@ -64,6 +64,7 @@ type
     Image: Integer;                          { > 0: the image of this document (AddImage numbers) }
     ImgW, ImgH: Integer;
     Field: TFieldKind;
+    Note: string;                            { for fkNote: the text of the footnote }
     Bin: RawByteString;
     Alt: string;
   end;
@@ -130,6 +131,7 @@ type
     FLastNum: Integer;                       { numId of the list item before, Unset when it was no item }
     FBookmarks: TStringList;
     FImgCache: TStringList;
+    FNotes: TStringList;                     { footnote id = text }
     FWarnNote, FWarnBox, FWarnPic, FWarnNest, FWarnSect: Boolean;
     FDoc: TRichDoc;
     FSect: Integer;
@@ -155,6 +157,7 @@ type
     procedure Inline(n: TDOMNode; var Par: TPar; const Link: string; const RStyle: TFmt; var StyleCtx: TFmt);
     procedure ReadRun(r: TDOMNode; var Par: TPar; const Link: string; const ParaFmt: TFmt);
     procedure AddSpan(var Par: TPar; const Text: UnicodeString; const F: TFmt; const Link: string);
+    procedure ReadFootnotes;
     procedure AddImageSpan(var Par: TPar; draw: TDOMNode);
     procedure FieldChar(const Typ: string; var Par: TPar; const F: TFmt);
     function CurrentLink: string;
@@ -820,6 +823,44 @@ begin
     if not FFlds[i].InResult then Exit(True);     { the instruction itself }
 end;
 
+{ the text of what is under a node: the w:t elements, paragraphs apart by a space }
+function NoteText(n: TDOMNode): string;
+var
+  c: TDOMNode;
+begin
+  Result := '';
+  c := n.FirstChild;
+  while c <> nil do
+  begin
+    if Loc(c) = 't' then Result := Result + UTF8Encode(c.TextContent)
+    else if c.HasChildNodes then Result := Result + NoteText(c);
+    if Loc(c) = 'p' then Result := Result + ' ';
+    c := c.NextSibling;
+  end;
+end;
+
+procedure TImp.ReadFootnotes;
+var
+  d: TXMLDocument;
+  c: TDOMNode;
+  ty: string;
+begin
+  d := PartXml('word/footnotes.xml');
+  if d = nil then Exit;
+  try
+    c := d.DocumentElement.FirstChild;
+    while c <> nil do
+    begin
+      ty := Av(c, 'type');
+      if (Loc(c) = 'footnote') and ((ty = '') or (ty = 'normal')) then
+        FNotes.Values[Av(c, 'id')] := Trim(NoteText(c));
+      c := c.NextSibling;
+    end;
+  finally
+    d.Free;
+  end;
+end;
+
 procedure TImp.AddSpan(var Par: TPar; const Text: UnicodeString; const F: TFmt; const Link: string);
 var
   n: Integer;
@@ -980,6 +1021,13 @@ begin
       else if t = 'noBreakHyphen' then AddSpan(Par, '-', f, lk)
       else if t = 'drawing' then AddImageSpan(Par, c)
       else if t = 'pict' then FWarnBox := True
+      else if (t = 'footnoteReference') and (FNotes.IndexOfName(Av(c, 'id')) >= 0) then
+      begin
+        SetLength(Par.Spans, Length(Par.Spans) + 1);
+        Par.Spans[High(Par.Spans)] := Default(TSpan);
+        Par.Spans[High(Par.Spans)].Field := fkNote;
+        Par.Spans[High(Par.Spans)].Note := FNotes.Values[Av(c, 'id')];
+      end
       else if (t = 'footnoteReference') or (t = 'endnoteReference') then FWarnNote := True;
     end;
     c := c.NextSibling;
@@ -1443,6 +1491,11 @@ begin
       sp := p.Spans[j];
       f := EmptyFormat;
       cp := Default(TCharProps);
+      if sp.Field = fkNote then
+      begin
+        e := Target.InsertNote(e, sp.Note);
+        Continue;
+      end;
       if sp.Field <> fkNone then
       begin
         e := Target.InsertField(e, sp.Field, f);
@@ -1600,6 +1653,7 @@ begin
   FDoc := Doc;
   FMem := TMem.Create;
   FBookmarks := TStringList.Create;
+  FNotes := TStringList.Create;
   FImgCache := TStringList.Create;
   uz := TUnZipper.Create;
   d := nil;
@@ -1613,6 +1667,7 @@ begin
     ReadTheme;
     ReadStyles;
     ReadNumbering;
+    ReadFootnotes;
     LoadRels(FDocPath);
     d := PartXml(FDocPath);
     if d = nil then raise Exception.Create('The document could not be read');
@@ -1696,6 +1751,7 @@ begin
     uz.Free;
     FImgCache.Free;
     FBookmarks.Free;
+    FNotes.Free;
     FMem.Free;
   end;
 end;

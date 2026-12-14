@@ -168,7 +168,7 @@ type
 
   { a field is one placeholder character in the text that shows a value computed at layout time: the page number
     or the page count, in headers and footers }
-  TFieldKind = (fkNone, fkPage, fkPages);
+  TFieldKind = (fkNone, fkPage, fkPages, fkNote);
 
   { how a picture sits: in the line like a letter, or floating to the left or right with the text of its paragraph wrapped
     around it (it is anchored at the top of that paragraph, the way CSS float works) }
@@ -181,6 +181,7 @@ type
     Image: Integer;          { 0 = text; else the number of a picture of the document (AddImage): a run is then exactly one character, ImageChar }
     ImgW, ImgH: Integer;     { the size the picture is shown at, in twips }
     Wrap: TImageWrap;        { iwInline unless the picture floats }
+    Note: string;            { for fkNote: the text of the footnote (UTF-8); the number is that of the marker's place in the document }
     Link: string;            { target of a hyperlink (an address, UTF-8), '' = not a link; looks come from the character style Hyperlink }
   end;
 
@@ -405,6 +406,11 @@ type
     procedure ResizeImage(p: TDocPos; WTw, HTw: Integer);
     procedure SetImageWrap(p: TDocPos; Wrap: TImageWrap);      { the picture at p floats or sits in the line }
     function InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
+    { a footnote marker at p with the given text }
+    function InsertNote(p: TDocPos; const Text: string): TDocPos;
+    { the text of the footnote whose marker is the character before or after p (or at p); '' and False when there is none }
+    function NoteAt(p: TDocPos; out Start: TDocPos; out Text: string): Boolean;
+    procedure SetNoteText(Start: TDocPos; const Text: string);
     procedure DeleteRange(a, b: TDocPos);
     { a copy of the text from a to b with its formats and the style of its paragraphs (not the table it was in), and
       putting such a copy in at p; returns the end of what was put in }
@@ -649,7 +655,7 @@ end;
 
 function FormatEqual(const a, b: TRunFormat): Boolean;
 begin
-  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Image = b.Image) and (a.ImgW = b.ImgW) and (a.ImgH = b.ImgH) and (a.Wrap = b.Wrap) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
+  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Image = b.Image) and (a.ImgW = b.ImgW) and (a.ImgH = b.ImgH) and (a.Wrap = b.Wrap) and (a.Link = b.Link) and (a.Note = b.Note) and PropsEqual(a.Props, b.Props);
 end;
 
 function EmptyFormat: TRunFormat;
@@ -2317,6 +2323,62 @@ begin
   f := Fmt;
   f.Field := Kind;
   Result := InsertRaw(p, UnicodeString(FieldChar), f);
+end;
+
+function CharFormatAt(const P: TPara; o: Integer): TRunFormat; forward;
+
+function TRichDoc.InsertNote(p: TDocPos; const Text: string): TDocPos;
+var
+  f: TRunFormat;
+begin
+  f := EmptyFormat;
+  f.Note := Text;
+  Result := InsertField(p, fkNote, f);
+end;
+
+function TRichDoc.NoteAt(p: TDocPos; out Start: TDocPos; out Text: string): Boolean;
+var
+  k, o: Integer;
+  f: TRunFormat;
+begin
+  Result := False;
+  Text := '';
+  Start := p;
+  if (p.Para < 0) or (p.Para >= Length(FParas)) then Exit;
+  for k := 0 to 1 do
+  begin
+    o := p.Offset - k;
+    if (o < 0) or (o >= ParaLength(p.Para)) then Continue;
+    f := CharFormatAt(FParas[p.Para], o);
+    if f.Field = fkNote then
+    begin
+      Start := DocPos(p.Para, o);
+      Text := f.Note;
+      Exit(True);
+    end;
+  end;
+end;
+
+procedure TRichDoc.SetNoteText(Start: TDocPos; const Text: string);
+var
+  Res: TParaArray;
+  k, n, off: Integer;
+begin
+  if (Start.Para < 0) or (Start.Para >= Length(FParas)) then Exit;
+  Res := Copy(FParas, Start.Para, 1);
+  Res[0].Runs := Copy(Res[0].Runs, 0, Length(Res[0].Runs));
+  off := 0;
+  for k := 0 to High(Res[0].Runs) do
+  begin
+    n := Length(Res[0].Runs[k].Text);
+    if (off = Start.Offset) and (Res[0].Runs[k].Fmt.Field = fkNote) then
+    begin
+      Res[0].Runs[k].Fmt.Note := Text;
+      ReplaceParas(Start.Para, 1, Res);
+      Exit;
+    end;
+    Inc(off, n);
+  end;
 end;
 
 function TRichDoc.InsertRaw(p: TDocPos; const s: UnicodeString; const Fmt: TRunFormat): TDocPos;

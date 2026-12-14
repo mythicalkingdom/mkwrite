@@ -545,6 +545,19 @@ begin
   e.Free;
   DeleteFile(fn + 'H.odt');
 
+  { footnotes }
+  d.SetPlainText('First'#10'Second');
+  d.InsertNote(DocPos(0, 5), 'About the first');
+  d.InsertNote(DocPos(1, 6), 'Caf'#$C3#$A9' and more');
+  SaveOdt(d, fn + 'N.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'N.odt', warns);
+  Check((e.Run(0, 1).Fmt.Field = fkNote) and (e.Run(0, 1).Fmt.Note = 'About the first'), 'a footnote comes back');
+  Check(e.Run(1, 1).Fmt.Note = 'Caf'#$C3#$A9' and more', 'with its text');
+  Check(e.ParaText(0) = 'First#', 'the marker is one character');
+  e.Free;
+  DeleteFile(fn + 'N.odt');
+
   d.Free; warns.Free;
 
   if ParamStr(1) = 'keep' then WriteLn('(saved sample kept: ', fn, ')') else DeleteFile(fn);

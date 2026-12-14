@@ -257,6 +257,10 @@ type
     procedure SetParaBox(Sides: TBorderSides; LineColor, Shade: Cardinal);
     procedure ParaBox(out Sides: TBorderSides; out LineColor, Shade: Cardinal);
     procedure InsertHorizontalLine;
+    { footnotes: the text of the one at the caret (the marker just before or after it), changing it, or a new one here }
+    function NoteAtCaret(out Note: string): Boolean;
+    procedure SetNoteAtCaret(const Note: string);
+    procedure InsertFootnote(const Note: string);
     procedure ToggleKeepWithNext;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
@@ -487,7 +491,7 @@ end;
 procedure TRichView.DrawStories(B: TBGRABitmap; pg, pl, sy: Integer);
 var
   ls: TLineArray;
-  h: Integer;
+  h, n: Integer;
   ps: TPageSetup;
 begin
   ps := FDoc.PageSetup;
@@ -500,6 +504,15 @@ begin
   begin
     FLayout.FooterLines(pg + 1, FLayout.PageCount, ls, h);
     DrawLines(B, ls, pl + FLayout.MarginL, sy + FLayout.PageH - TwipsToPx(ps.FooterDistance) - h);
+  end;
+  { the footnotes of the page, under a short rule }
+  if (pg <= High(FLayout.NoteSep)) and (FLayout.NoteSep[pg] > 0) then
+  begin
+    B.FillRect(Zs(pl + FLayout.MarginL), Zs(sy + FLayout.NoteSep[pg]), Zs(pl + FLayout.MarginL + (FLayout.PageW - FLayout.MarginL - FLayout.MarginR) div 3),
+      Zs(sy + FLayout.NoteSep[pg]) + Max(1, Zs(1)), BGRA(90, 90, 90), dmSet);
+    for n := 0 to High(FLayout.Notes) do
+      if FLayout.Notes[n].Page = pg then
+        DrawLines(B, FLayout.Notes[n].Lines, pl + FLayout.MarginL, sy + FLayout.Notes[n].Top);
   end;
 end;
 
@@ -1825,6 +1838,33 @@ begin
 end;
 
 { a line across the page: an empty paragraph with a line under it; the caret goes on to a plain paragraph after it }
+function TRichView.NoteAtCaret(out Note: string): Boolean;
+var
+  st: TDocPos;
+begin
+  Result := FDoc.NoteAt(FCaret, st, Note);
+end;
+
+procedure TRichView.SetNoteAtCaret(const Note: string);
+var
+  st: TDocPos;
+  t: string;
+begin
+  if FDoc.NoteAt(FCaret, st, t) then FDoc.SetNoteText(st, Note);
+  StateChanged;
+end;
+
+procedure TRichView.InsertFootnote(const Note: string);
+begin
+  if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+  FCaret := FDoc.InsertNote(FCaret, Note);
+  FAnchor := FCaret;
+  FGoalX := -1;
+  FTyping := False;
+  FPendingValid := False;
+  CaretMoved;
+end;
+
 procedure TRichView.InsertHorizontalLine;
 var
   p: Integer;

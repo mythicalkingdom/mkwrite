@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Footnotes
+
+Insert > Footnote... adds a numbered note at the caret; the note's text is at the foot of the page. With the caret next to a
+number, the same command changes the note. Notes are saved in ODT and DOCX files, and in PDF and HTML.
+
 ### Borders, shading and lines
 
 Style > Borders and Shading... puts lines on any side of the paragraph and a background behind it. Insert > Horizontal Line draws a

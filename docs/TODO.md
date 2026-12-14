@@ -47,7 +47,13 @@ merge, equations, macros, live fields).
    dash and at the start of a paragraph, else closes (an apostrophe is a closing single quote); `--` becomes an em dash. View >
    Smart Quotes and Dashes turns it off (setting `smart`, on by default). Only typing is changed, never pasted or loaded text. Still open: `...` to
    an ellipsis, " - " to an en dash, fractions, a language for the style of quotes (German, French), undoing the change on the first Backspace.
-10. Later: footnotes.
+10. Later: more.
+   - Footnotes: done (plain text notes). Insert > Footnote... puts a numbered marker at the caret; with the caret by a marker the same
+     command changes that note (empty text keeps it empty; delete the marker character to remove it). The notes are laid out at the foot of
+     the page of their marker, under a short rule, and the body leaves room for them (the layout runs again until the room settles).
+     Saved to ODT, DOCX (footnotes.xml) and PDF, HTML (at the end); LibreOffice reads both as real footnotes. Still open: notes with
+     formatting or several paragraphs, a note that is too long for a page (it is cut off, not carried over), endnotes, notes in tables
+     and headers (the number shows, the note does not), RTF, copy as HTML, a different numbering style.
    - Paragraph borders, shading and a horizontal line: done. Style > Borders and Shading... (lines on any of the four sides, a colour for
      them, a background from a short list); Insert > Horizontal Line (an empty paragraph with a line under it). A paragraph property
      (`Borders`, `BorderColor`, `Shade`), drawn in the view, PDF and print; ODT `fo:border-*` / `fo:background-color`, DOCX `w:pBdr` / `w:shd`,

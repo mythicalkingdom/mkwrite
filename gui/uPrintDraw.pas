@@ -187,6 +187,14 @@ begin
       Lay.FooterLines(Page + 1, Lay.PageCount, ls, h);
       Lines(ls, Lay.MarginL, Lay.PageH - TwipsToPx(ps.FooterDistance) - h);
     end;
+    if (Page <= High(Lay.NoteSep)) and (Lay.NoteSep[Page] > 0) then
+    begin
+      C.Pen.Color := RGBToColor(90, 90, 90);
+      C.MoveTo(X_(Lay.MarginL), Y_(Lay.NoteSep[Page]));
+      C.LineTo(X_(Lay.MarginL + (Lay.PageW - Lay.MarginL - Lay.MarginR) div 3), Y_(Lay.NoteSep[Page]));
+      for i := 0 to High(Lay.Notes) do
+        if Lay.Notes[i].Page = Page then Lines(Lay.Notes[i].Lines, Lay.MarginL, Lay.Notes[i].Top);
+    end;
   finally
     for i := 0 to High(pics) do pics[i].Free;
   end;

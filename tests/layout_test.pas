@@ -636,6 +636,42 @@ begin
   Check((L.Lines[1].BdL = L.MarginL) and (L.Lines[1].X0 > L.Lines[1].BdL), 'the text is inside the box');
   d.ApplyPara(1, 1, Default(TParaProps), [pfBorder, pfShade]);
 
+  { footnotes: the notes are at the foot of the page their marker is on, and the text leaves room for them }
+  d.SetPlainText(Words(60));
+  for k := 1 to 40 do
+  begin
+    d.InsertText(DocPos(d.ParaCount - 1, d.ParaLength(d.ParaCount - 1)), #10 + Words(60), EmptyFormat);
+  end;
+  k := 0;
+  for i := 0 to d.ParaCount - 1 do
+    if i mod 3 = 0 then
+    begin
+      d.InsertNote(DocPos(i, d.ParaLength(i)), 'Note number ' + IntToStr(i));
+      Inc(k);
+    end;
+  L.Run;
+  Check(Length(L.Notes) = k, 'every footnote is placed: ' + IntToStr(Length(L.Notes)) + ' of ' + IntToStr(k));
+  Check(L.PageCount > 1, 'several pages');
+  nl := 0;
+  for i := 0 to High(L.Notes) do
+  begin
+    if L.Notes[i].No <> i + 1 then Inc(nl);
+    onp := -1;
+    for k := 0 to High(L.Lines) do
+      if (L.Lines[k].Para = L.Notes[i].Para) and L.Lines[k].Last then onp := L.Lines[k].Page;
+    if onp <> L.Notes[i].Page then Inc(nl);
+  end;
+  Check(nl = 0, 'numbered in order, each on the page of its marker');
+  nl := 0;
+  for i := 0 to High(L.Lines) do
+    if (L.Lines[i].Page <= High(L.NoteSep)) and (L.NoteSep[L.Lines[i].Page] > 0) and
+       (L.Lines[i].Y + L.Lines[i].H > L.NoteSep[L.Lines[i].Page]) then Inc(nl);
+  Check(nl = 0, 'no text runs into the notes');
+  Check(L.Notes[0].Top + L.Notes[0].H <= L.PageH - L.MarginB, 'the notes are inside the page');
+  d.SetPlainText('plain');
+  L.Run;
+  Check((Length(L.Notes) = 0), 'no notes after the notes are gone');
+
   { text columns: the text fills the first column to the bottom, then the second, then the next page }
   d.SetPlainText(Words(3000));
   d.ApplyPara(0, 0, ParaAlign(pgLeft));
