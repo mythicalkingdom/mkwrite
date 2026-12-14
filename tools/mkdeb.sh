@@ -15,6 +15,7 @@ strip --strip-unneeded "$STAGE/usr/bin/mkwrite"
 cat > "$STAGE/usr/share/doc/mkwrite/copyright" <<EOT
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: mkwrite
+Source: https://github.com/mythicalkingdom/mkwrite
 
 Files: *
 Copyright: 2026 The mkwrite authors
@@ -46,6 +47,7 @@ Architecture: $ARCH
 Depends: libc6, libgtk2.0-0t64 | libgtk2.0-0
 Installed-Size: $SIZE
 Maintainer: $MAINT
+Homepage: https://github.com/mythicalkingdom/mkwrite
 Description: Word processor with real styles
  mkwrite is a word processor that loads and saves OpenDocument text (.odt). It
  has paragraph and character styles (including styles with required parts, such

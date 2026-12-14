@@ -5,7 +5,7 @@ unit uAboutDlg;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, Graphics, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, uTheme, uFlat;
+  Classes, SysUtils, Forms, Controls, StdCtrls, Graphics, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, LCLIntf, uTheme, uFlat;
 
 procedure AboutDialog(Owner: TComponent; const Version: string);
 
@@ -17,8 +17,14 @@ type
   TLogoHolder = class(TComponent)
   public
     Bmp: TBGRABitmap;
+    procedure UrlClick(Sender: TObject);
     procedure Redraw(Sender: TObject; Bitmap: TBGRABitmap);
   end;
+
+procedure TLogoHolder.UrlClick(Sender: TObject);
+begin
+  OpenURL('https://github.com/mythicalkingdom/mkwrite');
+end;
 
 procedure TLogoHolder.Redraw(Sender: TObject; Bitmap: TBGRABitmap);
 begin
@@ -44,7 +50,7 @@ begin
     f.BorderStyle := bsDialog;
     f.Position := poOwnerFormCenter;
     f.ClientWidth := S_(500);
-    f.ClientHeight := S_(320);
+    f.ClientHeight := S_(340);
     ThemeDialog(f);
     l := FlatLabel(f, 'mkwrite', S_(24), S_(24), True);
     l.Font.Size := 24;
@@ -66,14 +72,18 @@ begin
     vs.Parent := f;
     vs.SetBounds(f.ClientWidth - S_(24) - w, S_(22), w, h);
     vs.OnRedraw := @logo.Redraw;
-    FlatLabel(f, 'Free software, GNU GPL version 3.', S_(24), S_(150));
+    FlatLabel(f, 'Free software, GNU GPL version 3.', S_(24), S_(140));
+    l := FlatLabel(f, 'github.com/mythicalkingdom/mkwrite', S_(24), S_(176));
+    l.Font.Color := Theme.Accent;
+    l.Cursor := crHandPoint;
+    l.OnClick := @logo.UrlClick;
     l := FlatLabel(f, 'A word processor with real styles. Loads and saves OpenDocument text (.odt), ' +
-      'imports Markdown, exports PDF and HTML. Drawn with BGRABitmap and BGRAControls on Lazarus.', S_(24), S_(196));
+      'imports Markdown, exports PDF and HTML. Drawn with BGRABitmap and BGRAControls on Lazarus.', S_(24), S_(212));
     l.Font.Color := Theme.Muted;
     l.AutoSize := False;
     l.WordWrap := True;
-    l.SetBounds(S_(24), S_(196), S_(452), S_(56));
-    FlatButton(f, 'Close', S_(376), S_(274), S_(100), True, mrCancel);
+    l.SetBounds(S_(24), S_(212), S_(452), S_(56));
+    FlatButton(f, 'Close', S_(376), S_(294), S_(100), True, mrCancel);
     f.ShowModal;
     CloseFlatPopups;
   finally
