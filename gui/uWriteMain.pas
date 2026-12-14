@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -274,7 +274,8 @@ begin
   Item('Underline', cmUnderline, VK_U, [ssCtrl]);
   Item('Strikethrough', cmStrike, VK_5, [ssCtrl]);
   Item('Text Color...', cmTextColor);
-  Item('Highlight...', cmHighlight);
+  Item('Highlight', cmHighlightToggle, VK_H, [ssCtrl, ssAlt]);
+  Item('Highlight Color...', cmHighlight);
   FMenu.AddSep;
   Item('Align Left', cmLeft, VK_L, [ssCtrl]);
   Item('Align Center', cmCenter, VK_E, [ssCtrl]);
@@ -496,6 +497,9 @@ begin
     cmUnderline: FView.ToggleFlag(ffUnderline);
     cmStrike: FView.ToggleFlag(ffStrike);
     cmTextColor, cmHighlight: ShowPalette(Cmd);
+    cmHighlightToggle:
+      if FView.CurrentAttrs.Highlight <> 0 then FView.SetHighlight(-1)
+      else FView.SetHighlight(FBtn[cmHighlight].Bar);
     cmLeft: FView.SetAlign(pgLeft);
     cmCenter: FView.SetAlign(pgCenter);
     cmRight: FView.SetAlign(pgRight);

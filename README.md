@@ -85,7 +85,7 @@ and a web page, a Word or LibreOffice selection pastes with its bold, italic, co
 
 ### Text color and highlight
 
-The **A** and **ab** buttons on the toolbar (or Format > Text Color... and Highlight...) open a palette: pick a color for the selected text,
+The **A** and **ab** buttons on the toolbar (or Format > Text Color... and Highlight Color...) open a palette: pick a color for the selected text,
 or a marker-pen background. *Automatic* and *No Highlight* take it away again. Both survive ODT, Word, RTF and HTML.
 
 ### Spell checking

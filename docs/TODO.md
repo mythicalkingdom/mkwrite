@@ -27,7 +27,7 @@ merge, equations, macros, live fields).
 4. **Text color and highlight.** Done: toolbar buttons (A, ab) and Format > Text Color..., Highlight... open a palette (28 colors,
    Automatic / No Highlight, More Colors...). Highlight is a character property of its own (`cfHighlight`; ODT `fo:background-color`,
    DOCX `w:shd` and Word's named `w:highlight`, RTF `\highlight`, HTML background-color in and out, PDF and print). The Styles dialog has Color and Highlight
-   fields. Still open: keyboard shortcuts.
+   fields. Ctrl+Alt+H toggles the last highlight color (Format > Highlight). No shortcut for text color (none is standard).
 5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
 6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the
    date, and a symbols picker.
