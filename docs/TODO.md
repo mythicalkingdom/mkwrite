@@ -27,8 +27,8 @@
   paragraph (the anchor is shown), never leaving that paragraph's page, no free dragging. Word and ODT files with
   floating objects are pulled into the flow with a warning.
 - Lists (done: Style > List Options... sets bullets or numbers, the number format (1. 1) a. a) A. I. i.), the bullet, and restarts at a
-  number or goes on from the last list; Restart Numbering at 1; ODT, HTML, Markdown (`3.` start) carry it). Still open: the Styles dialog
-  other suffixes and prefixes ("(1)", "Article 1."), numbering that includes the
+  number or goes on from the last list; Restart Numbering at 1; ODT, HTML, Markdown (`3.` start) carry it). Still open: other suffixes
+  and prefixes ("(1)", "Article 1."), numbering that includes the
   levels above ("1.2.3"), a restart that is not for the first item of a selection, list styles as a separate style kind, HTML for lists
   that go on from an earlier one (the page numbers them from 1).
 - Justified text (done: Ctrl+J, J button, Format menu; the room is shared out among the gaps on every line but the last).
