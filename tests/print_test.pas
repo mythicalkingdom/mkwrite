@@ -10,8 +10,9 @@ var
   names: TStringList;
   def: Integer;
   err: string;
-  i: Integer;
+  i, k: Integer;
   s: UnicodeString;
+  ps: TPageSetup;
 
 procedure Check(c: Boolean; const msg: string);
 begin
@@ -25,6 +26,16 @@ begin
   for i := 1 to 400 do s := s + 'A line of text that fills the page a little more.'#10;
   d.SetPlainText(s);
   Check(PageCountOf(d) > 3, 'a long document is several pages: ' + IntToStr(PageCountOf(d)));
+  { other paper: the page setup to print with, and the page count it gives; the document itself is left alone }
+  ps := d.PageSetup;
+  Check((PageSetupFor(ps, 3, 0).Width = 11906) and (PageSetupFor(ps, 3, 0).Height = 16838), 'A4 portrait');
+  Check((PageSetupFor(ps, 1, 2).Width = 15840) and (PageSetupFor(ps, 1, 2).Height = 12240), 'Letter landscape');
+  Check((PageSetupFor(ps, 0, 2).Width = ps.Height) and (PageSetupFor(ps, 0, 2).Height = ps.Width), 'the document paper turned');
+  Check(PageSetupFor(ps, 0, 0).Width = ps.Width, 'nothing chosen leaves it');
+  k := PageCountOf(d);
+  Check(PageCountOn(d, PageSetupFor(ps, 4, 0)) > k, 'smaller paper needs more pages');
+  Check(PageCountOn(d, PageSetupFor(ps, 2, 0)) < k, 'longer paper needs fewer pages');
+  Check((d.PageSetup.Width = ps.Width) and (PageCountOf(d) = k), 'the document is as it was');
   names := TStringList.Create;
   ListPrinters(names, def);
   Check((def = -1) or ((def >= 0) and (def < names.Count)), 'the default printer is one of them');

@@ -14,9 +14,8 @@ merge, equations, macros, live fields).
    written the same way but untried. Still open: pictures in pasted HTML, tables as tables.
 2. **Printing.** Done (File > Print..., Ctrl+P: printer, copies, page range). On Linux the pages are made into a PDF and given
    to CUPS with `lp` (so CUPS must be installed, as it is on desktop systems); on Windows they are drawn straight on the printer's device
-   context with the same layout as the PDF (`gui/uPrintDraw.pas`, `gui/uPrint.pas`). Not tried on a real Windows printer yet. Still open:
-   a print preview, choosing the paper or orientation (the page size of the document is used as is), printing the selection, two pages to a
-   sheet, 
+   context with the same layout as the PDF (`gui/uPrintDraw.pas`, `gui/uPrint.pas`). Not tried on a real Windows printer yet. Print preview and the choice of paper and orientation are done (File > Print Preview...: the pages as printed, one at a time, with Paper and Orientation lists, the Print... button goes on to the Print dialog, which has the same lists and a Preview... button; the text is set again for the paper chosen, the document keeps its own setup; on Windows only the layout follows the choice: the printer's own paper setting is not changed). Still open:
+   printing the selection, two pages to a sheet, a zoom in the preview, margins of the printer, 
 3. **Spell check.** Done on Linux (`src/uSpell.pas`): Hunspell loaded at run time if present (so nothing breaks without it), its
    dictionaries from /usr/share/hunspell and friends; red squiggles under unknown words (not the word being typed; numbers, addresses,
    CAPITALS and one-letter words are skipped), right-click gives suggestions, Add to Dictionary (`dictionary.txt` in the settings

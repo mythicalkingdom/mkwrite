@@ -291,6 +291,7 @@ type
       of typed characters undoes as one step }
     property Coalesce: Boolean read FCoalesce write FCoalesce;
     property PageSetup: TPageSetup read GetPage write SetPage;
+    procedure SetPageQuiet(const v: TPageSetup);
     property Header: TRichDoc read GetHeader;       { created on first use; paragraphs of its own, same styles }
     property Footer: TRichDoc read GetFooter;
     { headers and footers for page 1 (with PageSetup.DifferentFirst) and for even pages (with PageSetup.OddEven); the
@@ -474,6 +475,9 @@ function ListMarkerText(Kind: TListKind; Level, N: Integer): UnicodeString;
 function ListMarker(Kind: TListKind; Level, N: Integer; Fmt: TListFormat; Bullet: WideChar): UnicodeString;
 function LetterPage: TPageSetup;
 function A4Page: TPageSetup;
+{ the page setup to print with: Paper 0 = as the document has it, 1 Letter, 2 Legal, 3 A4, 4 A5; Orient 0 = as the document has it
+  (portrait for a paper chosen), 1 portrait, 2 landscape. The margins stay. }
+function PageSetupFor(const Base: TPageSetup; Paper, Orient: Integer): TPageSetup;
 function OverlayChar(const base, over: TCharProps; Drop: TCharFields): TCharProps;
 procedure ResolveCharInto(var a: TCharAttrs; const p: TCharProps);
 procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
@@ -688,6 +692,26 @@ begin
   Result.HeaderDistance := 720; Result.FooterDistance := 720;
   Result.DifferentFirst := False; Result.OddEven := False;
   Result.Columns := 1; Result.ColumnGap := 720;
+end;
+
+function PageSetupFor(const Base: TPageSetup; Paper, Orient: Integer): TPageSetup;
+const
+  PaperW: array[1..4] of Integer = (12240, 12240, 11906, 8391);
+  PaperH: array[1..4] of Integer = (15840, 20160, 16838, 11906);
+var
+  w, h, t: Integer;
+begin
+  Result := Base;
+  if (Paper >= 1) and (Paper <= 4) then
+  begin
+    w := PaperW[Paper];
+    h := PaperH[Paper];
+    if (Orient = 0) and (Base.Width > Base.Height) then begin t := w; w := h; h := t; end;
+  end
+  else begin w := Base.Width; h := Base.Height; end;
+  if ((Orient = 1) and (w > h)) or ((Orient = 2) and (w < h)) then begin t := w; w := h; h := t; end;
+  Result.Width := w;
+  Result.Height := h;
 end;
 
 function A4Page: TPageSetup;
@@ -1085,6 +1109,12 @@ begin
   FUndo := nil;
   FRedo := nil;
   Changed;
+end;
+
+{ changes the page setup without telling anyone: for printing on other paper, with the old one put back afterwards }
+procedure TRichDoc.SetPageQuiet(const v: TPageSetup);
+begin
+  Root.FPage := v;
 end;
 
 procedure TRichDoc.SetPage(const v: TPageSetup);

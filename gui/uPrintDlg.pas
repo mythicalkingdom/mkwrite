@@ -5,13 +5,14 @@ unit uPrintDlg;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, LCLType, uTheme, uFlat;
+  Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, LCLType, BCButton, uRich, uPrint, uPreviewDlg, uTheme, uFlat;
 
 { pick one of Items (a list of languages, say) }
 function ChooseDialog(Owner: TComponent; const Title, Prompt: string; Items: TStrings; var Idx: Integer): Boolean;
 
 { Printers are the names to choose from; the other arguments are the suggestion and the answer (pages from 1 to PageCount) }
-function PrintDialog(Owner: TComponent; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage: Integer; PageCount: Integer): Boolean;
+function PrintDialog(Owner: TComponent; Doc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
+  PageCount: Integer): Boolean;
 
 implementation
 
@@ -32,10 +33,33 @@ end;
 var
   EnterKey: TEnterKey;
 
-function PrintDialog(Owner: TComponent; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage: Integer; PageCount: Integer): Boolean;
+type
+  { the Preview button of the dialog }
+  TPreviewHook = class
+    Doc: TRichDoc;
+    Paper, Orient: TFlatCombo;
+    procedure Click(Sender: TObject);
+  end;
+
+procedure TPreviewHook.Click(Sender: TObject);
+var
+  p, o: Integer;
+begin
+  p := Paper.ItemIndex;
+  o := Orient.ItemIndex;
+  PreviewDialog(GetParentForm(Sender as TControl), Doc, p, o);
+  Paper.ItemIndex := p;
+  Orient.ItemIndex := o;
+end;
+
+function PrintDialog(Owner: TComponent; Doc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
+  PageCount: Integer): Boolean;
 var
   f: TForm;
-  cb: TFlatCombo;
+  cb, cPaper, cOrient: TFlatCombo;
+  hook: TPreviewHook;
+  bPrev: TBCButton;
+  i, total: Integer;
   eCop, eFrom, eTo: TEdit;
   c, a, b: Integer;
 begin
@@ -47,7 +71,7 @@ begin
     f.BorderStyle := bsDialog;
     f.Position := poOwnerFormCenter;
     f.ClientWidth := S_(420);
-    f.ClientHeight := S_(240);
+    f.ClientHeight := S_(330);
     ThemeDialog(f);
     FlatLabel(f, 'Printer', S_(20), S_(26));
     cb := TFlatCombo.Create(f);
@@ -68,8 +92,26 @@ begin
     eTo.Text := IntToStr(ToPage);
     eTo.OnKeyDown := @EnterKey.KeyDown;
     FlatLabel(f, 'of ' + IntToStr(PageCount), S_(296), S_(122));
-    FlatButton(f, 'Print', S_(210), S_(184), S_(86), True, mrOk);
-    FlatButton(f, 'Cancel', S_(304), S_(184), S_(86), False, mrCancel);
+    FlatLabel(f, 'Paper', S_(20), S_(168));
+    cPaper := TFlatCombo.Create(f);
+    cPaper.Parent := f;
+    cPaper.SetBounds(S_(110), S_(162), S_(290), S_(32));
+    for i := 0 to High(PaperNames) do cPaper.Items.Add(PaperNames[i]);
+    cPaper.ItemIndex := Paper;
+    FlatLabel(f, 'Orientation', S_(20), S_(214));
+    cOrient := TFlatCombo.Create(f);
+    cOrient.Parent := f;
+    cOrient.SetBounds(S_(110), S_(208), S_(290), S_(32));
+    for i := 0 to High(OrientNames) do cOrient.Items.Add(OrientNames[i]);
+    cOrient.ItemIndex := Orient;
+    hook := TPreviewHook.Create;
+    hook.Doc := Doc;
+    hook.Paper := cPaper;
+    hook.Orient := cOrient;
+    bPrev := FlatButton(f, 'Preview...', S_(20), S_(274), S_(110), False);
+    bPrev.OnClick := @hook.Click;
+    FlatButton(f, 'Print', S_(210), S_(274), S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(304), S_(274), S_(86), False, mrCancel);
     f.ActiveControl := eCop;
     if f.ShowModal = mrOk then
     begin
@@ -77,15 +119,24 @@ begin
       c := StrToIntDef(Trim(eCop.Text), 0);
       a := StrToIntDef(Trim(eFrom.Text), 0);
       b := StrToIntDef(Trim(eTo.Text), 0);
-      if (c >= 1) and (c <= 99) and (a >= 1) and (b >= a) and (b <= PageCount) and (cb.ItemIndex >= 0) then
+      { other paper may make another number of pages: a range left as it was follows it }
+      total := PageCount;
+      if (cPaper.ItemIndex <> Paper) or (cOrient.ItemIndex <> Orient) then
       begin
+        total := PageCountOn(Doc, PageSetupFor(Doc.PageSetup, cPaper.ItemIndex, cOrient.ItemIndex));
+        if (a = FromPage) and (b = ToPage) and (ToPage = PageCount) then b := total;
+      end;
+      if (c >= 1) and (c <= 99) and (a >= 1) and (b >= a) and (b <= total) and (cb.ItemIndex >= 0) then
+      begin
+        Paper := cPaper.ItemIndex;
+        Orient := cOrient.ItemIndex;
         PrinterIdx := cb.ItemIndex;
         Copies := c;
         FromPage := a;
         ToPage := b;
         Result := True;
       end
-      else MessageDlg('Print', 'Check the number of copies and the page numbers (1 to ' + IntToStr(PageCount) + ').', mtWarning, [mbOK], 0);
+      else MessageDlg('Print', 'Check the number of copies and the page numbers (1 to ' + IntToStr(total) + ').', mtWarning, [mbOK], 0);
     end
     else CloseFlatPopups;
   finally

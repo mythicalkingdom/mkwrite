@@ -133,6 +133,10 @@ program simply doesn't check, and View > Check Spelling tells you how to get it.
 **File > Print...** (Ctrl+P) lets you pick the printer, the number of copies and the pages. The page looks as it does on
 screen and in PDF export. On Linux it needs CUPS, which comes with desktop systems.
 
+The dialog also has a **Paper** (Letter, Legal, A4, A5) and an **Orientation** choice: the text is set again for the paper you pick, and
+your document keeps its own page setup. **File > Print Preview...** shows the pages one at a time, as they will print, with the same choices.
+On Windows the choice changes the layout; set the same paper in the printer's own settings.
+
 ### Opening and saving
 
 | | Open | Save / export |

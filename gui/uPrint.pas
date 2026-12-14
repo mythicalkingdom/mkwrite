@@ -17,6 +17,10 @@ function PageCountOf(Doc: TRichDoc): Integer;
 { prints pages FromPage..ToPage (1-based) Copies times; False with Err filled in when it could not be done }
 function PrintDocument(Doc: TRichDoc; const Printer, Title: string; Copies, FromPage, ToPage: Integer; out Err: string): Boolean;
 
+{ the same on other paper: the page setup Over is used for the printing only, the document is left as it was }
+function PageCountOn(Doc: TRichDoc; const Over: TPageSetup): Integer;
+function PrintDocumentOn(Doc: TRichDoc; const Over: TPageSetup; const Printer, Title: string; Copies, FromPage, ToPage: Integer; out Err: string): Boolean;
+
 implementation
 
 uses
@@ -35,6 +39,32 @@ begin
     Result := pl.Layout.PageCount;
   finally
     pl.Free;
+  end;
+end;
+
+function PageCountOn(Doc: TRichDoc; const Over: TPageSetup): Integer;
+var
+  orig: TPageSetup;
+begin
+  orig := Doc.PageSetup;
+  Doc.SetPageQuiet(Over);
+  try
+    Result := PageCountOf(Doc);
+  finally
+    Doc.SetPageQuiet(orig);
+  end;
+end;
+
+function PrintDocumentOn(Doc: TRichDoc; const Over: TPageSetup; const Printer, Title: string; Copies, FromPage, ToPage: Integer; out Err: string): Boolean;
+var
+  orig: TPageSetup;
+begin
+  orig := Doc.PageSetup;
+  Doc.SetPageQuiet(Over);
+  try
+    Result := PrintDocument(Doc, Printer, Title, Copies, FromPage, ToPage, Err);
+  finally
+    Doc.SetPageQuiet(orig);
   end;
 end;
 
