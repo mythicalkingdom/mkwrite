@@ -77,6 +77,11 @@ Page Setup sets the paper size, orientation and margins. Headers and footers can
 12"), with a different first page or different odd and even pages. Page breaks and "keep with next" give you control of
 where pages end, and widows and orphans are looked after for you.
 
+### Printing
+
+**File > Print...** (Ctrl+Shift+P) lets you pick the printer, the number of copies and the pages. The page looks as it does on
+screen and in PDF export. On Linux it needs CUPS, which comes with desktop systems.
+
 ### Opening and saving
 
 | | Open | Save / export |

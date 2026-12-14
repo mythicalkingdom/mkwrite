@@ -18,6 +18,23 @@ type
 { write Doc to FileName as PDF }
 procedure ExportPdf(Doc: TRichDoc; const FileName: string);
 
+type
+  { the document laid out with the fonts a PDF would use, for drawing it some other way (printing straight to a Windows
+    printer): the pages are the same as in the PDF }
+  TPrintLayout = class
+  private
+    FFonts: TObject;
+    FMeas: TTextMeasurer;
+    FLay: TLayout;
+  public
+    constructor Create(Doc: TRichDoc);
+    destructor Destroy; override;
+    property Layout: TLayout read FLay;
+    { size in points the text is set in (whole points) }
+    function Points(const a: TCharAttrs): Integer;
+    procedure Metrics(const a: TCharAttrs; out Asc, Desc: Integer);   { layout pixels }
+  end;
+
 implementation
 
 uses StrUtils, fppdf, fpttf, FPImage, FPReadPNG, FPReadJPEG;
@@ -348,6 +365,33 @@ var
 begin
   k := PdfImage(F.Image);
   if k >= 0 then FPage.DrawImage(F.X * PxToPt, (F.Y + F.H) * PxToPt, F.W * PxToPt, F.H * PxToPt, k);
+end;
+
+constructor TPrintLayout.Create(Doc: TRichDoc);
+begin
+  inherited Create;
+  FFonts := TPdfFonts.Create;
+  FMeas := TPdfMeasurer.Create(TPdfFonts(FFonts));
+  FLay := TLayout.Create(Doc, FMeas);
+  FLay.Run;
+end;
+
+destructor TPrintLayout.Destroy;
+begin
+  FLay.Free;
+  FMeas.Free;
+  FFonts.Free;
+  inherited Destroy;
+end;
+
+function TPrintLayout.Points(const a: TCharAttrs): Integer;
+begin
+  Result := PdfPoints(a);
+end;
+
+procedure TPrintLayout.Metrics(const a: TCharAttrs; out Asc, Desc: Integer);
+begin
+  FMeas.Metrics(a, Asc, Desc);
 end;
 
 procedure ExportPdf(Doc: TRichDoc; const FileName: string);

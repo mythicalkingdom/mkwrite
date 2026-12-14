@@ -10,8 +10,11 @@ merge, equations, macros, live fields).
    styles the text used and its pictures come along; a style the other document already has is used as it is there). Still open:
    putting HTML or RTF on the system clipboard so other programs get the formatting, and taking formatted text in from other
    programs (HTML, RTF), which pastes as plain text now.
-2. **Printing.** Not started: File > Print (Ctrl+P) with printer, copies and page range, and a print preview if it is cheap; the pages
-   are drawn by the same layout as PDF export. Linux (CUPS) and Windows both need their own plumbing.
+2. **Printing.** Done (File > Print..., Ctrl+Shift+P: printer, copies, page range). On Linux the pages are made into a PDF and given
+   to CUPS with `lp` (so CUPS must be installed, as it is on desktop systems); on Windows they are drawn straight on the printer's device
+   context with the same layout as the PDF (`gui/uPrintDraw.pas`, `gui/uPrint.pas`). Not tried on a real Windows printer yet. Still open:
+   a print preview, choosing the paper or orientation (the page size of the document is used as is), printing the selection, two pages to a
+   sheet, Ctrl+P (it is the WordStar ^P prefix while those keys are on).
 3. **Spell check.** Not started: squiggles under unknown words, right-click suggestions, add to dictionary, a language setting
    (Hunspell dictionaries; they have to be found or bundled, on Windows too).
 4. **Text color and highlight** on the toolbar and the Format menu (colors can be set in styles now, not on selected text).

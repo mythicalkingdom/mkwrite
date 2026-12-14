@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -112,6 +112,7 @@ type
     procedure WsGoto;
     procedure InsertTable;
     procedure InsertToc;
+    procedure DoPrint;
     procedure InsertPicture;
     procedure PictureProps;
     procedure LinkClicked(Sender: TObject; const URL: string);
@@ -237,6 +238,8 @@ begin
   Item('Export as HTML, Classes Only...', cmExportHtmlBare);
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
+  FMenu.AddSep;
+  Item('Print...', cmPrint, VK_P, [ssCtrl, ssShift]);
   FMenu.AddSep;
   Item('Quit', cmQuit, VK_Q, [ssCtrl]);
   FMenu.AddMenu('Edit');
@@ -537,6 +540,7 @@ begin
       end;
     cmInsertTable: InsertTable;
     cmInsertToc: InsertToc;
+    cmPrint: DoPrint;
     cmUpdateToc: FNotice := FView.UpdateToc;
     cmInsertPicture: InsertPicture;
     cmPictureProps: PictureProps;
@@ -1132,6 +1136,39 @@ begin
   ps := FView.Doc.PageSetup;
   wr := FView.PictureWrap;
   if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight, wr) then FView.SetPictureSize(w, h, alt, wr);
+end;
+
+procedure TMainForm.DoPrint;
+var
+  names: TStringList;
+  idx, copies, a, b, total: Integer;
+  err, title: string;
+begin
+  CloseFlatPopups;
+  names := TStringList.Create;
+  try
+    if not ListPrinters(names, idx) then
+    begin
+      ShowMessage('No printer was found. Set one up in your system settings, or use File > Export as PDF.');
+      Exit;
+    end;
+    try
+      total := PageCountOf(FView.Doc);
+    except
+      on E: Exception do begin ShowMessage('The pages could not be made: ' + E.Message); Exit; end;
+    end;
+    copies := 1;
+    a := 1;
+    b := total;
+    if not PrintDialog(Self, names, idx, copies, a, b, total) then Exit;
+    if FFileName = '' then title := 'Untitled' else title := ExtractFileName(FFileName);
+    FStatus.LeftText := 'Printing...';
+    Application.ProcessMessages;
+    if PrintDocument(FView.Doc, names[idx], title, copies, a, b, err) then FNotice := 'Sent to ' + names[idx]
+    else ShowMessage('Printing failed: ' + err);
+  finally
+    names.Free;
+  end;
 end;
 
 procedure TMainForm.InsertToc;

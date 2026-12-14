@@ -74,3 +74,5 @@ test:
 	build/test/toc_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/clip_test tests/clip_test.pas
 	build/test/clip_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas
+	build/test/print_test
