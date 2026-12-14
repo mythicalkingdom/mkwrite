@@ -1,10 +1,10 @@
 program docx_test;
 {$mode objfpc}{$H+}
-uses SysUtils, Classes, uRich, uDocx;
+uses SysUtils, Classes, uRich, uDocx, uDocxOut;
 
 var
   fails: Integer = 0;
-  d: TRichDoc;
+  d, e: TRichDoc;
   w: TStringList;
   k: Integer;
   pa: TPara;
@@ -59,6 +59,27 @@ begin
   Check(d.Footer.ParaAt(0).Runs[1].Fmt.Field = fkPage, 'page number field');
   Check(d.Footer.PlainText = 'Page # of #', 'footer text: ' + string(UTF8Encode(d.Footer.PlainText)));
   Check(w.Count = 0, 'no warnings: ' + w.CommaText);
+
+  { the same document written as .docx and read again }
+  SaveDocx(d, 'build/test/roundtrip.docx');
+  e := TRichDoc.Create;
+  w.Clear;
+  ImportDocx(e, 'build/test/roundtrip.docx', w);
+  Check(e.ParaCount = d.ParaCount, 'round trip: same number of paragraphs: ' + IntToStr(e.ParaCount));
+  Check(e.PlainText = d.PlainText, 'round trip: same text');
+  Check(e.ParaStyleName(0) = 'Heading 1', 'round trip: styles');
+  Check((e.ParaStyle(6).ListKind = lkBullet) and (e.ParaStyle(6).ListLevel = 1) and (e.ParaStyle(7).ListKind = lkNumber), 'round trip: lists');
+  Check(e.ParaStyle(9).ListStart = 1, 'round trip: a list restarts');
+  Check((e.ParaAt(2).Runs[1].Fmt.Link = 'http://example.org/') and (e.ParaAt(2).Runs[3].Fmt.Link = '#target') and (e.ParaAt(3).Bookmark = 'target'), 'round trip: links and bookmark');
+  Check((e.ParaAt(1).Runs[5].Fmt.Props.SizeHalfPt = 40) and (e.ParaAt(1).Runs[5].Fmt.Props.Color = $FF0000), 'round trip: direct formatting');
+  Check((e.ParaAt(11).Cell.Table > 0) and (e.TableProps(11).HeaderRows = 1) and (Length(e.TableProps(11).Cols) = 3) and (e.TableProps(11).Cols[1] = 2000), 'round trip: table');
+  Check(e.ParaStyle(17).BreakBefore and (e.ImageCount = 1), 'round trip: page break and picture');
+  Check((e.PageSetup.Width = 11906) and (e.PageSetup.MarginLeft = 1200) and e.PageSetup.DifferentFirst, 'round trip: page setup');
+  Check((e.Header.PlainText = 'Running head') and (e.HeaderFirst.PlainText = 'First page head') and (e.Footer.PlainText = 'Page # of #'), 'round trip: header and footer');
+  e.FindStyle('Normal', k);
+  Check((e.StyleAt(k).Char.FontName = 'Calibri') or (e.DefaultAttrs.FontName <> ''), 'round trip: default font');
+  e.Free;
+  DeleteFile('build/test/roundtrip.docx');
   d.Free;
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);

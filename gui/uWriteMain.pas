@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
     cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
@@ -70,6 +70,7 @@ type
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
     procedure DoExportPdf;
+    procedure DoExportDocx;
     procedure DoExportHtml(Css: Boolean);
     procedure ListOptions;
     procedure DefaultFont;
@@ -189,6 +190,7 @@ begin
   FMenu.AddSep;
   Item('Import Markdown...', cmImportMd);
   Item('Export as PDF...', cmExportPdf);
+  Item('Export as Word (.docx)...', cmExportDocx);
   Item('Export as HTML...', cmExportHtml);
   Item('Export as HTML, Classes Only...', cmExportHtmlBare);
   Item('Page Setup...', cmPageSetup);
@@ -388,6 +390,7 @@ begin
           Free;
         end;
     cmExportPdf: DoExportPdf;
+    cmExportDocx: DoExportDocx;
     cmExportHtml: DoExportHtml(True);
     cmExportHtmlBare: DoExportHtml(False);
     cmPageSetup:
@@ -1424,6 +1427,28 @@ begin
     Screen.Cursor := crHourGlass;
     try
       ExportHtml(FView.Doc, FileName, Css);
+      FNotice := 'Exported ' + ExtractFileName(FileName);
+    except
+      on E: Exception do ShowMessage('Cannot export ' + FileName + ': ' + E.Message);
+    end;
+    Screen.Cursor := crDefault;
+  finally
+    Free;
+  end;
+end;
+
+procedure TMainForm.DoExportDocx;
+begin
+  with TSaveDialog.Create(Self) do
+  try
+    Filter := 'Word document|*.docx';
+    DefaultExt := 'docx';
+    Options := Options + [ofOverwritePrompt];
+    if FFileName <> '' then FileName := ChangeFileExt(FFileName, '.docx');
+    if not Execute then Exit;
+    Screen.Cursor := crHourGlass;
+    try
+      SaveDocx(FView.Doc, FileName);
       FNotice := 'Exported ' + ExtractFileName(FileName);
     except
       on E: Exception do ShowMessage('Cannot export ' + FileName + ': ' + E.Message);

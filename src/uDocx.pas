@@ -1360,10 +1360,8 @@ begin
       if p.Kind <> lkNone then
       begin
         if (p.Mapped = '') or (p.Mapped = 'Normal') then
-        begin
           if p.Kind = lkBullet then sname := 'List Bullet' else sname := 'List Number';
-          level := Min(8, Max(0, p.P.Ilvl));
-        end;
+        if (p.Mapped = '') or (p.Mapped = 'Normal') or (Copy(p.Mapped, 1, 5) = 'List ') then level := Min(8, Max(0, p.P.Ilvl));
       end;
       Target.SetParaStyle(i, i, sname);
       pr := Default(TParaProps);
