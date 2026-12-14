@@ -7,14 +7,16 @@ expects to find first. Keep new features simple to use; leave out what only spec
 merge, equations, macros, live fields).
 
 1. **Copy and paste that keeps formatting.** Done between documents and tabs of mkwrite (`src/uClip.pas`: the formatting, the
-   styles the text used and its pictures come along; a style the other document already has is used as it is there). Still open:
-   putting HTML or RTF on the system clipboard so other programs get the formatting, and taking formatted text in from other
-   programs (HTML, RTF), which pastes as plain text now.
-2. **Printing.** Done (File > Print..., Ctrl+Shift+P: printer, copies, page range). On Linux the pages are made into a PDF and given
+   styles the text used and its pictures come along; a style the other document already has is used as it is there). Other
+   programs: copy also puts HTML and RTF on the system clipboard (`uHtml`, `uRtfOut`), paste reads HTML (`uHtmlIn`: paragraphs,
+   headings, bold/italic/underline/strike, colours, links, lists, table cells as tabs) and else RTF; Edit > Paste as Plain Text,
+   Ctrl+Shift+V. Tried on Linux with a web-page style clipboard; the Windows formats ("HTML Format", "Rich Text Format") are
+   written the same way but untried. Still open: pictures in pasted HTML, tables as tables.
+2. **Printing.** Done (File > Print..., Ctrl+P: printer, copies, page range). On Linux the pages are made into a PDF and given
    to CUPS with `lp` (so CUPS must be installed, as it is on desktop systems); on Windows they are drawn straight on the printer's device
    context with the same layout as the PDF (`gui/uPrintDraw.pas`, `gui/uPrint.pas`). Not tried on a real Windows printer yet. Still open:
    a print preview, choosing the paper or orientation (the page size of the document is used as is), printing the selection, two pages to a
-   sheet, Ctrl+P (it is the WordStar ^P prefix while those keys are on).
+   sheet, 
 3. **Spell check.** Not started: squiggles under unknown words, right-click suggestions, add to dictionary, a language setting
    (Hunspell dictionaries; they have to be found or bundled, on Windows too).
 4. **Text color and highlight** on the toolbar and the Format menu (colors can be set in styles now, not on selected text).
@@ -28,7 +30,7 @@ merge, equations, macros, live fields).
    ("New from template": letter, resume; Save as Startup Defaults is the start of it), columns.
 
 ## Editing
-- WordStar keys (done, on by default, View menu switches them off): the prefixes ^K, ^Q and ^P (second key with or
+- WordStar keys (done, on by default, View menu switches them off): the prefixes ^K and ^Q (^P was dropped so Ctrl+P can print; second key with or
   without Ctrl, Esc cancels), ^Y delete line, ^T delete word. Still open: the diamond movement keys
   (^E ^X ^S ^D, they clash with Cut/Save/Dark), ^L repeat find (clashes with Align Left), ^KJ format
   paragraph, ^K[ ^K] macros, ^U unkill, column blocks, and a way to remap the keys.

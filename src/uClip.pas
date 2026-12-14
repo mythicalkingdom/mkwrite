@@ -7,7 +7,7 @@ unit uClip;
 interface
 
 uses
-  Classes, SysUtils, uRich;
+  Classes, SysUtils, uRich, uHtml, uHtmlIn, uRtf, uRtfOut;
 
 type
   TClipImage = record
@@ -20,6 +20,7 @@ type
     Sheet: TStyleDefArray;
     Images: array of TClipImage;
     Text: string;            { the plain text that went on the system clipboard with it, UTF-8 }
+    Default: TCharAttrs;     { the default font of the document it came from }
   end;
 
 { the text from A to B with formatting; Plain is what was put on the clipboard as text }
@@ -28,6 +29,15 @@ procedure ClipCapture(Doc: TRichDoc; A, B: TDocPos; const Plain: string; out Cli
 function ClipMatches(const Clip: TRichClip; const ClipboardText: string): Boolean;
 { the paragraphs ready to insert into Doc: its missing styles added, pictures added to it }
 function ClipPrepare(Doc: TRichDoc; const Clip: TRichClip): TParaArray;
+
+{ the clip as other programs take it: a page of HTML, and RTF (UTF-8 text / 7 bit text) }
+function ClipHtml(const Clip: TRichClip): string;
+function ClipRtf(const Clip: TRichClip): string;
+{ the HTML the way the Windows clipboard has it ("HTML Format": a header with where the fragment is) }
+function WindowsHtml(const Html: string): string;
+{ what other programs put on the clipboard, read as a clip; False if there was nothing in it }
+function ClipFromHtml(const Html: string; out Clip: TRichClip): Boolean;
+function ClipFromRtf(const Rtf: string; out Clip: TRichClip): Boolean;
 
 implementation
 
@@ -48,6 +58,7 @@ begin
   Clip := Default(TRichClip);
   Clip.Paras := Doc.Slice(A, B);
   Clip.Sheet := Doc.StyleSheet;
+  Clip.Default := Doc.DefaultAttrs;
   Clip.Text := Plain;
   for i := 0 to High(Clip.Paras) do
     for j := 0 to High(Clip.Paras[i].Runs) do
@@ -129,6 +140,106 @@ begin
       runs[m] := r;
     end;
     Result[i].Runs := runs;
+  end;
+end;
+
+{ a document of just the clip, with the styles it came with }
+function ClipDoc(const Clip: TRichClip): TRichDoc;
+var
+  i: Integer;
+  paras: TParaArray;
+begin
+  Result := TRichDoc.Create;
+  Result.ClearStyles;
+  for i := 0 to High(Clip.Sheet) do Result.DefineStyle(Clip.Sheet[i]);
+  if Clip.Default.FontName <> '' then Result.DefaultAttrs := Clip.Default;
+  paras := ClipPrepare(Result, Clip);
+  Result.SetPlainText('');
+  Result.ReplaceBlock(0, 1, paras);
+end;
+
+function ClipHtml(const Clip: TRichClip): string;
+var
+  d: TRichDoc;
+begin
+  d := ClipDoc(Clip);
+  try
+    Result := HtmlFromDoc(d, True, '');
+  finally
+    d.Free;
+  end;
+end;
+
+function ClipRtf(const Clip: TRichClip): string;
+var
+  d: TRichDoc;
+begin
+  d := ClipDoc(Clip);
+  try
+    Result := RtfFromDoc(d);
+  finally
+    d.Free;
+  end;
+end;
+
+function WindowsHtml(const Html: string): string;
+const
+  Head = 'Version:0.9'#13#10'StartHTML:%.10d'#13#10'EndHTML:%.10d'#13#10'StartFragment:%.10d'#13#10'EndFragment:%.10d'#13#10;
+  Pre = '<html><body><!--StartFragment-->';
+  Post = '<!--EndFragment--></body></html>';
+var
+  hl, sh, sf, ef, eh: Integer;
+  body: string;
+  k, n: Integer;
+begin
+  { the page's own body goes in the fragment }
+  body := Html;
+  k := Pos('<body', LowerCase(body));
+  if k > 0 then
+  begin
+    n := Pos('>', Copy(body, k, MaxInt));
+    if n > 0 then body := Copy(body, k + n, MaxInt);
+    k := Pos('</body>', LowerCase(body));
+    if k > 0 then body := Copy(body, 1, k - 1);
+  end;
+  hl := Length(Format(Head, [0, 0, 0, 0]));
+  sh := hl;
+  sf := hl + Length(Pre);
+  ef := sf + Length(body);
+  eh := ef + Length(Post);
+  Result := Format(Head, [sh, eh, sf, ef]) + Pre + body + Post;
+end;
+
+function ClipFromHtml(const Html: string; out Clip: TRichClip): Boolean;
+var
+  d: TRichDoc;
+begin
+  Clip := Default(TRichClip);
+  d := TRichDoc.Create;
+  try
+    ImportHtml(d, Html);
+    Result := d.PlainText <> '';
+    if Result then ClipCapture(d, DocPos(0, 0), d.DocEnd, '', Clip);
+  finally
+    d.Free;
+  end;
+end;
+
+function ClipFromRtf(const Rtf: string; out Clip: TRichClip): Boolean;
+var
+  d: TRichDoc;
+  w: TStringList;
+begin
+  Clip := Default(TRichClip);
+  d := TRichDoc.Create;
+  w := TStringList.Create;
+  try
+    ImportRtf(d, Rtf, w);
+    Result := d.PlainText <> '';
+    if Result then ClipCapture(d, DocPos(0, 0), d.DocEnd, '', Clip);
+  finally
+    w.Free;
+    d.Free;
   end;
 end;
 

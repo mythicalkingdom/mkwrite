@@ -59,7 +59,6 @@ The second key of a pair may be typed with or without Ctrl; Esc cancels. The sta
 | `^Y` `^T` `^QY` | delete paragraph / word / to end of line (`^QY` needs the `^Q` prefix) |
 | `^KA` `^K,` `^K.` | centre paragraph, outdent, indent |
 | `^K0`..`^K3` `^KT` | Normal, Heading 1-3, Title |
-| `^PB` `^PY` `^PS` `^PX` | bold, italic, underline, strike |
 
 Find and Replace: Ctrl+F, Ctrl+H, F3 next, Shift+F3 previous (Edit menu). The window stays open beside the document.
 

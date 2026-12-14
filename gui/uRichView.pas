@@ -167,6 +167,7 @@ type
     procedure CopyToClipboard;
     procedure CutToClipboard;
     procedure PasteFromClipboard;
+    procedure PasteAsPlainText;
     procedure SelectAll;
     procedure Undo;
     procedure Redo;
@@ -1225,6 +1226,60 @@ begin
   if Assigned(FOnModified) then FOnModified(Self);
 end;
 
+const
+  {$IFDEF WINDOWS}
+  HtmlFormatName = 'HTML Format';
+  RtfFormatName = 'Rich Text Format';
+  {$ELSE}
+  HtmlFormatName = 'text/html';
+  RtfFormatName = 'text/rtf';
+  {$ENDIF}
+
+function HtmlFormat: TClipboardFormat;
+begin
+  Result := Clipboard.FindFormatID(HtmlFormatName);
+  if Result = 0 then Result := RegisterClipboardFormat(HtmlFormatName);
+end;
+
+function RtfFormat: TClipboardFormat;
+begin
+  Result := Clipboard.FindFormatID(RtfFormatName);
+  if Result = 0 then Result := RegisterClipboardFormat(RtfFormatName);
+end;
+
+procedure PutFormat(Fmt: TClipboardFormat; const Data: string);
+var
+  m: TMemoryStream;
+begin
+  if (Fmt = 0) or (Data = '') then Exit;
+  m := TMemoryStream.Create;
+  try
+    m.WriteBuffer(Data[1], Length(Data));
+    Clipboard.AddFormat(Fmt, m);
+  finally
+    m.Free;
+  end;
+end;
+
+function GetFormat(Fmt: TClipboardFormat): string;
+var
+  m: TMemoryStream;
+begin
+  Result := '';
+  if (Fmt = 0) or not Clipboard.HasFormat(Fmt) then Exit;
+  m := TMemoryStream.Create;
+  try
+    if Clipboard.GetFormat(Fmt, m) and (m.Size > 0) then
+    begin
+      SetLength(Result, m.Size);
+      m.Position := 0;
+      m.ReadBuffer(Result[1], m.Size);
+    end;
+  finally
+    m.Free;
+  end;
+end;
+
 procedure TRichView.CopyToClipboard;
 var
   a, b: TDocPos;
@@ -1233,8 +1288,16 @@ begin
   if not HasSel then Exit;
   SelBounds(a, b);
   plain := UTF8Encode(SelectionText);
-  Clipboard.AsText := plain;
   ClipCapture(FDoc, a, b, plain, GClip);
+  Clipboard.Open;
+  try
+    Clipboard.AsText := plain;
+    { other programs take the formatting as HTML and RTF }
+    PutFormat(HtmlFormat, {$IFDEF WINDOWS}WindowsHtml(ClipHtml(GClip)){$ELSE}ClipHtml(GClip){$ENDIF});
+    PutFormat(RtfFormat, ClipRtf(GClip));
+  finally
+    Clipboard.Close;
+  end;
 end;
 
 procedure TRichView.CutToClipboard;
@@ -1254,10 +1317,23 @@ var
   paras: TParaArray;
   a, b: TDocPos;
   rich: Boolean;
+  hd: string;
+  other: TRichClip;
 begin
   txt := Clipboard.AsText;
-  { what we copied ourselves comes back with its formatting; text from anywhere else is plain }
+  { what we copied ourselves comes back with its formatting; from other programs, HTML or RTF if they gave it }
   rich := ClipMatches(GClip, txt);
+  if not rich then
+  begin
+    hd := GetFormat(HtmlFormat);
+    if (hd <> '') and ClipFromHtml(hd, other) then rich := True
+    else
+    begin
+      hd := GetFormat(RtfFormat);
+      if (hd <> '') and ClipFromRtf(hd, other) then rich := True;
+    end;
+    if rich then GClip := other;
+  end;
   if rich and (Length(GClip.Paras) > 1) then
   begin
     SelBounds(a, b);
@@ -1287,6 +1363,14 @@ begin
     Exit;
   end;
   s := UTF8Decode(txt);
+  if s <> '' then InsertString(s, False);
+end;
+
+procedure TRichView.PasteAsPlainText;
+var
+  s: UnicodeString;
+begin
+  s := UTF8Decode(Clipboard.AsText);
   if s <> '' then InsertString(s, False);
 end;
 

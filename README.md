@@ -77,9 +77,15 @@ Page Setup sets the paper size, orientation and margins. Headers and footers can
 12"), with a different first page or different odd and even pages. Page breaks and "keep with next" give you control of
 where pages end, and widows and orphans are looked after for you.
 
+### Copy and paste
+
+Copy and paste keep the formatting between documents and tabs, and with other programs: what you copy also goes out as HTML and RTF,
+and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
+(Ctrl+Shift+V) pastes just the words.
+
 ### Printing
 
-**File > Print...** (Ctrl+Shift+P) lets you pick the printer, the number of copies and the pages. The page looks as it does on
+**File > Print...** (Ctrl+P) lets you pick the printer, the number of copies and the pages. The page looks as it does on
 screen and in PDF export. On Linux it needs CUPS, which comes with desktop systems.
 
 ### Opening and saving
@@ -103,7 +109,7 @@ are read for everyday use, not for pixel-perfect round trips: if something could
 - **Zoom** from the View menu, Ctrl+mouse wheel, Fit Page Width and Fit Whole Page.
 - **Keyboard first:** Alt+letter opens a menu (Alt+F for File), the arrow keys move through it, and every common command
   has a shortcut.
-- **WordStar keys:** if you grew up on WordStar, the `^K`, `^Q` and `^P` commands work too (View > WordStar Keys turns them
+- **WordStar keys:** if you grew up on WordStar, the `^K` and `^Q` commands work too (View > WordStar Keys turns them
   off). See [docs/DEVELOPING.md](docs/DEVELOPING.md#wordstar-style-keys) for the list.
 
 ![The dark theme](docs/screenshots/dark.png)

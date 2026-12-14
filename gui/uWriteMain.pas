@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -239,7 +239,7 @@ begin
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
-  Item('Print...', cmPrint, VK_P, [ssCtrl, ssShift]);
+  Item('Print...', cmPrint, VK_P, [ssCtrl]);
   FMenu.AddSep;
   Item('Quit', cmQuit, VK_Q, [ssCtrl]);
   FMenu.AddMenu('Edit');
@@ -249,6 +249,7 @@ begin
   Item('Cut', cmCut, VK_X, [ssCtrl]);
   Item('Copy', cmCopy, VK_C, [ssCtrl]);
   Item('Paste', cmPaste, VK_V, [ssCtrl]);
+  Item('Paste as Plain Text', cmPasteText, VK_V, [ssCtrl, ssShift]);
   FMenu.AddSep;
   Item('Select All', cmSelectAll, VK_A, [ssCtrl]);
   FMenu.AddSep;
@@ -471,6 +472,7 @@ begin
     cmCut: FView.CutToClipboard;
     cmCopy: FView.CopyToClipboard;
     cmPaste: FView.PasteFromClipboard;
+    cmPasteText: FView.PasteAsPlainText;
     cmSelectAll: FView.SelectAll;
     cmBold: FView.ToggleFlag(ffBold);
     cmItalic: FView.ToggleFlag(ffItalic);
@@ -504,7 +506,7 @@ begin
         FPrefix := #0;
         PutSetting('wskeys', IntToStr(Ord(FWs)));
         FMenu.SetChecked(Ord(cmWsKeys), FWs);
-        if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word'
+        if FWs then FNotice := 'WordStar keys on: ^K ^Q prefixes, ^Y delete line, ^T delete word'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
       end;
     cmRuler:
@@ -1196,7 +1198,7 @@ begin
   if TableDialog(Self, r, c) then FView.InsertTable(r, c);
 end;
 
-{ ---- WordStar-style keys. ^K, ^Q and ^P start a two-key command; the second key may be pressed with or without Ctrl
+{ ---- WordStar-style keys. ^K and ^Q start a two-key command; the second key may be pressed with or without Ctrl
   (^K^B is ^KB). Esc cancels. With the keys off, the keys they replace (Ctrl+K link, Ctrl+Y redo, Ctrl+Q quit) work. }
 
 function KeyLetter(Key: Word): Char;
@@ -1246,13 +1248,12 @@ begin
   end;
   Result := True;
   case Key of
-    VK_K, VK_Q, VK_P:
+    VK_K, VK_Q:
       begin
         FPrefix := Char(Key);
         case FPrefix of
           'K': FStatus.LeftText := '^K   B begin  K end  H hide  C copy  V move  Y delete  R read file  W write block  S save  D done  X save+exit  Q quit  U top  E end  F find  N next  P previous  L go to  A center  , . indent  0-3 styles  T title';
           'Q': FStatus.LeftText := '^Q   R top  C end  S line start  D line end  B block begin  K block end  P previous position  Y delete to end of line  F find  A replace';
-          'P': FStatus.LeftText := '^P   B bold  Y italic  S underline  X strike';
         end;
       end;
     VK_Y: begin FView.DeleteLine; ViewState(nil); end;
@@ -1312,15 +1313,6 @@ begin
         'Y': FView.DeleteToLineEnd;
         'F': Run(cmFind);
         'A': Run(cmReplace);
-      else
-        Result := False;
-      end;
-    'P':
-      case C of
-        'B': FView.ToggleFlag(ffBold);
-        'Y': FView.ToggleFlag(ffItalic);
-        'S': FView.ToggleFlag(ffUnderline);
-        'X': FView.ToggleFlag(ffStrike);
       else
         Result := False;
       end;
