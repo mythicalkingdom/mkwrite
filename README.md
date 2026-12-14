@@ -76,3 +76,8 @@ Only..." leaves out the `<style>` block and every style attribute, so a style sh
 Ctrl+Shift+L and Ctrl+Shift+N make bulleted and numbered lists; Tab and Shift+Tab change the level. Style > List Options... chooses the
 look (numbers as `1.`, `1)`, `a.`, `a)`, `A.`, `I.`, `i.`, or by level; the bullet), and where numbering starts: follow the list above,
 start again at a number, or go on from the last list. Style > Restart Numbering at 1 is the quick form.
+
+## Packages
+
+`make deb` builds a Debian package and `make installer` the Windows installer (cross-compiled on Linux with wine and Inno
+Setup); see `installer/README.md`. The version is in `src/uVersion.pas`.

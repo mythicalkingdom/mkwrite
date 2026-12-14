@@ -4,3 +4,4 @@ build/
 *.compiled
 lib/
 *.lps
+installer/Output/

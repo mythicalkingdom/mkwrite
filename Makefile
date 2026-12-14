@@ -1,6 +1,9 @@
 # mkwrite - a word processor in Free Pascal / Lazarus (started from the mkeditg editor core)
 #   make        build build/mkwrite (needs Lazarus, BGRABitmap and BGRAControls, see README.md)
 #   make win    cross-compile build/mkwrite.exe (64 bit Windows) on Linux (tools/cross-win64.sh)
+#   make install    install into PREFIX (/usr/local; DESTDIR for packaging) with menu entry and icons
+#   make deb        Debian package build/mkwrite_<version>_<arch>.deb (tools/mkdeb.sh)
+#   make installer  cross-compile, then the Inno Setup installer under wine: installer/Output/mkwrite-<version>-setup.exe
 #   make test   unit tests of the model, ODT, layout, PDF export, Markdown import and HTML export (plain fpc, no GUI)
 #   make clean
 .DEFAULT_GOAL := all
@@ -20,7 +23,29 @@ all:
 win:
 	tools/cross-win64.sh
 
-.PHONY: all win clean test
+PREFIX ?= /usr/local
+DESTDIR ?=
+install: build/mkwrite
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/share/doc/mkwrite $(DESTDIR)$(PREFIX)/share/applications $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps
+	install -m 755 build/mkwrite $(DESTDIR)$(PREFIX)/bin/mkwrite
+	install -m 644 tools/mkwrite.desktop $(DESTDIR)$(PREFIX)/share/applications/mkwrite.desktop
+	install -m 644 icons/mkwrite.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/mkwrite.svg
+	for n in 16 32 48 64 128 256; do install -d $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps; \
+	  install -m 644 icons/mkwrite-$$n.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/mkwrite.png; done
+	install -m 644 README.md LICENSE $(DESTDIR)$(PREFIX)/share/doc/mkwrite/
+
+uninstall:
+	rm -f $(PREFIX)/bin/mkwrite $(PREFIX)/share/applications/mkwrite.desktop $(PREFIX)/share/icons/hicolor/scalable/apps/mkwrite.svg
+	rm -f $(foreach n,16 32 48 64 128 256,$(PREFIX)/share/icons/hicolor/$(n)x$(n)/apps/mkwrite.png)
+	rm -f $(PREFIX)/share/doc/mkwrite/README.md $(PREFIX)/share/doc/mkwrite/LICENSE
+
+deb: build/mkwrite
+	tools/mkdeb.sh
+
+installer:
+	tools/cross-win64.sh installer
+
+.PHONY: all win clean test install uninstall deb installer
 clean:
 	rm -rf build
 
