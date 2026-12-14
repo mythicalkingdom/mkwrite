@@ -10,6 +10,9 @@ uses
 { pick one of Items (a list of languages, say) }
 function ChooseDialog(Owner: TComponent; const Title, Prompt: string; Items: TStrings; var Idx: Integer): Boolean;
 
+{ ask for a line of text (a name) }
+function NameDialog(Owner: TComponent; const Title, Prompt: string; var Value: string): Boolean;
+
 { Printers are the names to choose from; the other arguments are the suggestion and the answer (pages from 1 to PageCount) }
 { SelDoc: the selected text as a document, or nil; with it the dialog offers to print just that (SelOnly) }
 function PrintDialog(Owner: TComponent; Doc, SelDoc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
@@ -192,6 +195,40 @@ begin
     begin
       CloseFlatPopups;
       if cb.ItemIndex >= 0 then begin Idx := cb.ItemIndex; Result := True; end;
+    end
+    else CloseFlatPopups;
+  finally
+    f.Free;
+  end;
+end;
+
+function NameDialog(Owner: TComponent; const Title, Prompt: string; var Value: string): Boolean;
+var
+  f: TForm;
+  e: TEdit;
+begin
+  Result := False;
+  f := TForm.CreateNew(Owner);
+  try
+    f.Scaled := False;
+    f.Caption := Title;
+    f.BorderStyle := bsDialog;
+    f.Position := poOwnerFormCenter;
+    f.ClientWidth := S_(400);
+    f.ClientHeight := S_(150);
+    ThemeDialog(f);
+    FlatLabel(f, Prompt, S_(20), S_(26));
+    e := FlatField(f, S_(20), S_(52), S_(360));
+    e.Text := Value;
+    e.OnKeyDown := @EnterKey.KeyDown;
+    FlatButton(f, 'OK', S_(190), S_(100), S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(284), S_(100), S_(86), False, mrCancel);
+    f.ActiveControl := e;
+    if f.ShowModal = mrOk then
+    begin
+      CloseFlatPopups;
+      Value := Trim(e.Text);
+      Result := Value <> '';
     end
     else CloseFlatPopups;
   finally

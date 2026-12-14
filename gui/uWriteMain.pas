@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -134,6 +134,8 @@ type
     procedure InsertTable;
     procedure InsertToc;
     procedure DoPrint(PreviewFirst: Boolean);
+    procedure NewFromTemplate;
+    procedure SaveAsTemplate;
     procedure InsertPageNumber;
     procedure SymbolInserted(const S: UnicodeString);
     procedure ShowPalette(Cmd: TCommand);
@@ -269,10 +271,12 @@ begin
   FMenu.OnCommand := @MenuCommand;
   FMenu.AddMenu('File');
   Item('New', cmNew, VK_N, [ssCtrl]);
+  Item('New from Template...', cmNewTemplate);
   Item('Open...', cmOpen, VK_O, [ssCtrl]);
   Item('Open Recent...', cmRecent);
   Item('Save', cmSave, VK_S, [ssCtrl]);
   Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
+  Item('Save as Template...', cmSaveTemplate);
   Item('Close', cmClose, VK_W, [ssCtrl]);
   FMenu.AddSep;
   Item('Import Markdown...', cmImportMd);
@@ -491,6 +495,8 @@ begin
         UpdateTitle;
         ViewState(nil);
       end;
+    cmNewTemplate: NewFromTemplate;
+    cmSaveTemplate: SaveAsTemplate;
     cmClose: CloseTab(FCur);
     cmNextTab: CycleTab(1);
     cmPrevTab: CycleTab(-1);
@@ -1575,6 +1581,66 @@ begin
   end;
   finally
     sel.Free;
+  end;
+end;
+
+{ File > New from Template: a new tab that starts as a copy of a built-in or saved template, and is not saved under the template's name }
+procedure TMainForm.NewFromTemplate;
+var
+  items, user: TStringList;
+  i, idx: Integer;
+begin
+  CloseFlatPopups;
+  items := TStringList.Create;
+  user := TStringList.Create;
+  try
+    for i := 0 to BuiltInCount - 1 do items.Add(BuiltInNames[i]);
+    UserTemplates(user);
+    for i := 0 to user.Count - 1 do items.Add(user[i] + ' (yours)');
+    idx := 0;
+    if not ChooseDialog(Self, 'New from Template', 'Template', items, idx) then Exit;
+    NewTab;
+    StartDocument;
+    try
+      if idx < BuiltInCount then BuildTemplate(idx, FView.Doc)
+      else
+      begin
+        LoadOdt(FView.Doc, UserTemplatePath(user[idx - BuiltInCount]));
+        FView.DocumentReplaced;
+      end;
+    except
+      on E: Exception do ShowMessage('The template could not be opened: ' + E.Message);
+    end;
+    FView.DocumentReplaced;
+    FFileName := '';
+    FModified := False;
+    UpdateTitle;
+    ViewState(nil);
+  finally
+    items.Free;
+    user.Free;
+  end;
+end;
+
+{ File > Save as Template: the document, with its styles, page setup, header and footer, kept to start new documents from }
+procedure TMainForm.SaveAsTemplate;
+var
+  nm: string;
+begin
+  CloseFlatPopups;
+  nm := '';
+  if FFileName <> '' then nm := ChangeFileExt(ExtractFileName(FFileName), '');
+  if not NameDialog(Self, 'Save as Template', 'Name of the template', nm) then Exit;
+  nm := SafeName(nm);
+  if nm = '' then begin ShowMessage('That name cannot be used.'); Exit; end;
+  if FileExists(UserTemplatePath(nm)) then
+    if MessageDlg('Save as Template', 'A template named ' + nm + ' exists. Replace it?', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
+  try
+    ForceDirectories(TemplateDir);
+    SaveOdt(FView.Doc, UserTemplatePath(nm));
+    FNotice := 'Saved as template ' + nm + '. It is in File > New from Template.';
+  except
+    on E: Exception do ShowMessage('The template could not be saved: ' + E.Message);
   end;
 end;
 

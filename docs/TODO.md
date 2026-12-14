@@ -47,8 +47,11 @@ merge, equations, macros, live fields).
    dash and at the start of a paragraph, else closes (an apostrophe is a closing single quote); `--` becomes an em dash. View >
    Smart Quotes and Dashes turns it off (setting `smart`, on by default). Only typing is changed, never pasted or loaded text. Still open: `...` to
    an ellipsis, " - " to an en dash, fractions, a language for the style of quotes (German, French), undoing the change on the first Backspace.
-10. Later: footnotes, paragraph borders and shading and a horizontal line, templates ("New from template": letter, resume; Save as Startup
-   Defaults is the start of it).
+10. Later: footnotes, paragraph borders and shading and a horizontal line.
+   - Templates: done (`gui/uTemplates.pas`). File > New from Template... offers Letter, Resume, Report and Meeting Notes (built from the styles of a new
+     document, with words to write over) and your own: File > Save as Template... keeps the document as an ODT file in `templates` in the
+     settings folder. A new document from a template is untitled. Still open: previews, deleting or renaming a template from the program
+     (delete the file), template categories, more built-in ones, fields to fill in.
    - Word count: done (View > Word Count...: document and selection; the status bar counts with the same code, `src/uCount.pas`).
    - Columns: done as a setting of the whole document (File > Page Setup...: 1 to 4 columns, a half inch gap): text fills the first
      column to the bottom, then the next, then the next page (`Column` of a line in `uLayout`; headers, footers, tables and pictures

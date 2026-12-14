@@ -84,6 +84,8 @@ test:
 	build/test/count_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/smart_test tests/smart_test.pas
 	build/test/smart_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/template_test tests/template_test.pas
+	XDG_CONFIG_HOME=build/test/xdg build/test/template_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/color_test tests/color_test.pas
 	build/test/color_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas
