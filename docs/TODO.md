@@ -36,7 +36,7 @@
 - Headers and footers: different first page, odd/even.
 
 ## Styles
-- Style parts used in the UI beyond the memo in the Styles dialog (insert a part, show missing parts, jump to one).
+- Style parts: the Styles dialog has a parts editor now; still to do: insert a part from the editor, jump to a missing part.
 - Extra key/value editing in the Styles dialog.
 - A flat colour picker (the Styles dialog uses the native colour dialog).
 

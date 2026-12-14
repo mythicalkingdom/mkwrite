@@ -33,7 +33,10 @@ type
     FColorClear: TBCButton;
     FColor: Cardinal;
     FHasColor: Boolean;
-    FParts: TMemo;
+    FPartList: TFlatListView;
+    FPName: TEdit;
+    FPChar, FPReq: TFlatCombo;
+    FPartIdx: Integer;
     FPreview: TRichView;
     FPrevDoc: TRichDoc;
     FNextL, FOutlineL, FParaHead, FPartsL: array of TControl;
@@ -50,6 +53,14 @@ type
     procedure DelClick(Sender: TObject);
     procedure ColorClick(Sender: TObject);
     procedure ColorClearClick(Sender: TObject);
+    procedure ShowParts;
+    procedure PartSelect(Sender: TObject);
+    procedure PartChange(Sender: TObject);
+    procedure PartAdd(Sender: TObject);
+    procedure PartRemove(Sender: TObject);
+    procedure PartUp(Sender: TObject);
+    procedure PartDown(Sender: TObject);
+    procedure PartLoad;
     function UniqueName(const Base: string): string;
     procedure AddWork(const D: TStyleDef; const Orig: string);
     procedure FillRefCombos;
@@ -163,6 +174,7 @@ var
 var
   y, i: Integer;
   L: TLabel;
+  btn: TBCButton;
 begin
   inherited CreateNew(AOwner);
   Scaled := False;
@@ -172,7 +184,7 @@ begin
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
   ClientWidth := S_(X0 + 640);
-  ClientHeight := S_(760);
+  ClientHeight := S_(800);
   for i := 0 to ADoc.StyleCount - 1 do AddWork(ADoc.StyleAt(i), ADoc.StyleAt(i).Name);
 
   FList := TFlatListView.Create(Self);
@@ -241,15 +253,37 @@ begin
   for i := 0 to High(Bullets) do
     if Bullets[i] = #0 then FListBul.Items.Add('By level') else FListBul.Items.Add(UTF8Encode(UnicodeString(Bullets[i])));
   Inc(y, 58);
-  L := FlatLabel(Self, 'Parts of an entry (one per line:  name | character style | required)', S_(X0), S_(y), False);
+  L := FlatLabel(Self, 'Parts of an entry', S_(X0), S_(y), False);
   L.Font.Height := -S_(12);
   L.Font.Color := Theme.Muted;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := L;
   Inc(y, 17);
-  FParts := FlatMemo(Self, S_(X0), S_(y), S_(630), S_(66));
-  FParts.OnChange := @FieldChange;
-  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := FParts.Parent;
-  Inc(y, 76);
+  FPartList := TFlatListView.Create(Self);
+  FPartList.Parent := Self;
+  FPartList.SetBounds(S_(X0), S_(y), S_(230), S_(104));
+  FPartList.OnSelect := @PartSelect;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := FPartList;
+  FPName := Fld('Part name', X0 + 240, y - 17, 200, True);
+  FPName.OnChange := @PartChange;
+  FPChar := Cmb('Character style', X0 + 450, y - 17, 180, True);
+  FPChar.OnSelect := @PartChange;
+  FPReq := Cmb('Required', X0 + 240, y + 39, 100, True);
+  FPReq.Items.Add('yes'); FPReq.Items.Add('no');
+  FPReq.OnSelect := @PartChange;
+  btn := FlatButton(Self, 'Add', S_(X0 + 350), S_(y + 56), S_(60), False);
+  btn.OnClick := @PartAdd;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
+  btn := FlatButton(Self, 'Remove', S_(X0 + 416), S_(y + 56), S_(80), False);
+  btn.OnClick := @PartRemove;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
+  btn := FlatButton(Self, 'Up', S_(X0 + 502), S_(y + 56), S_(60), False);
+  btn.OnClick := @PartUp;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
+  btn := FlatButton(Self, 'Down', S_(X0 + 568), S_(y + 56), S_(62), False);
+  btn.OnClick := @PartDown;
+  SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := btn;
+  FPartIdx := -1;
+  Inc(y, 114);
   L := FlatLabel(Self, 'Preview', S_(X0), S_(y), False);
   L.Font.Height := -S_(12);
   L.Font.Color := Theme.Muted;
@@ -262,8 +296,8 @@ begin
   FPreview.ReadOnly := True;
   FPreview.TabStop := False;
 
-  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(714), S_(90), True).OnClick := @OkClick;
-  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(714), S_(90), False, mrCancel);
+  FlatButton(Self, 'OK', S_(X0 + 640 - 196), S_(754), S_(90), True).OnClick := @OkClick;
+  FlatButton(Self, 'Cancel', S_(X0 + 640 - 98), S_(754), S_(90), False, mrCancel);
 
   FCur := -1;
   Rebuild(0);
@@ -400,14 +434,7 @@ begin
       FListFmt.ItemIndex := 1 + Ord(d.Para.V.ListFormat);
       for k := 0 to High(Bullets) do if Bullets[k] = d.Para.V.ListBullet then FListBul.ItemIndex := k;
     end;
-    s := '';
-    for k := 0 to High(d.Parts) do
-    begin
-      s := s + d.Parts[k].Name + ' | ' + d.Parts[k].CharStyle;
-      if d.Parts[k].Required then s := s + ' | required';
-      s := s + LineEnding;
-    end;
-    FParts.Text := s;
+    ShowParts;
     SetVisible(FParaOnly, isPara);
     FOutline.Parent.Invalidate;
     FDel.Enabled := d.Name <> 'Normal';
@@ -415,6 +442,150 @@ begin
     FLoading := False;
   end;
   UpdatePreview;
+end;
+
+{ ----- parts }
+
+function PartText(const P: TStylePart): string;
+begin
+  Result := P.Name;
+  if P.CharStyle <> '' then Result := Result + '  (' + P.CharStyle + ')';
+  if P.Required then Result := Result + '  *';
+end;
+
+procedure TStyleForm.ShowParts;
+var
+  k: Integer;
+  d: TStyleDef;
+begin
+  d := FWork[FCur].Def;
+  FPChar.Items.Clear;
+  FPChar.Items.Add(NoneText);
+  for k := 0 to High(FWork) do
+    if FWork[k].Def.Kind = skCharacter then FPChar.Items.Add(FWork[k].Def.Name);
+  FPartList.Clear;
+  for k := 0 to High(d.Parts) do FPartList.Add(PartText(d.Parts[k]));
+  FPartIdx := -1;
+  if Length(d.Parts) > 0 then begin FPartList.ItemIndex := 0; FPartIdx := 0; end;
+  PartLoad;
+end;
+
+procedure TStyleForm.PartLoad;
+var
+  p: TStylePart;
+  ok: Boolean;
+begin
+  ok := (FCur >= 0) and (FPartIdx >= 0) and (FPartIdx <= High(FWork[FCur].Def.Parts));
+  FPName.Enabled := ok;
+  FPChar.Enabled := ok;
+  FPReq.Enabled := ok;
+  FLoading := True;
+  try
+    if ok then
+    begin
+      p := FWork[FCur].Def.Parts[FPartIdx];
+      FPName.Text := p.Name;
+      if p.CharStyle = '' then FPChar.ItemIndex := 0 else FPChar.Text := p.CharStyle;
+      FPReq.ItemIndex := Ord(not p.Required);
+    end
+    else
+    begin
+      FPName.Text := '';
+      FPChar.ItemIndex := 0;
+      FPReq.ItemIndex := 1;
+    end;
+  finally
+    FLoading := False;
+  end;
+end;
+
+procedure TStyleForm.PartSelect(Sender: TObject);
+begin
+  FPartIdx := FPartList.ItemIndex;
+  PartLoad;
+end;
+
+procedure TStyleForm.PartChange(Sender: TObject);
+var
+  p: TStylePart;
+begin
+  if FLoading or (FCur < 0) or (FPartIdx < 0) or (FPartIdx > High(FWork[FCur].Def.Parts)) then Exit;
+  p.Name := Trim(FPName.Text);
+  if (FPChar.ItemIndex <= 0) or (FPChar.Text = NoneText) then p.CharStyle := '' else p.CharStyle := FPChar.Text;
+  p.Required := FPReq.ItemIndex = 0;
+  FWork[FCur].Def.Parts[FPartIdx] := p;
+  FPartList.SetText(FPartIdx, PartText(p));
+  FChanged := True;
+end;
+
+procedure TStyleForm.PartAdd(Sender: TObject);
+var
+  k: Integer;
+begin
+  k := Length(FWork[FCur].Def.Parts);
+  SetLength(FWork[FCur].Def.Parts, k + 1);
+  FWork[FCur].Def.Parts[k].Name := 'part ' + IntToStr(k + 1);
+  FWork[FCur].Def.Parts[k].CharStyle := '';
+  FWork[FCur].Def.Parts[k].Required := False;
+  FChanged := True;
+  ShowParts;
+  FPartList.ItemIndex := k;
+  FPartIdx := k;
+  PartLoad;
+  FPName.SetFocus;
+  FPName.SelectAll;
+end;
+
+procedure TStyleForm.PartRemove(Sender: TObject);
+var
+  k, n: Integer;
+begin
+  n := FPartIdx;
+  if (n < 0) or (n > High(FWork[FCur].Def.Parts)) then Exit;
+  for k := n to High(FWork[FCur].Def.Parts) - 1 do FWork[FCur].Def.Parts[k] := FWork[FCur].Def.Parts[k + 1];
+  SetLength(FWork[FCur].Def.Parts, Length(FWork[FCur].Def.Parts) - 1);
+  FChanged := True;
+  ShowParts;
+  if Length(FWork[FCur].Def.Parts) > 0 then
+  begin
+    FPartIdx := Min(n, High(FWork[FCur].Def.Parts));
+    FPartList.ItemIndex := FPartIdx;
+    PartLoad;
+  end;
+end;
+
+procedure TStyleForm.PartUp(Sender: TObject);
+var
+  t: TStylePart;
+  k: Integer;
+begin
+  if (FPartIdx < 1) or (FPartIdx > High(FWork[FCur].Def.Parts)) then Exit;
+  t := FWork[FCur].Def.Parts[FPartIdx];
+  FWork[FCur].Def.Parts[FPartIdx] := FWork[FCur].Def.Parts[FPartIdx - 1];
+  FWork[FCur].Def.Parts[FPartIdx - 1] := t;
+  FChanged := True;
+  k := FPartIdx - 1;
+  ShowParts;
+  FPartIdx := k;
+  FPartList.ItemIndex := k;
+  PartLoad;
+end;
+
+procedure TStyleForm.PartDown(Sender: TObject);
+var
+  t: TStylePart;
+  k: Integer;
+begin
+  if (FPartIdx < 0) or (FPartIdx >= High(FWork[FCur].Def.Parts)) then Exit;
+  t := FWork[FCur].Def.Parts[FPartIdx];
+  FWork[FCur].Def.Parts[FPartIdx] := FWork[FCur].Def.Parts[FPartIdx + 1];
+  FWork[FCur].Def.Parts[FPartIdx + 1] := t;
+  FChanged := True;
+  k := FPartIdx + 1;
+  ShowParts;
+  FPartIdx := k;
+  FPartList.ItemIndex := k;
+  PartLoad;
 end;
 
 { ----- controls -> work }
@@ -430,8 +601,6 @@ var
   d: TStyleDef;
   v: Double;
   i, k: Integer;
-  line, part: string;
-  p: TStringArray;
   oldName: string;
 begin
   d := FWork[FCur].Def;
@@ -469,20 +638,6 @@ begin
       Include(d.Para.Has, pfListFmt);
       d.Para.V.ListFormat := TListFormat(FListFmt.ItemIndex - 1);
       d.Para.V.ListBullet := Bullets[Max(0, FListBul.ItemIndex)];
-    end;
-    d.Parts := nil;
-    for i := 0 to FParts.Lines.Count - 1 do
-    begin
-      line := Trim(FParts.Lines[i]);
-      if line = '' then Continue;
-      p := line.Split('|');
-      k := Length(d.Parts);
-      SetLength(d.Parts, k + 1);
-      d.Parts[k].Name := Trim(p[0]);
-      if Length(p) > 1 then d.Parts[k].CharStyle := Trim(p[1]) else d.Parts[k].CharStyle := '';
-      part := '';
-      if Length(p) > 2 then part := LowerCase(Trim(p[2]));
-      d.Parts[k].Required := (part = 'required') or (part = 'yes') or (part = 'true');
     end;
   end;
   FWork[FCur].Def := d;
