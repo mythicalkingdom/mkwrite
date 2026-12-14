@@ -2223,7 +2223,9 @@ begin
     0, 3: Cursor := crSizeNWSE;
     1, 2: Cursor := crSizeNESW;
   else
-    if ColumnBorderAt(X, Y, tf, tc) then Cursor := crHSplit else Cursor := crIBeam;
+    if ColumnBorderAt(X, Y, tf, tc) then Cursor := crHSplit
+    else if (ssCtrl in Shift) and Assigned(FOnLink) and (FDoc.LinkAt(PosFromXY(X, Y)) <> '') then Cursor := crHandPoint   { Ctrl+click follows it }
+    else Cursor := crIBeam;
   end;
   if FDragging then
   begin

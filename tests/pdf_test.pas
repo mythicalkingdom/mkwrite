@@ -152,5 +152,19 @@ begin
     Check((Pos('alpha', txt) > 0) and (Pos('omega', txt) > 0) and (Pos('upsilon', txt) > 0), 'justified text is in the PDF: ' + txt);
   end;
   d.Free;
+  { a link to a bookmark on another page is a jump }
+  d := TRichDoc.Create;
+  txt := 'go to the end'#10;
+  for i := 1 to 120 do txt := txt + 'filler line ' + IntToStr(i) + #10;
+  d.SetPlainText(UTF8Decode(txt) + 'the target');
+  d.SetLink(DocPos(0, 6), DocPos(0, 13), '#the end');
+  d.SetBookmark(d.ParaCount - 1, 'the end');
+  fn := 'build/test/goto.pdf';
+  ExportPdf(d, fn);
+  txt := LoadFile(fn);
+  Check((Pos('/S /GoTo', txt) > 0) and (Pos('mkwrite-goto', txt) = 0), 'a link to a bookmark became a GoTo action');
+  if Sh('pdfinfo ' + fn, 'build/test/info5.txt') <> '' then
+    Check(Pos('3', Copy(Sh('pdfinfo ' + fn, 'build/test/info6.txt'), Pos('Pages:', Sh('pdfinfo ' + fn, 'build/test/info6.txt')) + 6, 14)) > 0, 'the PDF still has its pages');
+  d.Free;
   if fails = 0 then WriteLn('all pdf tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.

@@ -14,9 +14,9 @@
   paste of a table (a copy across cells pastes as plain paragraphs), "convert text to table", tab characters in
   cells, vertical alignment, a bold header row by style, a table in headers and footers.
 - Links (web and mail links: Format > Link, Ctrl+Shift+K, Ctrl+click opens them. Bookmarks: Insert > Bookmarks... names a paragraph;
-  a link to `#name` jumps there on Ctrl+click; ODT and HTML carry both). Still open: bookmarks on a stretch of text instead of a
-  paragraph, a list of bookmarks to pick from in the Link dialog, clickable internal links in PDF (fcl-pdf has no internal link
-  annotations, so they are left out), a hand cursor when hovering with Ctrl, and link checking.
+  a link to `#name` jumps there on Ctrl+click; ODT, HTML and PDF carry both). Still open: bookmarks on a stretch of text instead of a
+  paragraph, a list of bookmarks to pick from in the Link dialog, and link checking. (Links to bookmarks in a PDF are made by patching the
+  file after fcl-pdf writes it, as that library has no internal links.)
 - Pictures, beyond the first version (Insert > Picture..., PNG and JPEG, inline in the text, sized, ODT, PDF and
   Markdown import work; a picture is a one-character object that never splits and moves only with its text; "Keep with
   Next" and the built-in Figure and Caption styles keep a picture with its caption): required parts (Image, Caption) for the Figure style;

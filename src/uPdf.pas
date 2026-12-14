@@ -20,7 +20,7 @@ procedure ExportPdf(Doc: TRichDoc; const FileName: string);
 
 implementation
 
-uses fppdf, fpttf, FPImage, FPReadPNG, FPReadJPEG;
+uses StrUtils, fppdf, fpttf, FPImage, FPReadPNG, FPReadJPEG;
 
 const
   PxToPt = 0.75;          { layout pixels are 1/96 inch, PDF points are 1/72 inch }
@@ -140,15 +140,28 @@ type
     FFonts: TPdfFonts;
     FPage: TPDFPage;
     FDoc: TRichDoc;
+    FTargets: TStringList;           { bookmark name -> 'page:y' (page 0-based, y in points from the page bottom) }
     FImgIdx: array of Integer;       { the PDF picture number of each picture of the document, -1 = not added yet }
     function PdfImage(Id: Integer): Integer;
     function FontIndex(const a: TCharAttrs): Integer;
   public
     constructor Create(APdf: TPDFDocument; AFonts: TPdfFonts; ADoc: TRichDoc);
+    property Targets: TStringList read FTargets write FTargets;
     procedure Begin_(Width, Height: Integer);
     procedure Lines(const Arr: TLineArray; ox, oy: Integer);
     procedure Box(const B: TBox);
   end;
+
+{ the address stands in for a jump to 'page:y' until the file is written; its length is fixed so the file can be patched in place }
+const
+  GotoTag = 'mkwrite-goto:';
+  GotoLen = 64;
+
+function GotoPlaceholder(const Dest: string): string;
+begin
+  Result := GotoTag + Dest + ':';
+  while Length(Result) < GotoLen do Result := Result + '~';
+end;
 
 function TPageWriter.PdfImage(Id: Integer): Integer;
 var
@@ -252,10 +265,73 @@ begin
       FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
         0, ffUnderline in s.Attrs.Flags, ffStrike in s.Attrs.Flags);
       { a clickable area over the whole line height of the text }
-      if (s.Link <> '') and (s.Link[1] <> '#') then      { links inside the document are not clickable in the PDF yet }
+      if (s.Link <> '') and (s.Link[1] = '#') then
+      begin
+        { a link to a bookmark: a placeholder address that ExportPdf turns into a jump once the file is written }
+        if (FTargets <> nil) and (FTargets.IndexOfName(Copy(s.Link, 2, MaxInt)) >= 0) then
+          FPage.AddExternalLink((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, s.W * PxToPt, Arr[i].H * PxToPt,
+            GotoPlaceholder(FTargets.Values[Copy(s.Link, 2, MaxInt)]), False);
+      end
+      else if s.Link <> '' then
         FPage.AddExternalLink((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, s.W * PxToPt, Arr[i].H * PxToPt, s.Link, False);
     end;
   end;
+end;
+
+{ replace each placeholder action by /S /GoTo /D [page /XYZ 0 y null], padded with spaces to the same length }
+procedure PatchGotos(ms: TMemoryStream);
+var
+  s, act, rep, tail, pgs, ys, obj: string;
+  pages: array of Integer;
+  i, j, k, a, b, num, pg: Integer;
+begin
+  if ms.Size = 0 then Exit;
+  SetLength(s, ms.Size);
+  Move(PChar(ms.Memory)^, s[1], ms.Size);
+  if Pos(GotoTag, s) = 0 then Exit;
+  { the object numbers of the pages, in the order of the file }
+  pages := nil;
+  i := 1;
+  repeat
+    j := PosEx(' 0 obj', s, i);
+    if j = 0 then Break;
+    k := j - 1;
+    while (k > 0) and (s[k] in ['0'..'9']) do Dec(k);
+    num := StrToIntDef(Copy(s, k + 1, j - k - 1), 0);
+    b := PosEx('endobj', s, j);
+    if b = 0 then b := Length(s);
+    obj := Copy(s, j, b - j);
+    if (Pos('/Type /Page', obj) > 0) and (Pos('/Type /Pages', obj) = 0) then
+    begin
+      SetLength(pages, Length(pages) + 1);
+      pages[High(pages)] := num;
+    end;
+    i := b + 6;
+  until i > Length(s);
+  if pages = nil then Exit;
+  i := 1;
+  repeat
+    a := PosEx('/URI (' + GotoTag, s, i);
+    if a = 0 then Break;
+    b := PosEx(')', s, a);
+    k := a;
+    while (k > 1) and (Copy(s, k, 7) <> '/S /URI') do Dec(k);
+    tail := Copy(s, a + 6 + Length(GotoTag), b - a - 6 - Length(GotoTag));
+    pgs := Copy(tail, 1, Pos(':', tail) - 1);
+    Delete(tail, 1, Pos(':', tail));
+    ys := Copy(tail, 1, Pos(':', tail) - 1);
+    pg := StrToIntDef(pgs, 0);
+    if pg > High(pages) then pg := High(pages);
+    act := Copy(s, k, b - k + 1);
+    rep := '/S /GoTo /D [' + IntToStr(pages[pg]) + ' 0 R /XYZ 0 ' + ys + ' null]';
+    if Length(rep) <= Length(act) then
+    begin
+      while Length(rep) < Length(act) do rep := rep + ' ';
+      Move(rep[1], s[k], Length(rep));
+    end;
+    i := b + 1;
+  until False;
+  Move(s[1], PChar(ms.Memory)^, Length(s));
 end;
 
 procedure ExportPdf(Doc: TRichDoc; const FileName: string);
@@ -269,7 +345,12 @@ var
   PageLines, ls: TLineArray;
   ps: TPageSetup;
   fs: TFileStream;
+  ms: TMemoryStream;
+  targets: TStringList;
+  bm: TNameList;
+  ln: Integer;
 begin
+  targets := TStringList.Create;
   Pdf := TPDFDocument.Create(nil);
   Fonts := TPdfFonts.Create;
   Meas := TPdfMeasurer.Create(Fonts);
@@ -277,6 +358,16 @@ begin
   W := TPageWriter.Create(Pdf, Fonts, Doc);
   try
     Lay.Run;
+    { where each bookmark is: the page and height of the first line of its paragraph }
+    bm := Doc.BookmarkNames;
+    for i := 0 to High(bm) do
+      for ln := 0 to High(Lay.Lines) do
+        if Lay.Lines[ln].Para = Doc.FindBookmark(bm[i]) then
+        begin
+          targets.Values[bm[i]] := IntToStr(Lay.Lines[ln].Page) + ':' + IntToStr(Round((Lay.PageH - Lay.Lines[ln].Y) * PxToPt));
+          Break;
+        end;
+    W.Targets := targets;
     ps := Doc.PageSetup;
     Pdf.Options := [poPageOriginAtTop, poCompressText, poCompressFonts, poSubsetFont];
     Pdf.Infos.Producer := 'mkwrite';
@@ -307,13 +398,22 @@ begin
         W.Lines(ls, Lay.MarginL, Lay.PageH - TwipsToPx(ps.FooterDistance) - h);
       end;
     end;
-    fs := TFileStream.Create(FileName, fmCreate);
+    ms := TMemoryStream.Create;
     try
-      Pdf.SaveToStream(fs);
+      Pdf.SaveToStream(ms);
+      PatchGotos(ms);
+      fs := TFileStream.Create(FileName, fmCreate);
+      try
+        ms.Position := 0;
+        fs.CopyFrom(ms, ms.Size);
+      finally
+        fs.Free;
+      end;
     finally
-      fs.Free;
+      ms.Free;
     end;
   finally
+    targets.Free;
     W.Free;
     Lay.Free;
     Meas.Free;
