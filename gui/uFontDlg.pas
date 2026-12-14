@@ -10,7 +10,37 @@ uses
 { SizeHalfPt: the size in half points; False when cancelled }
 function FontDialog(Owner: TComponent; var FontName: string; var SizeHalfPt: Integer): Boolean;
 
+procedure AboutDialog(Owner: TComponent; const Version: string);
+
 implementation
+
+procedure AboutDialog(Owner: TComponent; const Version: string);
+var
+  f: TForm;
+  l: TLabel;
+begin
+  f := TForm.CreateNew(Owner);
+  try
+    f.Scaled := False;
+    f.Caption := 'About mkwrite';
+    f.BorderStyle := bsDialog;
+    f.Position := poOwnerFormCenter;
+    f.ClientWidth := S_(420);
+    f.ClientHeight := S_(230);
+    ThemeDialog(f);
+    l := FlatLabel(f, 'mkwrite', S_(24), S_(20), True);
+    l.Font.Size := 20;
+    FlatLabel(f, 'Version ' + Version, S_(24), S_(66));
+    FlatLabel(f, 'A word processor with real styles.', S_(24), S_(100));
+    FlatLabel(f, 'Loads and saves OpenDocument text (.odt).', S_(24), S_(126));
+    FlatLabel(f, 'Free software, GNU GPL version 3.', S_(24), S_(152));
+    FlatButton(f, 'OK', S_(310), S_(180), S_(86), True, mrOk);
+    f.ShowModal;
+    CloseFlatPopups;
+  finally
+    f.Free;
+  end;
+end;
 
 function FontDialog(Owner: TComponent; var FontName: string; var SizeHalfPt: Integer): Boolean;
 var
