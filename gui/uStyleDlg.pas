@@ -31,8 +31,10 @@ type
     FBased, FNext, FOutline, FFont, FBold, FItalic, FUnder, FStrike, FAlign, FBreak, FListKind, FKeep, FListFmt, FListBul: TFlatCombo;
     FColorBtn, FNewP, FNewC, FDup, FDel: TBCButton;
     FColorClear: TBCButton;
-    FColor: Cardinal;
-    FHasColor: Boolean;
+    FColor, FHi: Cardinal;
+    FHasColor, FHasHi: Boolean;
+    FHiSwatch: TPanel;
+    FHiBtn, FHiClear: TBCButton;
     FPartList: TFlatListView;
     FPName: TEdit;
     FPChar, FPReq, FPPos: TFlatCombo;
@@ -54,6 +56,8 @@ type
     procedure DelClick(Sender: TObject);
     procedure ColorClick(Sender: TObject);
     procedure ColorClearClick(Sender: TObject);
+    procedure HiClick(Sender: TObject);
+    procedure HiClearClick(Sender: TObject);
     procedure ShowParts;
     procedure PartSelect(Sender: TObject);
     procedure PartChange(Sender: TObject);
@@ -188,7 +192,7 @@ begin
   Caption := 'Styles';
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
-  ClientWidth := S_(X0 + 640);
+  ClientWidth := S_(X0 + 660);
   ClientHeight := S_(830);
   for i := 0 to ADoc.StyleCount - 1 do AddWork(ADoc.StyleAt(i), ADoc.StyleAt(i).Name);
 
@@ -228,6 +232,15 @@ begin
   FColorBtn.OnClick := @ColorClick;
   FColorClear := FlatButton(Self, 'Clear', S_(X0 + 434), S_(y + 17), S_(60), False);
   FColorClear.OnClick := @ColorClearClick;
+  Cell('Highlight', X0 + 510, y, 90, False);
+  FHiSwatch := TPanel.Create(Self);
+  FHiSwatch.Parent := Self;
+  FHiSwatch.SetBounds(S_(X0 + 510), S_(y + 17), S_(32), S_(32));
+  FHiSwatch.BevelOuter := bvNone;
+  FHiBtn := FlatButton(Self, 'Pick', S_(X0 + 548), S_(y + 17), S_(60), False);
+  FHiBtn.OnClick := @HiClick;
+  FHiClear := FlatButton(Self, 'Clear', S_(X0 + 614), S_(y + 17), S_(46), False);
+  FHiClear.OnClick := @HiClearClick;
   Inc(y, 56);
   FBold := Cmb('Bold', X0, y, 150);       Tri(FBold);
   FItalic := Cmb('Italic', X0 + 160, y, 150); Tri(FItalic);
@@ -423,6 +436,10 @@ begin
     FColor := d.Char.Color;
     if FHasColor then FSwatch.Color := RGBToColor((FColor shr 16) and $FF, (FColor shr 8) and $FF, FColor and $FF)
     else FSwatch.Color := Theme.Panel;
+    FHasHi := (cfHighlight in d.Char.Has) and (d.Char.Highlight <> 0);
+    FHi := d.Char.Highlight and $FFFFFF;
+    if FHasHi then FHiSwatch.Color := RGBToColor((FHi shr 16) and $FF, (FHi shr 8) and $FF, FHi and $FF)
+    else FHiSwatch.Color := Theme.Panel;
     FBold.ItemIndex := TriIndex(d.Char, cfBold, ffBold);
     FItalic.ItemIndex := TriIndex(d.Char, cfItalic, ffItalic);
     FUnder.ItemIndex := TriIndex(d.Char, cfUnderline, ffUnderline);
@@ -678,6 +695,7 @@ begin
   if (Trim(FFont.Text) <> '') and (FFont.Text <> Inherit) then begin Include(d.Char.Has, cfName); d.Char.FontName := Trim(FFont.Text); end;
   if ParseNum(FSize.Text, v) and (v >= 1) and (v <= 400) then begin Include(d.Char.Has, cfSize); d.Char.SizeHalfPt := Round(v * 2); end;
   if FHasColor then begin Include(d.Char.Has, cfColor); d.Char.Color := FColor; end;
+  if FHasHi then begin Include(d.Char.Has, cfHighlight); d.Char.Highlight := HighlightOn or FHi; end;
   TriStore(d.Char, cfBold, ffBold, Max(0, FBold.ItemIndex));
   TriStore(d.Char, cfItalic, ffItalic, Max(0, FItalic.ItemIndex));
   TriStore(d.Char, cfUnderline, ffUnderline, Max(0, FUnder.ItemIndex));
@@ -744,6 +762,34 @@ procedure TStyleForm.ColorClearClick(Sender: TObject);
 begin
   FHasColor := False;
   FSwatch.Color := Theme.Panel;
+  if not FLoading then Store;
+end;
+
+procedure TStyleForm.HiClick(Sender: TObject);
+var
+  cd: TColorDialog;
+begin
+  if FCur < 0 then Exit;
+  cd := TColorDialog.Create(Self);
+  try
+    if FHasHi then cd.Color := RGBToColor((FHi shr 16) and $FF, (FHi shr 8) and $FF, FHi and $FF)
+    else cd.Color := RGBToColor($FF, $FF, $00);
+    if cd.Execute then
+    begin
+      FHi := (Cardinal(Red(cd.Color)) shl 16) or (Cardinal(Green(cd.Color)) shl 8) or Cardinal(Blue(cd.Color));
+      FHasHi := True;
+      FHiSwatch.Color := cd.Color;
+      Store;
+    end;
+  finally
+    cd.Free;
+  end;
+end;
+
+procedure TStyleForm.HiClearClick(Sender: TObject);
+begin
+  FHasHi := False;
+  FHiSwatch.Color := Theme.Panel;
   if not FLoading then Store;
 end;
 

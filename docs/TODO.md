@@ -26,8 +26,8 @@ merge, equations, macros, live fields).
    Misspelling key (F7), several languages in one document (a language per style or run), checking headers and footers.
 4. **Text color and highlight.** Done: toolbar buttons (A, ab) and Format > Text Color..., Highlight... open a palette (28 colors,
    Automatic / No Highlight, More Colors...). Highlight is a character property of its own (`cfHighlight`; ODT `fo:background-color`,
-   DOCX `w:shd` and Word's named `w:highlight`, RTF `\highlight`, HTML background-color in and out, PDF and print). Still open: color
-   and highlight in styles' dialog (a style can carry them in the file but the Styles dialog has no field), keyboard shortcuts.
+   DOCX `w:shd` and Word's named `w:highlight`, RTF `\highlight`, HTML background-color in and out, PDF and print). The Styles dialog has Color and Highlight
+   fields. Still open: keyboard shortcuts.
 5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
 6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the
    date, and a symbols picker.
