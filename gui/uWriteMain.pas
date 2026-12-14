@@ -1214,11 +1214,8 @@ begin
   err := FView.InsertHelperText(res.Paras, first, last - first + 1);
   if err <> '' then begin ShowMessage(err); Exit; end;
   FNotice := 'Inserted by ' + info.Name;
-  if res.Notice <> '' then
-  begin
-    FNotice := res.Notice;
-    ShowMessage(res.Notice);
-  end;
+  { a notice goes to the status bar: a helper that shows the terms in its own window leaves it out }
+  if res.Notice <> '' then FNotice := res.Notice;
   ViewState(nil);
 end;
 

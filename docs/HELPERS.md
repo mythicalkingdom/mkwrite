@@ -90,8 +90,9 @@ Answer, success:
 - `data`: anything (JSON). mkwrite stores it **verbatim in the document** with the paragraphs (see below) and hands it
   back in `edit` mode. Keep it small and self-describing: module, book, chapter, verse range, and what is needed to
   rebuild the text.
-- `notice`: optional text shown to the user after inserting (e.g. what the module's licence says, the same information
-  mkbible shows when a module is selected).
+- `notice`: optional short text shown in mkwrite's status bar after inserting (no dialog opens). Best for a one-line
+  reminder; a helper that has a window should show the full terms (e.g. what the module's licence says) there, before the
+  user chooses, and may leave `notice` out.
 
 Cancel: `{ "ok": false, "cancelled": true }` (nothing changes, no message).
 Failure: `{ "ok": false, "error": "Module KJV not found" }`.
