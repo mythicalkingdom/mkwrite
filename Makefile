@@ -76,5 +76,7 @@ test:
 	build/test/clip_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/htmlin_test tests/htmlin_test.pas
 	build/test/htmlin_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/spell_test tests/spell_test.pas
+	build/test/spell_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas
 	build/test/print_test

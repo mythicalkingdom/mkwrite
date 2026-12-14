@@ -17,8 +17,12 @@ merge, equations, macros, live fields).
    context with the same layout as the PDF (`gui/uPrintDraw.pas`, `gui/uPrint.pas`). Not tried on a real Windows printer yet. Still open:
    a print preview, choosing the paper or orientation (the page size of the document is used as is), printing the selection, two pages to a
    sheet, 
-3. **Spell check.** Not started: squiggles under unknown words, right-click suggestions, add to dictionary, a language setting
-   (Hunspell dictionaries; they have to be found or bundled, on Windows too).
+3. **Spell check.** Done on Linux (`src/uSpell.pas`): Hunspell loaded at run time if present (so nothing breaks without it), its
+   dictionaries from /usr/share/hunspell and friends; red squiggles under unknown words (not the word being typed; numbers, addresses,
+   CAPITALS and one-letter words are skipped), right-click gives suggestions, Add to Dictionary (`dictionary.txt` in the settings
+   folder) and Ignore All; View > Check Spelling and Spelling Language.... Still open: Windows (needs `libhunspell.dll` and a `dict`
+   folder with .dic/.aff files next to the program, so the installer has to bring them; the loader already looks there), a Next
+   Misspelling key (F7), several languages in one document (a language per style or run), checking headers and footers.
 4. **Text color and highlight** on the toolbar and the Format menu (colors can be set in styles now, not on selected text).
 5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
 6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the

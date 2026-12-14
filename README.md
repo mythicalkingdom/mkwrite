@@ -83,6 +83,12 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Spell checking
+
+Unknown words get a red wavy underline; right-click one for suggestions, **Add to Dictionary** or **Ignore All**. View > Check
+Spelling turns it off, View > Spelling Language... picks the dictionary. It uses Hunspell and its dictionaries when they are
+installed (on Debian and Ubuntu: `libhunspell` and e.g. `hunspell-en-us`); without them the program simply doesn't check.
+
 ### Printing
 
 **File > Print...** (Ctrl+P) lets you pick the printer, the number of copies and the pages. The page looks as it does on

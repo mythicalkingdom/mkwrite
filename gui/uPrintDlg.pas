@@ -7,6 +7,9 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, LCLType, uTheme, uFlat;
 
+{ pick one of Items (a list of languages, say) }
+function ChooseDialog(Owner: TComponent; const Title, Prompt: string; Items: TStrings; var Idx: Integer): Boolean;
+
 { Printers are the names to choose from; the other arguments are the suggestion and the answer (pages from 1 to PageCount) }
 function PrintDialog(Owner: TComponent; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage: Integer; PageCount: Integer): Boolean;
 
@@ -83,6 +86,40 @@ begin
         Result := True;
       end
       else MessageDlg('Print', 'Check the number of copies and the page numbers (1 to ' + IntToStr(PageCount) + ').', mtWarning, [mbOK], 0);
+    end
+    else CloseFlatPopups;
+  finally
+    f.Free;
+  end;
+end;
+
+function ChooseDialog(Owner: TComponent; const Title, Prompt: string; Items: TStrings; var Idx: Integer): Boolean;
+var
+  f: TForm;
+  cb: TFlatCombo;
+begin
+  Result := False;
+  f := TForm.CreateNew(Owner);
+  try
+    f.Scaled := False;
+    f.Caption := Title;
+    f.BorderStyle := bsDialog;
+    f.Position := poOwnerFormCenter;
+    f.ClientWidth := S_(380);
+    f.ClientHeight := S_(150);
+    ThemeDialog(f);
+    FlatLabel(f, Prompt, S_(20), S_(26));
+    cb := TFlatCombo.Create(f);
+    cb.Parent := f;
+    cb.SetBounds(S_(130), S_(20), S_(230), S_(32));
+    cb.Items.AddStrings(Items);
+    cb.ItemIndex := Idx;
+    FlatButton(f, 'OK', S_(170), S_(94), S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(264), S_(94), S_(86), False, mrCancel);
+    if f.ShowModal = mrOk then
+    begin
+      CloseFlatPopups;
+      if cb.ItemIndex >= 0 then begin Idx := cb.ItemIndex; Result := True; end;
     end
     else CloseFlatPopups;
   finally

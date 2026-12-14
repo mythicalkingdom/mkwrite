@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math,
-  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout, uToc, uClip;
+  BGRABitmap, BGRABitmapTypes, uTheme, uFlat, uRich, uLayout, uToc, uClip, uSpell;
 
 type
   TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
@@ -67,6 +67,19 @@ type
     FOnModified: TNotifyEvent;
     FOnHeaderFooter: TNotifyEvent;
     FOnLink: TLinkEvent;
+    FSpellOn: Boolean;
+    FSpellTexts: array of UnicodeString;       { per paragraph: the text that was checked and the misspelled words in it }
+    FSpellR: array of TSpellRanges;
+    FSpellOk: array of Boolean;
+    FSpellMenu: TFlatList;
+    FSpellItems: TStringList;
+    FSpellSug: TStringList;
+    FSpellPara, FSpellA, FSpellB: Integer;
+    procedure SetSpellOn(v: Boolean);
+    function SpellFor(Para: Integer): TSpellRanges;
+    procedure SpellPicked(Sender: TObject);
+    procedure SpellMenuAt(X, Y: Integer);
+  private
     FOwnsDoc, FFlat, FReadOnly: Boolean;
     FLastX, FLastY: Integer;
     procedure Redraw;
@@ -142,6 +155,8 @@ type
     property Doc: TRichDoc read FDoc;
     property Zoom: Integer read FZoom write SetZoom;      { percent }
     procedure ZoomFit(WholePage: Boolean);
+    property SpellCheck: Boolean read FSpellOn write SetSpellOn;      { underline misspelled words, suggestions on right click }
+    procedure SpellFlush;                                              { check again (after another language or a word added) }
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
     property OnPainted: TNotifyEvent read FOnPainted write FOnPainted;  { after each paint: scrolled, zoomed, resized }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
@@ -309,6 +324,8 @@ destructor TRichView.Destroy;
 var
   i: Integer;
 begin
+  FSpellItems.Free;
+  FSpellSug.Free;
   FDoc.OnChange := nil;
   FLayout.Free;
   FMeasure.Free;
@@ -477,6 +494,109 @@ begin
   FDirty := True;
   Redraw;
   StateChanged;
+end;
+
+procedure TRichView.SetSpellOn(v: Boolean);
+begin
+  if v = FSpellOn then Exit;
+  FSpellOn := v;
+  Redraw;
+end;
+
+procedure TRichView.SpellFlush;
+begin
+  FSpellTexts := nil;
+  FSpellR := nil;
+  FSpellOk := nil;
+  Redraw;
+end;
+
+function TRichView.SpellFor(Para: Integer): TSpellRanges;
+var
+  t: UnicodeString;
+begin
+  Result := nil;
+  if (not FSpellOn) or (SpellLanguage = '') or (Para < 0) or (Para >= FDoc.ParaCount) then Exit;
+  if Length(FSpellOk) <> FDoc.ParaCount then
+  begin
+    SetLength(FSpellTexts, FDoc.ParaCount);
+    SetLength(FSpellR, FDoc.ParaCount);
+    SetLength(FSpellOk, FDoc.ParaCount);
+  end;
+  t := FDoc.ParaText(Para);
+  if not (FSpellOk[Para] and (FSpellTexts[Para] = t)) then
+  begin
+    SpellRanges(t, FSpellR[Para]);
+    FSpellTexts[Para] := t;
+    FSpellOk[Para] := True;
+  end;
+  Result := FSpellR[Para];
+end;
+
+{ right click on a misspelled word: the word is selected and the suggestions are offered }
+procedure TRichView.SpellMenuAt(X, Y: Integer);
+var
+  pos: TDocPos;
+  r: TSpellRanges;
+  i: Integer;
+  f: TCustomForm;
+  t: UnicodeString;
+begin
+  pos := PosFromXY(Round(X / FZ), Round(Y / FZ));
+  r := SpellFor(pos.Para);
+  for i := 0 to High(r) do
+    if (pos.Offset >= r[i].First - 1) and (pos.Offset <= r[i].Last) then
+    begin
+      f := GetParentForm(Self);
+      if f = nil then Exit;
+      if FSpellMenu = nil then
+      begin
+        FSpellMenu := TFlatList.Create(Self);
+        FSpellMenu.OnPick := @SpellPicked;
+        FSpellItems := TStringList.Create;
+        FSpellSug := TStringList.Create;
+      end;
+      CloseFlatPopups;
+      t := FDoc.ParaText(pos.Para);
+      FSpellPara := pos.Para;
+      FSpellA := r[i].First - 1;
+      FSpellB := r[i].Last;
+      FAnchor := DocPos(pos.Para, FSpellA);
+      FCaret := DocPos(pos.Para, FSpellB);
+      FDragging := False;
+      CaretMoved;
+      SpellSuggest(Copy(t, r[i].First, r[i].Last - r[i].First + 1), 6, FSpellSug);
+      FSpellItems.Assign(FSpellSug);
+      if FSpellItems.Count = 0 then FSpellItems.Add('(no suggestions)');
+      FSpellItems.Add('Add to Dictionary');
+      FSpellItems.Add('Ignore All');
+      FSpellMenu.Popup(f, ClientToScreen(Point(X, Y + S_(14))), S_(220), FSpellItems, -1);
+      Exit;
+    end;
+end;
+
+procedure TRichView.SpellPicked(Sender: TObject);
+var
+  k: Integer;
+  w: UnicodeString;
+begin
+  k := FSpellMenu.Picked;
+  w := Copy(FDoc.ParaText(FSpellPara), FSpellA + 1, FSpellB - FSpellA);
+  if k < 0 then Exit;
+  if k = FSpellItems.Count - 2 then begin SpellAdd(w); SpellFlush; end
+  else if k = FSpellItems.Count - 1 then begin SpellIgnore(w); SpellFlush; end
+  else if k < FSpellSug.Count then
+  begin
+    FAnchor := DocPos(FSpellPara, FSpellA);
+    FCaret := DocPos(FSpellPara, FSpellB);
+    FTyping := False;
+    FDoc.BeginGroup;
+    try
+      InsertString(UTF8Decode(FSpellSug[k]), False);
+    finally
+      FDoc.EndGroup;
+    end;
+  end;
 end;
 
 procedure TRichView.LoadText(const s: UnicodeString);
@@ -791,6 +911,8 @@ var
   sa, sb: TDocPos;
   sel: Boolean;
   lo, hi: Integer;
+  sr: TSpellRanges;
+  xs, ys: Single;
   deskc: TColor;
   tr: TRect;
   c: Cardinal;
@@ -892,6 +1014,30 @@ begin
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
       FBmp.TextOut(Zs(x), Zs(ly + L.Asc - asc), UTF8Encode(L.Segs[n].Text),
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+    end;
+    if FSpellOn and not L.Repeated then
+    begin
+      sr := SpellFor(L.Para);
+      for n := 0 to High(sr) do
+      begin
+        lo := Max(L.StartOff, sr[n].First - 1);
+        hi := Min(L.EndOff, sr[n].Last);
+        if hi <= lo then Continue;
+        { the word being typed is not marked until the caret leaves it }
+        if (FCaret.Para = L.Para) and (FCaret.Offset >= sr[n].First - 1) and (FCaret.Offset <= sr[n].Last) and not HasSel then Continue;
+        x1 := ZXOfPos(L, lo, pl);
+        x2 := ZXOfPos(L, hi, pl);
+        y := Zs(ly + L.Asc) + Zs(2);
+        k := 0;
+        while x1 < x2 do
+        begin
+          xs := x1;
+          ys := y + (k and 1) * Max(2, Zs(2));
+          x1 := Min(x2, x1 + Max(2, Zs(2)));
+          Inc(k);
+          FBmp.DrawLineAntialias(xs, ys, x1, y + (k and 1) * Max(2, Zs(2)), BGRA(214, 40, 40), 1);
+        end;
+      end;
     end;
   end;
   if (not FFlat) and PictureRect(tr) then
@@ -2489,6 +2635,7 @@ var
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if not Focused then SetFocus;
+  if (Button = mbRight) and FSpellOn and not FReadOnly then begin SpellMenuAt(X, Y); Exit; end;
   if (Button <> mbLeft) or FReadOnly then Exit;
   if ThumbRect(tr) and (X >= tr.Left - S_(4)) then
   begin

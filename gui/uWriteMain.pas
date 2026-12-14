@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -42,6 +42,7 @@ type
     FFileName: string;            { of the current tab }
     FModified: Boolean;
     FFindForm: TFindForm;
+    FSpell: Boolean;
     FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
     FWs: Boolean;                 { the WordStar-style keys are on }
     FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
@@ -113,6 +114,8 @@ type
     procedure InsertTable;
     procedure InsertToc;
     procedure DoPrint;
+    procedure ToggleSpell;
+    procedure ChooseSpellLanguage;
     procedure InsertPicture;
     procedure PictureProps;
     procedure LinkClicked(Sender: TObject; const URL: string);
@@ -133,6 +136,9 @@ begin
   ApplyThemeColors(GetSetting('dark', '0') = '1');
   FWs := GetSetting('wskeys', '1') = '1';
   FWsQ := GetSetting('wsq', '0') = '1';
+  SpellSetPersonalFile(GetAppConfigDir(False) + 'dictionary.txt');
+  if SpellAvailable then SpellLoad(SpellDefaultLanguage(GetSetting('spelllang', '')));
+  FSpell := (SpellLanguage <> '') and (GetSetting('spell', '1') = '1');
   FPrefix := #0;
   Caption := 'mkwrite';
   Width := S_(1100);
@@ -175,6 +181,7 @@ begin
   FMenu.SetChecked(Ord(cmWsKeys), FWs);
   FMenu.SetChecked(Ord(cmWsQ), FWsQ);
   FMenu.SetChecked(Ord(cmRuler), FRuler.Visible);
+  FMenu.SetChecked(Ord(cmSpell), FSpell);
   ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
@@ -335,6 +342,8 @@ begin
   Item('Fit Whole Page', cmFitPage);
   FMenu.AddSep;
   FMenu.AddCheck('Ruler', Ord(cmRuler));
+  FMenu.AddCheck('Check Spelling', Ord(cmSpell));
+  Item('Spelling Language...', cmSpellLang);
   Item('Next Tab', cmNextTab, VK_TAB, [ssCtrl]);
   Item('Previous Tab', cmPrevTab, VK_TAB, [ssCtrl, ssShift]);
   FMenu.AddSep;
@@ -473,6 +482,8 @@ begin
     cmCopy: FView.CopyToClipboard;
     cmPaste: FView.PasteFromClipboard;
     cmPasteText: FView.PasteAsPlainText;
+    cmSpell: ToggleSpell;
+    cmSpellLang: ChooseSpellLanguage;
     cmSelectAll: FView.SelectAll;
     cmBold: FView.ToggleFlag(ffBold);
     cmItalic: FView.ToggleFlag(ffItalic);
@@ -831,6 +842,7 @@ begin
   Result.OnModified := @ViewModified;
   Result.OnHeaderFooter := @HeaderFooterRequest;
   Result.OnLinkClick := @LinkClicked;
+  Result.SpellCheck := FSpell;
   Result.OnMouseDown := @ViewMouse;
   { the default font of a new document: a serif face that this system has }
   da := Result.Doc.DefaultAttrs;
@@ -1138,6 +1150,50 @@ begin
   ps := FView.Doc.PageSetup;
   wr := FView.PictureWrap;
   if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight, wr) then FView.SetPictureSize(w, h, alt, wr);
+end;
+
+procedure TMainForm.ToggleSpell;
+var
+  i: Integer;
+begin
+  if SpellLanguage = '' then
+  begin
+    ShowMessage('Spell checking needs the Hunspell library and a dictionary for your language (on Debian and Ubuntu: libhunspell and hunspell-en-us, or the package for your language).');
+    FMenu.SetChecked(Ord(cmSpell), False);
+    Exit;
+  end;
+  FSpell := not FSpell;
+  PutSetting('spell', IntToStr(Ord(FSpell)));
+  FMenu.SetChecked(Ord(cmSpell), FSpell);
+  for i := 0 to FDocs.Count - 1 do TDocTab(FDocs[i]).View.SpellCheck := FSpell;
+end;
+
+procedure TMainForm.ChooseSpellLanguage;
+var
+  l: TStringList;
+  idx, i: Integer;
+begin
+  CloseFlatPopups;
+  l := TStringList.Create;
+  try
+    ListDictionaries(l);
+    if (not SpellAvailable) or (l.Count = 0) then begin ToggleSpell; Exit; end;
+    idx := l.IndexOf(SpellLanguage);
+    if not ChooseDialog(Self, 'Spelling Language', 'Dictionary', l, idx) then Exit;
+    if SpellLoad(l[idx]) then
+    begin
+      PutSetting('spelllang', l[idx]);
+      if not FSpell then begin FSpell := True; PutSetting('spell', '1'); FMenu.SetChecked(Ord(cmSpell), True); end;
+      for i := 0 to FDocs.Count - 1 do
+      begin
+        TDocTab(FDocs[i]).View.SpellCheck := True;
+        TDocTab(FDocs[i]).View.SpellFlush;
+      end;
+      FNotice := 'Spelling: ' + l[idx];
+    end;
+  finally
+    l.Free;
+  end;
 end;
 
 procedure TMainForm.DoPrint;
