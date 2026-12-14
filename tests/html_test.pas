@@ -126,6 +126,15 @@ begin
   Check(Has('<ol type="a"><li class="normal" data-role="body">three</li></ol>'), 'a different format is another list');
   Check(Has('<ul data-bullet="' + UTF8Encode(UnicodeString(#$27A2)) + '" style="list-style-type:''' + UTF8Encode(UnicodeString(#$27A2)) + ' ''">'), 'a bullet of its own');
 
+  { bookmarks }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('see here'#10'target');
+  d.SetLink(DocPos(0, 4), DocPos(0, 8), '#my mark');
+  d.SetBookmark(1, 'my mark');
+  h := HtmlFromDoc(d, False, 'b');
+  Check(Has('<a href="#my_mark">') and Has(' id="my_mark">target'), 'a bookmark is an id and a link to it points there: ' + h);
+
   d.Free;
   w.Free;
   if fails = 0 then WriteLn('all html tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

@@ -727,6 +727,7 @@ var
       end
       else pel := NewEl(cd, container, 'text:p');
       pel.SetAttribute('text:style-name', W(pname));
+      if P.Bookmark <> '' then NewEl(cd, pel, 'text:bookmark').SetAttribute('text:name', W(P.Bookmark));
       prevSpace := True;
       linkEl := nil;
       linkURL := '';
@@ -1717,8 +1718,11 @@ var
               else if (tag = 'text:note') or (tag = 'office:annotation') then Warn('notes and comments were skipped')
               else if tag = 'draw:frame' then Frame(TDOMElement(c), f)
               else if Copy(tag, 1, 5) = 'draw:' then Warn('drawings were skipped')
-              else if (tag = 'text:bookmark') or (tag = 'text:bookmark-start') or (tag = 'text:bookmark-end') or
-                      (tag = 'text:soft-page-break') then
+              else if (tag = 'text:bookmark') or (tag = 'text:bookmark-start') then
+              begin
+                if (P.Bookmark = '') and (Attr(TDOMElement(c), 'text:name') <> '') then P.Bookmark := Attr(TDOMElement(c), 'text:name');
+              end
+              else if (tag = 'text:bookmark-end') or (tag = 'text:soft-page-break') then
               else
               begin
                 if tag = 'text:a' then

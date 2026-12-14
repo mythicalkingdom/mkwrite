@@ -66,6 +66,17 @@ begin
     end;
 end;
 
+{ an id may not hold spaces: bookmarks and the links to them are written with underscores }
+function BookmarkId(const Name: string): string;
+begin
+  Result := StringReplace(Name, ' ', '_', [rfReplaceAll]);
+end;
+
+function HrefOf(const Link: string): string;
+begin
+  if (Link <> '') and (Link[1] = '#') then Result := '#' + BookmarkId(Copy(Link, 2, MaxInt)) else Result := Link;
+end;
+
 function EscU(const s: UnicodeString): string;
 begin
   Result := Esc(UTF8Encode(s));
@@ -110,6 +121,7 @@ type
     function Inline(i: Integer): string;
     function ImageTag(const f: TRunFormat): string;
     procedure OpenBlock(i: Integer; out Tag: string);
+    function IdAttr(i: Integer): string;
     procedure CloseLists(ToDepth: Integer);
     procedure ListItem(const St: TParaStyle);
     procedure EmitTable(First, Last: Integer);
@@ -261,7 +273,7 @@ begin
     if linkOpen and (r.Fmt.Link <> link) then begin Result := Result + '</a>'; linkOpen := False; end;
     if (r.Fmt.Link <> '') and not linkOpen then
     begin
-      Result := Result + '<a href="' + Esc(r.Fmt.Link) + '">';
+      Result := Result + '<a href="' + Esc(HrefOf(r.Fmt.Link)) + '">';
       linkOpen := True;
       link := r.Fmt.Link;
     end;
@@ -367,6 +379,11 @@ begin
   end;
 end;
 
+function TExporter.IdAttr(i: Integer): string;
+begin
+  if Doc.ParaBookmark(i) = '' then Result := '' else Result := ' id="' + Esc(BookmarkId(Doc.ParaBookmark(i))) + '"';
+end;
+
 procedure TExporter.OpenBlock(i: Integer; out Tag: string);
 var
   st: TParaStyle;
@@ -388,7 +405,7 @@ begin
   begin
     ListItem(st);
     Tag := 'li';
-    Put('<li' + attrs + '>');
+    Put('<li' + attrs + IdAttr(i) + '>');
     Exit;
   end;
   CloseLists(0);
@@ -397,7 +414,7 @@ begin
   else if role = 'caption' then Tag := 'figcaption'
   else if Pos('quote', role) > 0 then Tag := 'blockquote'
   else Tag := 'p';
-  Put('<' + Tag + attrs + '>');
+  Put('<' + Tag + attrs + IdAttr(i) + '>');
 end;
 
 procedure TExporter.EmitRange(First, Last: Integer; InCell: Boolean);

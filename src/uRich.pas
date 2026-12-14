@@ -175,6 +175,7 @@ type
     Runs: TRunArray;
     Cell: TCellRef;
     Tbl: TTableProps;            { only on the first paragraph of the first cell }
+    Bookmark: string;            { a name links of the form #name jump to, '' = none (UTF-8) }
   end;
   TParaArray = array of TPara;
 
@@ -365,6 +366,11 @@ type
     procedure SetCharStyle(a, b: TDocPos; const Name: string);
     { make the text from a to b a hyperlink to URL (it gets the character style Hyperlink), or with '' not a link }
     procedure SetLink(a, b: TDocPos; const URL: string);
+    { bookmarks: a name on a paragraph (a name is on one paragraph only; setting it again moves it) }
+    procedure SetBookmark(Para: Integer; const Name: string);    { '' takes the paragraph's bookmark away }
+    function ParaBookmark(Para: Integer): string;
+    function FindBookmark(const Name: string): Integer;          { the paragraph, or -1 }
+    function BookmarkNames: TNameList;                           { in document order }
     function LinkAt(p: TDocPos): string;                     { the link the caret at p is in or at the edge of }
     function LinkInside(p: TDocPos): Boolean;                { p is between two characters of one link }
     function LinkRange(p: TDocPos; out a, b: TDocPos): Boolean;   { the whole link at p }
@@ -1913,7 +1919,7 @@ begin
     Res[i].StyleName := Src.StyleName;
     Res[i].Direct := Src.Direct;
     Res[i].Cell := Src.Cell;
-    if i = 0 then Res[i].Tbl := Src.Tbl;
+    if i = 0 then begin Res[i].Tbl := Src.Tbl; Res[i].Bookmark := Src.Bookmark; end;
     if i = 0 then AppendRuns(Res[i].Runs, L);
     AddRun(Res[i].Runs, Segs[i], Fmt);
     if i = n - 1 then AppendRuns(Res[i].Runs, R);
@@ -2546,6 +2552,8 @@ begin
     First.Direct := FParas[a.Para].Direct;
     First.Cell := FParas[a.Para].Cell;
     First.Tbl := FParas[a.Para].Tbl;
+    First.Bookmark := FParas[a.Para].Bookmark;
+    if First.Bookmark = '' then First.Bookmark := FParas[b.Para].Bookmark;
     AppendRuns(First.Runs, L);
     AppendRuns(First.Runs, R);
     Normalize(First, EmptyFormat);
@@ -2584,6 +2592,63 @@ begin
     ChangeRange(Res[i], Lo, Hi, Props, Drop, False, '');
   end;
   ReplaceParas(a.Para, Length(Res), Res);
+end;
+
+procedure TRichDoc.SetBookmark(Para: Integer; const Name: string);
+var
+  k: Integer;
+  P: TPara;
+begin
+  if (Para < 0) or (Para >= Length(FParas)) then Exit;
+  BeginGroup;
+  try
+    if Name <> '' then
+    begin
+      k := FindBookmark(Name);
+      if (k >= 0) and (k <> Para) then
+      begin
+        P := FParas[k];
+        P.Bookmark := '';
+        ReplaceParas(k, 1, [P]);
+      end;
+    end;
+    P := FParas[Para];
+    if P.Bookmark <> Name then
+    begin
+      P.Bookmark := Name;
+      ReplaceParas(Para, 1, [P]);
+    end;
+  finally
+    EndGroup;
+  end;
+end;
+
+function TRichDoc.ParaBookmark(Para: Integer): string;
+begin
+  if (Para < 0) or (Para >= Length(FParas)) then Result := '' else Result := FParas[Para].Bookmark;
+end;
+
+function TRichDoc.FindBookmark(const Name: string): Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  if Name = '' then Exit;
+  for i := 0 to High(FParas) do
+    if FParas[i].Bookmark = Name then Exit(i);
+end;
+
+function TRichDoc.BookmarkNames: TNameList;
+var
+  i: Integer;
+begin
+  Result := nil;
+  for i := 0 to High(FParas) do
+    if FParas[i].Bookmark <> '' then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := FParas[i].Bookmark;
+    end;
 end;
 
 procedure TRichDoc.SetLink(a, b: TDocPos; const URL: string);

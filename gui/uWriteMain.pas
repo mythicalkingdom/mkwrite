@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -58,6 +58,7 @@ type
     procedure DoExportPdf;
     procedure DoExportHtml(Css: Boolean);
     procedure ListOptions;
+    procedure Bookmarks;
     procedure EditLink;
     procedure FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
     procedure OpenFind(ReplaceMode: Boolean);
@@ -232,6 +233,7 @@ begin
   FMenu.AddSep;
   Item('Table...', cmInsertTable);
   Item('Link...', cmLink);
+  Item('Bookmarks...', cmBookmarks);
   FMenu.AddMenu('Table');
   Item('Insert Table...', cmInsertTable);
   FMenu.AddSep;
@@ -404,6 +406,7 @@ begin
     cmFitWidth: FView.ZoomFit(False);
     cmFitPage: FView.ZoomFit(True);
     cmListOptions: ListOptions;
+    cmBookmarks: Bookmarks;
     cmRestartNumbering: FView.RestartNumbering;
     cmFind: OpenFind(False);
     cmReplace: OpenFind(True);
@@ -1036,13 +1039,29 @@ end;
 procedure TMainForm.LinkClicked(Sender: TObject; const URL: string);
 var
   u: string;
+  p: Integer;
 begin
   u := LowerCase(URL);
-  if (Copy(u, 1, 7) = 'http://') or (Copy(u, 1, 8) = 'https://') or (Copy(u, 1, 7) = 'mailto:') then
+  if (URL <> '') and (URL[1] = '#') then
+  begin
+    p := FView.Doc.FindBookmark(Copy(URL, 2, MaxInt));
+    if p >= 0 then FView.GotoParagraph(p + 1) else FNotice := 'No bookmark called ' + Copy(URL, 2, MaxInt);
+  end
+  else if (Copy(u, 1, 7) = 'http://') or (Copy(u, 1, 8) = 'https://') or (Copy(u, 1, 7) = 'mailto:') then
   begin
     if not OpenURL(URL) then FNotice := 'Could not open ' + URL;
   end
   else FNotice := 'Only web and mail links can be opened: ' + URL;
+  ViewState(nil);
+end;
+
+procedure TMainForm.Bookmarks;
+var
+  p: Integer;
+begin
+  CloseFlatPopups;
+  p := BookmarkDialog(Self, FView.Doc, FView.CaretPara);
+  if p >= 0 then FView.GotoParagraph(p + 1);
   ViewState(nil);
 end;
 

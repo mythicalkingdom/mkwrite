@@ -189,6 +189,7 @@ type
     procedure DeleteWord;                                          { ^T: from the caret to the next word }
     procedure DeleteToLineEnd;                                     { ^QY }
     procedure JumpTo(Where: Char);                                 { R start, C end of the document, S, D of the line, B, K block marks, P back }
+    function CaretPara: Integer;
     procedure GotoParagraph(N: Integer);
     { search (Needle and Repl are UTF-8); each returns a message for the status bar }
     function FindNext(const Needle: string; Backward, MatchCase, Whole: Boolean): string;
@@ -1629,6 +1630,11 @@ begin
   SelBounds(a, b);
   if (a.Para = b.Para) and (b.Offset - a.Offset <= 80) then Result := UTF8Encode(SelectionText);
   if Pos(UTF8Encode(ImageChar), Result) > 0 then Result := '';
+end;
+
+function TRichView.CaretPara: Integer;
+begin
+  Result := FCaret.Para;
 end;
 
 procedure TRichView.GotoParagraph(N: Integer);

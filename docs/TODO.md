@@ -13,8 +13,10 @@
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and
   paste of a table (a copy across cells pastes as plain paragraphs), "convert text to table", tab characters in
   cells, vertical alignment, a bold header row by style, a table in headers and footers.
-- Links: bookmarks and links inside the document (`#name`), a hand cursor when hovering with Ctrl, and
-  link checking. (Links to web and mail addresses work: Format > Link, Ctrl+Shift+K (Ctrl+K with the WordStar keys off); Ctrl+click opens them.)
+- Links (web and mail links: Format > Link, Ctrl+Shift+K, Ctrl+click opens them. Bookmarks: Insert > Bookmarks... names a paragraph;
+  a link to `#name` jumps there on Ctrl+click; ODT and HTML carry both). Still open: bookmarks on a stretch of text instead of a
+  paragraph, a list of bookmarks to pick from in the Link dialog, clickable internal links in PDF (fcl-pdf has no internal link
+  annotations, so they are left out), a hand cursor when hovering with Ctrl, and link checking.
 - Pictures, beyond the first version (Insert > Picture..., PNG and JPEG, inline in the text, sized, ODT, PDF and
   Markdown import work; a picture is a one-character object that never splits and moves only with its text; "Keep with
   Next" and the built-in Figure and Caption styles keep a picture with its caption): required parts (Image, Caption) for the Figure style;

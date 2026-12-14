@@ -405,6 +405,28 @@ begin
   e.Free;
   if ParamStr(1) = 'keep' then WriteLn('(picture sample kept: ', fn, 'I.odt)') else DeleteFile(fn + 'I.odt');
 
+  { bookmarks and links to them }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('first'#10'second ä'#10'third');
+  d.SetBookmark(1, 'Part ä');
+  d.SetBookmark(2, 'end');
+  d.SetLink(DocPos(0, 0), DocPos(0, 5), '#Part ä');
+  d.SetBookmark(2, 'Part ä');
+  Check((d.FindBookmark('Part ä') = 2) and (d.ParaBookmark(1) = '') and (d.FindBookmark('end') = -1), 'a bookmark name is on one paragraph; setting it again moves it');
+  d.SetBookmark(1, 'mid');
+  d.SetBookmark(0, 'top');
+  Check(Length(d.BookmarkNames) = 3, 'three bookmarks');
+  d.InsertText(DocPos(1, 2), #10, EmptyFormat);
+  Check((d.ParaBookmark(1) = 'mid') and (d.ParaBookmark(2) = ''), 'a split keeps the bookmark on the first part');
+  fn := fn + 'B.odt';
+  SaveOdt(d, fn);
+  e := TRichDoc.Create;
+  LoadOdt(e, fn, warns);
+  Check((e.ParaBookmark(0) = 'top') and (e.ParaBookmark(1) = 'mid') and (e.FindBookmark('Part ä') = 3) and (e.LinkAt(DocPos(0, 2)) = '#Part ä'), 'bookmarks and links to them survive a round trip');
+  e.Free;
+  DeleteFile(fn);
+
   d.Free; warns.Free;
 
   if ParamStr(1) = 'keep' then WriteLn('(saved sample kept: ', fn, ')') else DeleteFile(fn);
