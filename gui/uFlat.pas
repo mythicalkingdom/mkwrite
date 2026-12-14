@@ -74,8 +74,12 @@ type
   end;
 
   { ---- tool button, optionally a toggle ---- }
+  { a picture instead of text: the lines of text of the four alignments }
+  TToolGlyph = (tgNone, tgLeft, tgCenter, tgRight, tgJustify);
+
   TFlatTool = class(TBGRAVirtualScreen)
   private
+    FGlyph: TToolGlyph;
     FText: string;
     FDown, FHover: Boolean;
     FStyle: TFontStyles;
@@ -89,6 +93,7 @@ type
     property Text: string read FText write FText;
     property FontStyle: TFontStyles read FStyle write FStyle;
     property Down: Boolean read FDown write SetDown;
+    property Glyph: TToolGlyph read FGlyph write FGlyph;
   end;
 
   { ---- combo box: a drop-down list, optionally with an edit field ---- }
@@ -524,6 +529,7 @@ procedure TFlatTool.DoRedraw(Sender: TObject; B: TBGRABitmap);
 var
   c: TBGRAPixel;
   sz: TSize;
+  i, gw, lw, lx, ly: Integer;
 begin
   B.Fill(Pix(Theme.Bg));
   if FDown then B.FillRoundRectAntialias(0, 0, Width, Height, S_(8), S_(8), Pix(Theme.AccentSoft))
@@ -533,6 +539,23 @@ begin
   B.FontHeight := S_(16);
   B.FontStyle := FStyle;
   if FDown then c := Pix(Theme.Accent) else c := Pix(Theme.Text);
+  if FGlyph <> tgNone then
+  begin
+    { five lines of "text", long and short in turn, set against the left, the middle, the right, or filling the width }
+    gw := S_(16);
+    for i := 0 to 4 do
+    begin
+      if (FGlyph = tgJustify) or (i mod 2 = 0) then lw := gw else lw := S_(10);
+      case FGlyph of
+        tgCenter: lx := (Width - lw) div 2;
+        tgRight: lx := (Width + gw) div 2 - lw;
+      else lx := (Width - gw) div 2;
+      end;
+      ly := (Height - S_(14)) div 2 + i * S_(3) - 0;
+      B.FillRect(lx, ly, lx + lw, ly + Max(1, S_(2) div 1), c, dmSet);
+    end;
+    Exit;
+  end;
   sz := B.TextSize(FText);
   B.TextOut((Width - sz.cx) div 2, (Height - sz.cy) div 2, FText, c);
 end;

@@ -512,10 +512,10 @@ begin
   AddButton('I', 'Italic (Ctrl+I)', cmItalic, x, [fsItalic]);        Inc(x, S_(34));
   AddButton('U', 'Underline (Ctrl+U)', cmUnderline, x, [fsUnderline]); Inc(x, S_(34));
   AddButton('S', 'Strikethrough (Ctrl+5)', cmStrike, x, [fsStrikeOut]); Inc(x, S_(44));
-  AddButton('L', 'Align left (Ctrl+L)', cmLeft, x);                 Inc(x, S_(34));
-  AddButton('C', 'Center (Ctrl+E)', cmCenter, x);                   Inc(x, S_(34));
-  AddButton('R', 'Align right (Ctrl+R)', cmRight, x);                Inc(x, S_(34));
-  AddButton('J', 'Justify (Ctrl+J)', cmJustify, x);                  Inc(x, S_(44));
+  AddButton('', 'Align left (Ctrl+L)', cmLeft, x).Glyph := tgLeft;          Inc(x, S_(34));
+  AddButton('', 'Center (Ctrl+E)', cmCenter, x).Glyph := tgCenter;          Inc(x, S_(34));
+  AddButton('', 'Align right (Ctrl+R)', cmRight, x).Glyph := tgRight;       Inc(x, S_(34));
+  AddButton('', 'Justify (Ctrl+J)', cmJustify, x).Glyph := tgJustify;       Inc(x, S_(44));
   AddButton(#$2022, 'Bulleted list (Ctrl+Shift+L)', cmBullets, x);   Inc(x, S_(34));
   AddButton('1.', 'Numbered list (Ctrl+Shift+N)', cmNumbers, x);
 end;
