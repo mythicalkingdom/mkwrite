@@ -6,7 +6,7 @@ unit uFlat;
 interface
 
 uses
-  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, Math, Types, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, uTheme;
+  Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, LCLIntf, Math, Types, BGRABitmap, BGRABitmapTypes, BGRAVirtualScreen, BCButton, uTheme;
 
 type
   TFlatCommandEvent = procedure(Cmd: Integer) of object;
@@ -78,10 +78,7 @@ type
     ("gtk_paint_flat_box: assertion 'style->depth == ...' failed") }
   TFlatHint = class(THintWindow)
   protected
-    function UseBGThemes: Boolean; override;
-    function UseFGThemes: Boolean; override;
-  public
-    constructor Create(AOwner: TComponent); override;
+    procedure Paint; override;
   end;
 
   { a picture instead of text: the lines of text of the four alignments }
@@ -506,21 +503,21 @@ end;
 
 { ===================================================================== TFlatHint }
 
-constructor TFlatHint.Create(AOwner: TComponent);
+procedure TFlatHint.Paint;
+var
+  r: TRect;
 begin
-  inherited Create(AOwner);
-  Color := Theme.Panel;
-  Font.Color := Theme.Text;
-end;
-
-function TFlatHint.UseBGThemes: Boolean;
-begin
-  Result := False;
-end;
-
-function TFlatHint.UseFGThemes: Boolean;
-begin
-  Result := False;
+  { the colours are taken now, so the dark theme is followed; the font is reset by the library when a hint is shown }
+  r := ClientRect;
+  Canvas.Brush.Style := bsSolid;
+  Canvas.Brush.Color := Theme.Panel;
+  Canvas.Pen.Color := Theme.Line;
+  Canvas.Rectangle(r);
+  Canvas.Brush.Style := bsClear;
+  Canvas.Font.Color := Theme.Text;
+  InflateRect(r, -5, -3);
+  DrawText(Canvas.GetUpdatedHandle([csFontValid, csBrushValid]), PChar(Caption), Length(Caption), r,
+    DT_NOPREFIX or DT_VCENTER or DT_WORDBREAK or DT_LEFT);
 end;
 
 { ===================================================================== TFlatTool }
