@@ -211,7 +211,7 @@ begin
   Item('Find Next', cmFindNext, VK_F3, []);
   Item('Find Previous', cmFindPrev, VK_F3, [ssShift]);
   Item('Replace...', cmReplace, VK_H, [ssCtrl]);
-  FMenu.AddMenu('Format');
+  FMenu.AddMenu('Format', 'O');
   Item('Bold', cmBold, VK_B, [ssCtrl]);
   Item('Italic', cmItalic, VK_I, [ssCtrl]);
   Item('Underline', cmUnderline, VK_U, [ssCtrl]);
@@ -324,6 +324,7 @@ var
   cmd: Integer;
 begin
   if (Key = VK_ESCAPE) and FlatPopupOpen then begin CloseFlatPopups; Key := 0; Exit; end;
+  if FMenu.HandleKey(Key, Shift) then begin Key := 0; Exit; end;
   if (ActiveControl is TEdit) then Exit;           { typing in the size or font box: leave the keys to it }
   if WsKey(Key, Shift) then begin Key := 0; Exit; end;
   if (ssCtrl in Shift) and not (ssAlt in Shift) then
@@ -1190,11 +1191,11 @@ var
 begin
   if (Length(FHelpers) = 0) and (FHelperCmds.Count = 0) then
   begin
-    FMenu.AddMenu('Helpers');
+    FMenu.AddMenu('Helpers', 'P');
     FMenu.AddItem('Helper Programs...', Ord(cmHelperManage));
     Exit;
   end;
-  FMenu.AddMenu('Helpers');
+  FMenu.AddMenu('Helpers', 'P');
   for h := 0 to High(FHelpers) do
     for a := 0 to Min(99, High(FHelpers[h].Actions)) do
     begin

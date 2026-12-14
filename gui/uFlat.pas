@@ -150,6 +150,7 @@ type
   TFlatMenuBar = class(TBGRAVirtualScreen)
   private
     FTitles: array of string;
+    FKeys: array of Char;                { Alt+letter opens the menu }
     FItems: array of array of TMenuEntry;
     FRects: array of TRect;
     FOpen, FHover: Integer;
@@ -169,7 +170,9 @@ type
     procedure DropClosed(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
-    procedure AddMenu(const Title: string);
+    procedure AddMenu(const Title: string; Key: Char = #0);
+    { Alt+letter opens a menu; with a menu open: arrows move, Left and Right change menu, Enter runs the item }
+    function HandleKey(Key: Word; Shift: TShiftState): Boolean;
     procedure AddItem(const Cap: string; Cmd: Integer; VK: Word = 0; Shift: TShiftState = []);
     procedure AddSep;
     procedure AddCheck(const Cap: string; Cmd: Integer);
@@ -789,10 +792,13 @@ begin
   if FOpen <> -1 then begin FOpen := -1; DiscardBitmap; end;
 end;
 
-procedure TFlatMenuBar.AddMenu(const Title: string);
+procedure TFlatMenuBar.AddMenu(const Title: string; Key: Char);
 begin
   SetLength(FTitles, Length(FTitles) + 1);
   FTitles[High(FTitles)] := Title;
+  SetLength(FKeys, Length(FKeys) + 1);
+  if Key = #0 then Key := Title[1];
+  FKeys[High(FKeys)] := UpCase(Key);
   SetLength(FItems, Length(FItems) + 1);
   SetLength(FRects, Length(FRects) + 1);
 end;
@@ -871,7 +877,7 @@ end;
 
 procedure TFlatMenuBar.DoRedraw(Sender: TObject; B: TBGRABitmap);
 var
-  i, x, w: Integer;
+  i, x, w, k, ux: Integer;
 begin
   B.Fill(Pix(Theme.Bg));
   B.FontQuality := fqFineAntialiasing;
@@ -886,6 +892,13 @@ begin
     if (i = FOpen) or (i = FHover) then
       B.FillRoundRectAntialias(x, S_(4), x + w, Height - S_(2), S_(8), S_(8), Pix(Theme.Hover));
     B.TextOut(x + S_(14), (Height - B.TextSize('Ag').cy) div 2, FTitles[i], Pix(Theme.Text));
+    { the letter of Alt+letter is underlined }
+    k := Pos(LowerCase(FKeys[i]), LowerCase(FTitles[i]));
+    if k > 0 then
+    begin
+      ux := x + S_(14) + B.TextSize(Copy(FTitles[i], 1, k - 1)).cx;
+      B.FillRect(ux, Height - S_(8), ux + B.TextSize(Copy(FTitles[i], k, 1)).cx, Height - S_(7), Pix(Theme.Text), dmSet);
+    end;
     Inc(x, w + S_(2));
   end;
 end;
@@ -967,6 +980,76 @@ begin
   FDrop.DiscardBitmap;
   DiscardBitmap;
   if OpenPops.IndexOf(FDrop) < 0 then OpenPops.Add(FDrop);
+end;
+
+function TFlatMenuBar.HandleKey(Key: Word; Shift: TShiftState): Boolean;
+var
+  i, n, d: Integer;
+
+  procedure Hover(v: Integer);
+  begin
+    FDropHover := v;
+    FDropEntered := True;
+    FDrop.DiscardBitmap;
+  end;
+
+  function FirstItem: Integer;
+  begin
+    Result := 0;
+    while (Result <= High(FItems[FOpen])) and FItems[FOpen][Result].Sep do Inc(Result);
+    if Result > High(FItems[FOpen]) then Result := -1;
+  end;
+
+begin
+  Result := False;
+  if (Shift = [ssAlt]) and (Key >= Ord('A')) and (Key <= Ord('Z')) then
+  begin
+    for i := 0 to High(FKeys) do
+      if FKeys[i] = Chr(Key) then
+      begin
+        if (Length(FItems[i]) = 0) then Exit;
+        OpenMenu(i);
+        Hover(FirstItem);
+        Exit(True);
+      end;
+    Exit;
+  end;
+  if (FOpen < 0) or not FDrop.Visible or (Shift <> []) then Exit;
+  n := Length(FItems[FOpen]);
+  case Key of
+    VK_DOWN, VK_UP:
+      begin
+        if Key = VK_DOWN then d := 1 else d := -1;
+        i := FDropHover;
+        repeat
+          i := i + d;
+          if i >= n then i := 0;
+          if i < 0 then i := n - 1;
+        until (not FItems[FOpen][i].Sep) or (i = FDropHover);
+        Hover(i);
+        Result := True;
+      end;
+    VK_LEFT, VK_RIGHT:
+      begin
+        if Key = VK_RIGHT then d := 1 else d := -1;
+        i := FOpen + d;
+        if i >= Length(FItems) then i := 0;
+        if i < 0 then i := High(FItems);
+        OpenMenu(i);
+        Hover(FirstItem);
+        Result := True;
+      end;
+    VK_RETURN:
+      begin
+        Result := True;
+        if FDropHover >= 0 then
+        begin
+          i := FItems[FOpen][FDropHover].Cmd;
+          CloseDrop;
+          if Assigned(FOnCommand) then FOnCommand(i);
+        end;
+      end;
+  end;
 end;
 
 procedure TFlatMenuBar.CloseDrop;
