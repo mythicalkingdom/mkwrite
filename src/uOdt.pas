@@ -261,7 +261,7 @@ end;
 procedure WritePageSetup(doc: TXMLDocument; root: TDOMElement; const pg: TPageSetup; HasHead, HasFoot: Boolean;
   out auto, master: TDOMElement);
 var
-  layout, ms: TDOMElement;
+  layout, ms, pprops: TDOMElement;
   mt, mb: Integer;
 begin
   auto := NewEl(doc, root, 'office:automatic-styles');
@@ -272,7 +272,8 @@ begin
   if HasFoot then mb := Min(pg.FooterDistance, pg.MarginBottom);
   layout := NewEl(doc, auto, 'style:page-layout');
   layout.SetAttribute('style:name', 'pm1');
-  with NewEl(doc, layout, 'style:page-layout-properties') do
+  pprops := NewEl(doc, layout, 'style:page-layout-properties');
+  with pprops do
   begin
     SetAttribute('fo:page-width', W(PtStr(pg.Width)));
     SetAttribute('fo:page-height', W(PtStr(pg.Height)));
@@ -282,6 +283,12 @@ begin
     SetAttribute('fo:margin-bottom', W(PtStr(mb)));
     SetAttribute('fo:margin-left', W(PtStr(pg.MarginLeft)));
     SetAttribute('fo:margin-right', W(PtStr(pg.MarginRight)));
+    if pg.Columns > 1 then
+      with NewEl(doc, pprops, 'style:columns') do
+      begin
+        SetAttribute('fo:column-count', W(IntToStr(pg.Columns)));
+        SetAttribute('fo:column-gap', W(PtStr(pg.ColumnGap)));
+      end;
   end;
   if HasHead then
     with NewEl(doc, NewEl(doc, layout, 'style:header-style'), 'style:header-footer-properties') do
@@ -1641,7 +1648,7 @@ var
   procedure ReadPageSetup(r: TDOMNode);
   var
     ms, mp, auto, c, pp: TDOMNode;
-    hf: TDOMElement;
+    hf, cl: TDOMElement;
     lname: string;
     pg: TPageSetup;
     tw: Integer;
@@ -1668,6 +1675,14 @@ var
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-bottom'), tw) then pg.MarginBottom := tw;
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-left'), tw) then pg.MarginLeft := tw;
           if ParseLen(Attr(TDOMElement(pp), 'fo:margin-right'), tw) then pg.MarginRight := tw;
+          pg.Columns := 1;
+          pg.ColumnGap := 720;
+          cl := ChildEl(pp, 'style:columns');
+          if cl <> nil then
+          begin
+            pg.Columns := StrToIntDef(Attr(cl, 'fo:column-count'), 1);
+            if ParseLen(Attr(cl, 'fo:column-gap'), tw) then pg.ColumnGap := tw;
+          end;
           { with a header the page margin is the distance to it, and the text starts below it }
           if (mp <> nil) and (ChildEl(mp, 'style:header') <> nil) then
           begin

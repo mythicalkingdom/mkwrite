@@ -61,7 +61,7 @@ var
 begin
   Result := 'default: ' + d.DefaultAttrs.FontName + ' ' + IntToStr(d.DefaultAttrs.SizeHalfPt) + LineEnding;
   with d.PageSetup do
-    Result += 'page ' + IntToStr(Width) + 'x' + IntToStr(Height) + ' margins ' + IntToStr(MarginTop) + ',' + IntToStr(MarginBottom) + ',' + IntToStr(MarginLeft) + ',' + IntToStr(MarginRight) + LineEnding;
+    Result += 'page ' + IntToStr(Width) + 'x' + IntToStr(Height) + ' margins ' + IntToStr(MarginTop) + ',' + IntToStr(MarginBottom) + ',' + IntToStr(MarginLeft) + ',' + IntToStr(MarginRight) + ' columns ' + IntToStr(Max(1, Columns)) + LineEnding;
   for i := 0 to d.StyleCount - 1 do
   begin
     s := d.StyleAt(i);
@@ -201,6 +201,11 @@ begin
   fmt := EmptyFormat;
   d.ApplyChar(DocPos(1, 0), DocPos(1, 3), PropsFont('DejaVu Sans'));
   d.DefaultAttrs := d.DefaultAttrs;
+  d.ClearUndo;
+  pgs := d.PageSetup;
+  pgs.Columns := 2;
+  pgs.ColumnGap := 600;
+  d.PageSetup := pgs;
   d.ClearUndo;
 
   SaveOdt(d, fn);

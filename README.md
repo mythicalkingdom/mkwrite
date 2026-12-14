@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Columns
+
+File > Page Setup... has a Columns choice (1 to 4). The text fills the first column down the page, then the next one, like a
+newsletter; headers and footers stay across the whole page. Columns are saved in ODT and DOCX files and used by PDF export and printing.
+
 ### Recent files and dropping files
 
 File > Open Recent... lists the last ten files you opened or saved. You can also drop files from your file manager onto the window

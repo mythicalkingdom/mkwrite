@@ -1282,6 +1282,11 @@ begin
       FPage.HeaderDistance := IntOf(Av(c, 'header'), 720);
       FPage.FooterDistance := IntOf(Av(c, 'footer'), 720);
     end
+    else if t = 'cols' then
+    begin
+      FPage.Columns := Max(1, IntOf(Av(c, 'num'), 1));
+      FPage.ColumnGap := IntOf(Av(c, 'space'), 720);
+    end
     else if t = 'titlePg' then FPage.DifferentFirst := True
     else if (t = 'headerReference') or (t = 'footerReference') then
     begin
@@ -1618,6 +1623,7 @@ begin
       pg.MarginTop := FPage.MarginTop; pg.MarginBottom := FPage.MarginBottom;
       pg.MarginLeft := FPage.MarginLeft; pg.MarginRight := FPage.MarginRight;
       pg.HeaderDistance := FPage.HeaderDistance; pg.FooterDistance := FPage.FooterDistance;
+      pg.Columns := Max(1, FPage.Columns); pg.ColumnGap := FPage.ColumnGap;
       pg.DifferentFirst := FPage.DifferentFirst;
       pg.OddEven := FEvenOdd;
       Doc.PageSetup := pg;

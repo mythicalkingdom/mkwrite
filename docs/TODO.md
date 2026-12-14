@@ -45,8 +45,14 @@ merge, equations, macros, live fields).
    (setting `recent`, files that are gone are left out); dropping files on the window opens each in a tab (`OnDropFiles`; not tried
    with a real drag, Xephyr cannot do one). Still open: pinning, clearing the list, a submenu instead of a list under the menu.
 9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
-10. Later: footnotes, paragraph borders and shading and a horizontal line, (word count: done, View > Word Count... for the document and the selection) templates
-   ("New from template": letter, resume; Save as Startup Defaults is the start of it), columns.
+10. Later: footnotes, paragraph borders and shading and a horizontal line, templates ("New from template": letter, resume; Save as Startup
+   Defaults is the start of it).
+   - Word count: done (View > Word Count...: document and selection; the status bar counts with the same code, `src/uCount.pas`).
+   - Columns: done as a setting of the whole document (File > Page Setup...: 1 to 4 columns, a half inch gap): text fills the first
+     column to the bottom, then the next, then the next page (`Column` of a line in `uLayout`; headers, footers, tables and pictures
+     work within a column; ODT `style:columns`, DOCX `w:cols`; PDF and print follow the layout). Still open: a column break, a
+     different number of columns for part of the document (sections), balanced columns on the last page, a line between columns,
+     unequal widths, the ruler showing the column (it shows the page margins), the gap in the dialog, RTF and HTML (HTML ignores them).
 
 ## Editing
 - WordStar keys (done, on by default, View menu switches them off): the prefixes ^K and ^Q (^P was dropped so Ctrl+P can print; second key with or

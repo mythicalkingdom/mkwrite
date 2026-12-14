@@ -39,6 +39,7 @@ type
   TLine = record
     Para, StartOff, EndOff: Integer;
     Page: Integer;               { 0-based }
+    Column: Integer;             { 0-based: the text column of the page it is in }
     Y, H, Asc: Integer;          { Y from the top of the page }
     X0: Integer;                 { content start from the left edge of the page }
     Last: Boolean;               { last line of its paragraph }
@@ -70,7 +71,7 @@ type
 
   { a floating picture as placed on a page: its top-left corner and size, from the page's top-left }
   TFloatBox = record
-    Page, X, Y, W, H: Integer;
+    Page, Column, X, Y, W, H: Integer;
     Image: Integer;
     Para, Offset: Integer;       { the character that anchors it }
     Side: TImageWrap;
@@ -90,6 +91,7 @@ type
     FDoc: TRichDoc;
     FMeasure: TTextMeasurer;
     FPage, FCurY: Integer;      { pagination state while running }
+    FCols, FColGap, FColIdx, FColOff: Integer;   { text columns: how many, the gap, the one being filled and how far it is from the first }
     FHasContent: Boolean;       { the current page already has a line }
     FOrgX, FColW: Integer;      { where the lines being laid out start and how wide they may be: the text area or a table cell }
     FCount: array[0..MaxListLevel] of Integer;      { list numbering: items so far at each level }
@@ -100,7 +102,9 @@ type
     function HasFloatRun(i: Integer): Boolean;
     function WrapEligible(i: Integer): Boolean;
     procedure ClearCarry;
+    function Slot: Integer;
     procedure NewPage;
+    procedure NewPageForced;
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
     procedure Place(i: Integer; var Lines: TLineArray);
     procedure PlaceTable(First, Last: Integer);
@@ -124,6 +128,7 @@ type
     function XOfPos(const L: TLine; off: Integer): Integer;   { from the line's content start }
     function LineEndCaret(const L: TLine): Integer;           { the caret position for End on this line }
     function OffsetAtX(const L: TLine; rel: Integer): Integer; { paragraph offset nearest to rel (from the content start) }
+    property Columns: Integer read FCols;
     function LineAtY(Page, y: Integer): Integer;              { the line at y on a page, or the nearest }
     function LineAtXY(Page, x, y: Integer): Integer;          { the same with tables: the line of the cell that is at x, y }
     { the header or footer for a given page: its lines (Y from the top of the story, X0 from the text area's left edge)
@@ -581,7 +586,7 @@ begin
   atoms := nil;
   floatOk := (not Flat) and not FDoc.InTable(i);
   FUseCarry := False;
-  if FCarry.Active and floatOk and (FCarry.Page = FPage) and WrapEligible(i) and not HasFloatRun(i) then
+  if FCarry.Active and floatOk and (FCarry.Page = Slot) and WrapEligible(i) and not HasFloatRun(i) then
   begin
     { still beside a picture of an earlier paragraph: the first lines make room for it }
     k := FCurY + TwipsToPx(st.SpaceBefore);
@@ -825,7 +830,7 @@ end;
 { what cannot wrap starts below the picture }
 procedure TLayout.ClearCarry;
 begin
-  if FCarry.Active and (FCarry.Page = FPage) and (FCurY < FCarry.Bottom) then FCurY := FCarry.Bottom;
+  if FCarry.Active and (FCarry.Page = Slot) and (FCurY < FCarry.Bottom) then FCurY := FCarry.Bottom;
   FCarry.Active := False;
 end;
 
@@ -861,7 +866,7 @@ end;
 
 procedure TLayout.Run;
 var
-  i, j, k, n, tf, tl, attempt, sLines, sBoxes, sFloats, sPage, sY: Integer;
+  i, j, k, n, tf, tl, attempt, sLines, sBoxes, sFloats, sPage, sCol, sY: Integer;
   starts: array of Integer;
   more, broken, sHas: Boolean;
   sCount: array[0..MaxListLevel] of Integer;
@@ -918,6 +923,19 @@ begin
   Boxes := nil;
   FOrgX := MarginL;
   FColW := PageW - MarginL - MarginR;
+  FCols := 1;
+  FColGap := 0;
+  FColIdx := 0;
+  FColOff := 0;
+  if (not Flat) and (ps.Columns > 1) then
+  begin
+    FCols := Min(ps.Columns, 6);
+    FColGap := TwipsToPx(ps.ColumnGap);
+    if FColGap <= 0 then FColGap := TwipsToPx(720);
+    { the columns have to keep some room }
+    while (FCols > 1) and ((FColW - (FCols - 1) * FColGap) div FCols < 60) do Dec(FCols);
+    FColW := (FColW - (FCols - 1) * FColGap) div FCols;
+  end;
   i := 0;
   while i < FDoc.ParaCount do
   begin
@@ -936,6 +954,7 @@ begin
     sBoxes := Length(Boxes);
     sFloats := Length(Floats);
     sPage := FPage;
+    sCol := FColIdx;
     sY := FCurY;
     sHas := FHasContent;
     sCount := FCount;
@@ -957,6 +976,8 @@ begin
       SetLength(Boxes, sBoxes);
       SetLength(Floats, sFloats);
       FPage := sPage;
+      FColIdx := sCol;
+      FColOff := sCol * (FColW + FColGap);
       FCurY := sY;
       FHasContent := sHas;
       FCount := sCount;
@@ -969,6 +990,7 @@ begin
       sBoxes := Length(Boxes);
       sFloats := Length(Floats);
       sPage := FPage;
+      sCol := FColIdx;
       sY := FCurY;
       sCount := FCount;
       sKind := FKind;
@@ -984,11 +1006,26 @@ begin
   end;
 end;
 
+function TLayout.Slot: Integer;
+begin
+  Result := FPage * FCols + FColIdx;
+end;
+
+{ the next column, or the next page after the last column }
 procedure TLayout.NewPage;
 begin
-  Inc(FPage);
+  if FColIdx < FCols - 1 then Inc(FColIdx)
+  else begin FColIdx := 0; Inc(FPage); end;
+  FColOff := FColIdx * (FColW + FColGap);
   FCurY := MarginT;
   FHasContent := False;
+end;
+
+{ always a new page ("page break before") }
+procedure TLayout.NewPageForced;
+begin
+  FColIdx := FCols - 1;
+  NewPage;
 end;
 
 { put the lines of paragraph i on pages }
@@ -1000,7 +1037,7 @@ begin
   st := FDoc.ParaStyle(i);
   n := Length(Lines);
   bottom := PageH - MarginB;
-  if st.BreakBefore and FHasContent then NewPage;
+  if st.BreakBefore and FHasContent then NewPageForced;
   Inc(FCurY, TwipsToPx(st.SpaceBefore));
   { the lines beside a floating picture stay on one page with it }
   zn := 0;
@@ -1048,17 +1085,23 @@ begin
     for k := idx to idx + f - 1 do
     begin
       Lines[k].Page := FPage;
+      Lines[k].Column := FColIdx;
       Lines[k].Y := FCurY;
+      Inc(Lines[k].X0, FColOff);
+      Inc(Lines[k].BoxL, FColOff);
+      Inc(Lines[k].BoxR, FColOff);
+      Inc(Lines[k].MarkerX, FColOff);
       if (k = 0) and FFloat.Active then
       begin
         SetLength(Floats, Length(Floats) + 1);
         with Floats[High(Floats)] do
         begin
           Page := FPage;
+          Column := FColIdx;
           Y := FCurY;
           W := FFloat.W;
           H := FFloat.H;
-          if FFloat.Side = iwLeft then X := FOrgX else X := FOrgX + FColW - FFloat.W;
+          if FFloat.Side = iwLeft then X := FOrgX + FColOff else X := FOrgX + FColOff + FColW - FFloat.W;
           Image := FFloat.Image;
           Para := i;
           Offset := FFloat.Offset;
@@ -1079,10 +1122,10 @@ begin
     FCarry.Active := True;
     FCarry.Side := FFloat.Side;
     FCarry.W := FFloat.W;
-    FCarry.Page := Floats[High(Floats)].Page;
+    FCarry.Page := Floats[High(Floats)].Page * FCols + Floats[High(Floats)].Column;
     FCarry.Bottom := Floats[High(Floats)].Y + FFloat.Zone;
   end;
-  if FCarry.Active and ((FCarry.Page <> FPage) or (FCurY >= FCarry.Bottom)) then FCarry.Active := False;
+  if FCarry.Active and ((FCarry.Page <> Slot) or (FCurY >= FCarry.Bottom)) then FCarry.Active := False;
 end;
 
 function TLayout.LineIndexOf(p: TDocPos): Integer;
@@ -1164,7 +1207,7 @@ var
       SetLength(Boxes, Length(Boxes) + 1);
       bi := High(Boxes);
       Boxes[bi].Page := FPage;
-      Boxes[bi].X := tableLeft + colX[cc];
+      Boxes[bi].X := tableLeft + colX[cc] + FColOff;
       Boxes[bi].Y := FCurY;
       Boxes[bi].W := widths[cc];
       Boxes[bi].H := rowH[row];
@@ -1175,6 +1218,9 @@ var
       begin
         L := cells[row][cc][t];
         L.Page := FPage;
+        L.Column := FColIdx;
+        Inc(L.X0, FColOff);
+        Inc(L.MarkerX, FColOff);
         L.Y := FCurY + pad + L.Y;
         L.InCell := True;
         L.CellBox := bi;
@@ -1262,7 +1308,7 @@ begin
   bottom := PageH - MarginB;
   hdr := tp.HeaderRows;
   if (hdr < 0) or (hdr >= nrows) then hdr := 0;
-  if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPage;
+  if FDoc.ParaStyle(First).BreakBefore and FHasContent then NewPageForced;
   if FHasContent then Inc(FCurY, TableGap);      { air between the text above and the table }
   for r := 0 to nrows - 1 do
   begin
@@ -1280,7 +1326,7 @@ end;
 { a point in a table cell goes to the line of that cell nearest to it; elsewhere it is the usual line at y }
 function TLayout.LineAtXY(Page, x, y: Integer): Integer;
 var
-  i, b, best, bd, d: Integer;
+  i, b, best, bd, d, c, first, last: Integer;
 begin
   b := -1;
   for i := 0 to High(Boxes) do
@@ -1303,6 +1349,23 @@ begin
         if d < bd then begin bd := d; best := i; end;
       end;
     if best >= 0 then Exit(best);
+  end;
+  if FCols > 1 then
+  begin
+    { the column under x, then the line of that column at y }
+    c := (x - MarginL) div (FColW + FColGap);
+    if c < 0 then c := 0;
+    if c > FCols - 1 then c := FCols - 1;
+    first := -1;
+    last := -1;
+    for i := 0 to High(Lines) do
+      if (Lines[i].Page = Page) and (Lines[i].Column = c) then
+      begin
+        if first < 0 then first := i;
+        last := i;
+        if y < Lines[i].Y + Lines[i].H then Exit(i);
+      end;
+    if last >= 0 then Exit(last);
   end;
   Result := LineAtY(Page, y);
 end;

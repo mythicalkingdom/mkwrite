@@ -5,7 +5,7 @@ unit uPageDlg;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, Dialogs, uRich, uTheme, uFlat;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, Dialogs, uRich, uTheme, uFlat;
 
 function PageSetupDialog(Owner: TComponent; var ps: TPageSetup): Boolean;
 
@@ -35,7 +35,7 @@ end;
 function PageSetupDialog(Owner: TComponent; var ps: TPageSetup): Boolean;
 var
   f: TForm;
-  paper, orient: TFlatCombo;
+  paper, orient, cols: TFlatCombo;
   m: array[0..3] of TEdit;
   i, w, h, k: Integer;
   portrait, ok: Boolean;
@@ -51,7 +51,7 @@ begin
     f.BorderStyle := bsDialog;
     f.Position := poOwnerFormCenter;
     f.ClientWidth := S_(400);
-    f.ClientHeight := S_(330);
+    f.ClientHeight := S_(392);
     ThemeDialog(f);
     FlatLabel(f, 'Paper', S_(20), S_(26));
     paper := TFlatCombo.Create(f);
@@ -78,8 +78,14 @@ begin
       m[i] := FlatField(f, S_(90) + (i mod 2) * S_(190), S_(160) + (i div 2) * S_(48), S_(80));
       m[i].Text := InchStr(vals[i]);
     end;
-    FlatButton(f, 'OK', S_(200), S_(272), S_(86), True, mrOk);
-    FlatButton(f, 'Cancel', S_(294), S_(272), S_(86), False, mrCancel);
+    FlatLabel(f, 'Columns', S_(20), S_(280) + S_(6));
+    cols := TFlatCombo.Create(f);
+    cols.Parent := f;
+    cols.SetBounds(S_(130), S_(280), S_(100), S_(32));
+    for i := 1 to 4 do cols.Items.Add(IntToStr(i));
+    cols.ItemIndex := Max(1, Min(ps.Columns, 4)) - 1;
+    FlatButton(f, 'OK', S_(200), S_(334), S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(294), S_(334), S_(86), False, mrCancel);
     if f.ShowModal <> mrOk then Exit;
     CloseFlatPopups;
     r := ps;
@@ -97,6 +103,8 @@ begin
       MessageDlg('Page Setup', 'The margins leave no room for text on the page.', mtError, [mbOK], 0);
       Exit;
     end;
+    r.Columns := cols.ItemIndex + 1;
+    if r.ColumnGap <= 0 then r.ColumnGap := 720;
     ps := r;
     Result := True;
   finally

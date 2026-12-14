@@ -683,6 +683,7 @@ begin
   if pg.Width > pg.Height then Result := Result + ' w:orient="landscape"';
   Result := Result + '/><w:pgMar w:top="' + IntToStr(pg.MarginTop) + '" w:right="' + IntToStr(pg.MarginRight) + '" w:bottom="' + IntToStr(pg.MarginBottom) +
     '" w:left="' + IntToStr(pg.MarginLeft) + '" w:header="' + IntToStr(pg.HeaderDistance) + '" w:footer="' + IntToStr(pg.FooterDistance) + '" w:gutter="0"/>';
+  if pg.Columns > 1 then Result := Result + '<w:cols w:num="' + IntToStr(pg.Columns) + '" w:space="' + IntToStr(pg.ColumnGap) + '"/>';
   if pg.DifferentFirst then Result := Result + '<w:titlePg/>';
   Result := Result + '</w:sectPr>';
 end;

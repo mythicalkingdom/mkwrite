@@ -112,6 +112,8 @@ type
     HeaderDistance, FooterDistance: Integer;     { from the page edge to the header / footer }
     DifferentFirst: Boolean;     { page 1 has a header and footer of its own }
     OddEven: Boolean;            { even pages have a header and footer of their own }
+    Columns: Integer;            { text columns on the page; 0 or 1 = one }
+    ColumnGap: Integer;          { the room between columns, twips; 0 = half an inch }
   end;
 
   TStyleKind = (skParagraph, skCharacter);
@@ -683,6 +685,7 @@ begin
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
   Result.HeaderDistance := 720; Result.FooterDistance := 720;
   Result.DifferentFirst := False; Result.OddEven := False;
+  Result.Columns := 1; Result.ColumnGap := 720;
 end;
 
 function A4Page: TPageSetup;
@@ -691,6 +694,7 @@ begin
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
   Result.HeaderDistance := 720; Result.FooterDistance := 720;
   Result.DifferentFirst := False; Result.OddEven := False;
+  Result.Columns := 1; Result.ColumnGap := 720;
 end;
 
 function ParaAlign(a: TParaAlign): TParaProps;

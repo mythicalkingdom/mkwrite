@@ -16,6 +16,7 @@ var
   fails: Integer = 0;
   d, e: TRichDoc;
   w, w2: TStringList;
+  pg: TPageSetup;
   k: Integer;
   pa: TPara;
   tb: TTableProps;
@@ -155,6 +156,20 @@ begin
       'the picture fits its cell: ' + Copy(w2.Text, k, 40));
   w2.Free;
   d.Free;
+
+  { text columns go through DOCX }
+  d := TRichDoc.Create;
+  d.SetPlainText('cols');
+  pg := d.PageSetup;
+  pg.Columns := 3;
+  pg.ColumnGap := 500;
+  d.PageSetup := pg;
+  SaveDocx(d, 'build/test/cols.docx');
+  e := TRichDoc.Create;
+  ImportDocx(e, 'build/test/cols.docx', w);
+  Check((e.PageSetup.Columns = 3) and (e.PageSetup.ColumnGap = 500), 'columns and their gap come back: ' + IntToStr(e.PageSetup.Columns) + ', ' + IntToStr(e.PageSetup.ColumnGap));
+  d.Free;
+  e.Free;
 
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);

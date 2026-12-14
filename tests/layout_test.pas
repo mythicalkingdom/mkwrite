@@ -621,6 +621,33 @@ begin
   { the caret sits after the tab }
   Check(L.XOfPos(L.Lines[0], 41) = L.Lines[0].Segs[2].X, 'the position after a tab is where the text after it starts');
 
+  { text columns: the text fills the first column to the bottom, then the second, then the next page }
+  d.SetPlainText(Words(3000));
+  d.ApplyPara(0, 0, ParaAlign(pgLeft));
+  L.Run;
+  k := L.PageCount;
+  ps := d.PageSetup;
+  ps.Columns := 2;
+  ps.ColumnGap := 720;
+  d.PageSetup := ps;
+  L.Run;
+  nl := 0;
+  for i := 0 to High(L.Lines) do if (L.Lines[i].Page = 0) and (L.Lines[i].Column = 0) then Inc(nl);
+  onp := 0;
+  for i := 0 to High(L.Lines) do if (L.Lines[i].Page = 0) and (L.Lines[i].Column = 1) then Inc(onp);
+  Check((nl > 40) and (nl = onp), 'both columns of a page are filled alike: ' + IntToStr(nl) + ' and ' + IntToStr(onp));
+  Check(L.Lines[High(L.Lines)].Column >= 0, 'lines have a column');
+  { the first line of column 2 is at the top of the page and to the right of column 1 }
+  k := 0;
+  while (k < High(L.Lines)) and (L.Lines[k].Column = 0) do Inc(k);
+  Check((L.Lines[k].Column = 1) and (L.Lines[k].Page = 0), 'column 2 follows column 1 on the same page');
+  Check(L.Lines[k].Y = L.Lines[0].Y, 'at the same top: ' + IntToStr(L.Lines[k].Y));
+  Check(L.Lines[k].X0 = L.Lines[0].X0 + L.Lines[0].BoxR - L.Lines[0].BoxL + 48, 'one column and a gap to the right: ' + IntToStr(L.Lines[k].X0));
+  Check(L.Lines[k].BoxR <= L.PageW - L.MarginR, 'inside the right margin');
+  Check(L.LineAtXY(0, L.Lines[k].X0 + 5, L.Lines[k].Y + 2) = k, 'a point in column 2 finds its line');
+  ps.Columns := 1;
+  d.PageSetup := ps;
+
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;
 end.
