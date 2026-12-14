@@ -6,13 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uTheme, uFlat;
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -58,6 +58,10 @@ type
     procedure DoExportPdf;
     procedure DoExportHtml(Css: Boolean);
     procedure ListOptions;
+    procedure DefaultFont;
+    procedure SaveDefaults;
+    procedure StartDocument;
+    function DefaultsPath: string;
     procedure Bookmarks;
     procedure EditLink;
     procedure FindAction(Act: TFindAction; const Find, Repl: string; MatchCase, Whole: Boolean);
@@ -125,7 +129,8 @@ begin
   ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
-  else if ParamCount >= 1 then OpenFile(ParamStr(1));
+  else if ParamCount >= 1 then OpenFile(ParamStr(1))
+  else StartDocument;
   FModified := False;
   UpdateTitle;
   ViewState(nil);
@@ -229,6 +234,10 @@ begin
   FMenu.AddSep;
   Item('Styles...', cmStyles);
   Item('Update Style from Selection', cmUpdateStyle, VK_Y, [ssCtrl, ssShift]);
+  FMenu.AddSep;
+  Item('Default Font...', cmDefaultFont);
+  Item('Save as Startup Defaults', cmSaveDefaults);
+  Item('Reset Startup Defaults', cmResetDefaults);
   FMenu.AddMenu('Insert');
   Item('Picture...', cmInsertPicture);
   Item('Picture Size and Description...', cmPictureProps);
@@ -327,7 +336,14 @@ var
   tp: TTableProps;
 begin
   case Cmd of
-    cmNew: if ConfirmDiscard then begin FView.NewDocument; FFileName := ''; FModified := False; UpdateTitle; end;
+    cmDefaultFont: DefaultFont;
+    cmSaveDefaults: SaveDefaults;
+    cmResetDefaults:
+      begin
+        DeleteFile(DefaultsPath);
+        FNotice := 'Startup defaults reset: new documents start with the built-in styles';
+      end;
+    cmNew: if ConfirmDiscard then begin StartDocument; FFileName := ''; FModified := False; UpdateTitle; end;
     cmOpen:
       if ConfirmDiscard then
         with TOpenDialog.Create(Self) do
@@ -1068,6 +1084,73 @@ begin
   CloseFlatPopups;
   p := BookmarkDialog(Self, FView.Doc, FView.CaretPara);
   if p >= 0 then FView.GotoParagraph(p + 1);
+  ViewState(nil);
+end;
+
+function TMainForm.DefaultsPath: string;
+begin
+  Result := GetAppConfigDir(False) + 'startup.odt';
+end;
+
+{ a new, empty document: with the styles, page setup, default font, header and footer saved as the startup defaults, if any }
+procedure TMainForm.StartDocument;
+begin
+  if FileExists(DefaultsPath) then
+  begin
+    try
+      LoadOdt(FView.Doc, DefaultsPath);
+      FView.DocumentReplaced;
+      Exit;
+    except
+      FNotice := 'The startup defaults could not be read; the built-in ones are used';
+    end;
+  end;
+  FView.NewDocument;
+end;
+
+{ the styles, page setup, default font, header and footer of this document, without its text, are kept for new documents }
+procedure TMainForm.SaveDefaults;
+var
+  tmp: TRichDoc;
+  tf: string;
+begin
+  tf := GetTempFileName(GetTempDir, 'mkw');
+  tmp := TRichDoc.Create;
+  try
+    try
+      SaveOdt(FView.Doc, tf);
+      LoadOdt(tmp, tf);
+      tmp.SetPlainText('');
+      tmp.ClearUndo;
+      ForceDirectories(ExtractFilePath(DefaultsPath));
+      SaveOdt(tmp, DefaultsPath);
+      FNotice := 'Saved as the startup defaults: styles, default font, page setup, header and footer';
+    except
+      on E: Exception do ShowMessage('Could not save the defaults: ' + E.Message);
+    end;
+  finally
+    tmp.Free;
+    DeleteFile(tf);
+  end;
+end;
+
+procedure TMainForm.DefaultFont;
+var
+  a: TCharAttrs;
+  nm: string;
+  sz: Integer;
+begin
+  CloseFlatPopups;
+  a := FView.Doc.DefaultAttrs;
+  nm := a.FontName;
+  sz := a.SizeHalfPt;
+  if FontDialog(Self, nm, sz) then
+  begin
+    a.FontName := nm;
+    a.SizeHalfPt := sz;
+    FView.Doc.DefaultAttrs := a;
+    FNotice := 'Default font: ' + nm + ', ' + FormatFloat('0.#', sz / 2) + ' pt (Style > Save as Startup Defaults keeps it for new documents)';
+  end;
   ViewState(nil);
 end;
 

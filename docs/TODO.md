@@ -41,6 +41,7 @@
 - Headers and footers: different first page and odd/even are done (File > Header and Footer...; ODT carries them). Still open: starting the page numbers at another number, different headers per section.
 
 ## Styles
+- Startup defaults (done: Style > Default Font..., Save as Startup Defaults, Reset Startup Defaults; new documents and the program start use them). Still open: Markdown import and text files do not use them, several named templates, saving the other settings (zoom, view) per document.
 - Style parts: the Styles dialog has a parts editor now; still to do: insert a part from the editor, jump to a missing part.
 - Extra key/value editing in the Styles dialog.
 - A flat colour picker (the Styles dialog uses the native colour dialog).
