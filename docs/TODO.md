@@ -26,9 +26,9 @@
   dialog (and not yet in PDF export as alt text); pictures that are not PNG or JPEG inside ODT files are skipped with a
   warning; pictures no longer in the text are dropped when saving.
 - Floating pictures (done: Insert > Picture Size and Description... > Position: floating left or right. The picture sits at the top of
-  its paragraph, the text of that paragraph wraps beside it, the paragraph is at least as tall as the picture, picture and
-  the lines beside it stay on one page; ODT (wrap parallel), HTML (`float`) and PDF carry it; clicking a floating picture selects it).
-  Still open: dragging the corners of a floating picture (use the dialog), text wrapping on into the next paragraphs, more than one
+  its paragraph, the text beside it wraps around it, on into the following ordinary paragraphs (headings, list items, tables, page
+  breaks and pictures in the line start below it); the picture and the lines beside it stay on one page; ODT (wrap parallel), HTML (`float`) and PDF carry it; clicking a floating picture selects it).
+  Still open: dragging the corners of a floating picture (use the dialog), wrapping around a picture for headings and list items, more than one
   float per paragraph (the others stay in the line), floats in table cells and headers (they stay in the line), a float
   anchored to a bookmark or centred, Word files with floating objects not tied to a paragraph.
 - Lists (done: Style > List Options... sets bullets or numbers, the number format (1. 1) a. a) A. I. i.), the bullet, and restarts at a

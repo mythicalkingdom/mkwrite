@@ -58,6 +58,13 @@ type
     First: Integer;          { the first paragraph of its table }
   end;
 
+  { a floating picture the following paragraphs still wrap around; Bottom: where the text may use the full width again }
+  TCarry = record
+    Active: Boolean;
+    Side: TImageWrap;
+    W, Page, Bottom: Integer;
+  end;
+
   { a floating picture as placed on a page: its top-left corner and size, from the page's top-left }
   TFloatBox = record
     Page, X, Y, W, H: Integer;
@@ -68,6 +75,9 @@ type
 
   TLayout = class
   private
+    FCarry: TCarry;              { a floating picture the following paragraphs still wrap around }
+    FUseCarry: Boolean;          { the paragraph just laid out wraps around the carried picture, for FCarryRem pixels }
+    FCarryRem: Integer;
     FFloat: record               { the floating picture of the paragraph just laid out }
       Active: Boolean;
       Side: TImageWrap;
@@ -84,6 +94,9 @@ type
     FPrev: array[0..MaxListLevel] of Integer;       { the count a list at that level ended with: a later list can go on from it }
     function FieldText(k: TFieldKind): UnicodeString;
     procedure StoryLayout(Story: TRichDoc; ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
+    function HasFloatRun(i: Integer): Boolean;
+    function WrapEligible(i: Integer): Boolean;
+    procedure ClearCarry;
     procedure NewPage;
     procedure LayoutPara(i: Integer; out Lines: TLineArray);
     procedure Place(i: Integer; var Lines: TLineArray);
@@ -405,6 +418,20 @@ begin
   curW := 0;
   atoms := nil;
   floatOk := (not Flat) and not FDoc.InTable(i);
+  FUseCarry := False;
+  if FCarry.Active and floatOk and (FCarry.Page = FPage) and WrapEligible(i) and not HasFloatRun(i) then
+  begin
+    { still beside a picture of an earlier paragraph: the first lines make room for it }
+    k := FCurY + TwipsToPx(st.SpaceBefore);
+    if FCarry.Bottom > k then
+    begin
+      flSide := FCarry.Side;
+      flW := FCarry.W;
+      flH := FCarry.Bottom - k - FloatGapV;
+      FCarryRem := FCarry.Bottom - k;
+      FUseCarry := True;
+    end;
+  end;
   { atoms: a word plus the spaces after it, never crossing a run }
   base := 0;
   for j := 0 to FDoc.RunCount(i) - 1 do
@@ -556,10 +583,8 @@ begin
     Inc(ai);
   end;
   Flush(True);
-  if flSide <> iwInline then
+  if (flSide <> iwInline) and not FUseCarry then
   begin
-    { the paragraph is at least as tall as the picture, so the next paragraph starts below it }
-    if yAcc < flH + FloatGapV then Inc(Lines[High(Lines)].H, flH + FloatGapV - yAcc);
     FFloat.Active := True;
     FFloat.Side := flSide;
     FFloat.W := flW;
@@ -611,15 +636,62 @@ begin
   StoryLayout(FDoc.Footer, ANo, ATotal, ALines, H);
 end;
 
+{ is a floating picture anchored in this paragraph (and are floats possible here) }
+function TLayout.HasFloatRun(i: Integer): Boolean;
+var
+  j: Integer;
+begin
+  Result := False;
+  if Flat or FDoc.InTable(i) then Exit;
+  for j := 0 to FDoc.RunCount(i) - 1 do
+    if (FDoc.Run(i, j).Fmt.Image <> 0) and (FDoc.Run(i, j).Fmt.Wrap <> iwInline) then Exit(True);
+end;
+
+{ ordinary paragraphs wrap around a picture of an earlier one; headings, list items, pictures in the line, page breaks and tables do not }
+function TLayout.WrapEligible(i: Integer): Boolean;
+var
+  st: TParaStyle;
+  j: Integer;
+begin
+  st := FDoc.ParaStyle(i);
+  Result := (not st.BreakBefore) and (st.ListKind = lkNone) and (FDoc.StyleOutline(FDoc.ParaStyleName(i)) = 0);
+  for j := 0 to FDoc.RunCount(i) - 1 do
+    if FDoc.Run(i, j).Fmt.Image <> 0 then Result := False;
+end;
+
+{ what cannot wrap starts below the picture }
+procedure TLayout.ClearCarry;
+begin
+  if FCarry.Active and (FCarry.Page = FPage) and (FCurY < FCarry.Bottom) then FCurY := FCarry.Bottom;
+  FCarry.Active := False;
+end;
+
 procedure TLayout.PlaceBlock(i: Integer);
 var
-  tf, tl: Integer;
+  tf, tl, k2, zh: Integer;
   pl: TLineArray;
 begin
-  if FDoc.TableExtent(i, tf, tl) then PlaceTable(tf, tl)
+  if FDoc.TableExtent(i, tf, tl) then
+  begin
+    ClearCarry;
+    PlaceTable(tf, tl);
+  end
   else
   begin
+    if HasFloatRun(i) or not WrapEligible(i) then ClearCarry;
     LayoutPara(i, pl);
+    if FUseCarry then
+    begin
+      { the lines beside the picture have to fit on its page, else the paragraph is laid out without wrapping }
+      k2 := 0;
+      zh := 0;
+      while (k2 < Length(pl)) and (zh < FCarryRem) do begin Inc(zh, pl[k2].H); Inc(k2); end;
+      if FCurY + TwipsToPx(FDoc.ParaStyle(i).SpaceBefore) + zh > PageH - MarginB then
+      begin
+        FCarry.Active := False;
+        LayoutPara(i, pl);
+      end;
+    end;
     Place(i, pl);
   end;
 end;
@@ -632,6 +704,7 @@ var
   sCount: array[0..MaxListLevel] of Integer;
   sKind: array[0..MaxListLevel] of TListKind;
   sPrev: array[0..MaxListLevel] of Integer;
+  sCarry: TCarry;
   pl, tmp: TLineArray;
   ps: TPageSetup;
 begin
@@ -669,6 +742,7 @@ begin
   FillChar(FCount, SizeOf(FCount), 0);
   FillChar(FKind, SizeOf(FKind), 0);
   FillChar(FPrev, SizeOf(FPrev), 0);
+  FCarry.Active := False;
   SetLength(ParaFirst, FDoc.ParaCount);
   FPage := 0;
   FCurY := MarginT;
@@ -699,6 +773,7 @@ begin
     sCount := FCount;
     sKind := FKind;
     sPrev := FPrev;
+    sCarry := FCarry;
     for attempt := 0 to 1 do
     begin
       for k := 0 to High(starts) do PlaceBlock(starts[k]);
@@ -719,6 +794,7 @@ begin
       FCount := sCount;
       FKind := sKind;
       FPrev := sPrev;
+      FCarry := sCarry;
       NewPage;
       sHas := False;
       sLines := Length(Lines);
@@ -764,7 +840,13 @@ begin
   begin
     zoneH := 0;
     while (zn < n) and (zoneH < FFloat.Zone) do begin Inc(zoneH, Lines[zn].H); Inc(zn); end;
+    if zoneH < FFloat.Zone then zoneH := FFloat.Zone;
     if FHasContent and (FCurY + zoneH > bottom) then begin NewPage; end;
+  end
+  else if FUseCarry then
+  begin
+    zoneH := 0;
+    while (zn < n) and (zoneH < FCarryRem) do begin Inc(zoneH, Lines[zn].H); Inc(zn); end;
   end;
   ParaFirst[i] := Length(Self.Lines);
   idx := 0;
@@ -787,7 +869,8 @@ begin
         if f >= 3 then Dec(f)
         else if (f = 2) and (idx = 0) and FHasContent then f := 0;
       end;
-      if (idx = 0) and (f < zn) and (f > 0) then f := 0;
+      if FFloat.Active and (idx = 0) and (f < zn) and (f > 0) then f := 0;
+      if FUseCarry and (idx = 0) and (f < zn) then f := zn;
       if f = 0 then
       begin
         if FHasContent then begin NewPage; Continue; end;
@@ -823,6 +906,15 @@ begin
     if idx < n then NewPage;
   end;
   Inc(FCurY, TwipsToPx(st.SpaceAfter));
+  if FFloat.Active then
+  begin
+    FCarry.Active := True;
+    FCarry.Side := FFloat.Side;
+    FCarry.W := FFloat.W;
+    FCarry.Page := Floats[High(Floats)].Page;
+    FCarry.Bottom := Floats[High(Floats)].Y + FFloat.Zone;
+  end;
+  if FCarry.Active and ((FCarry.Page <> FPage) or (FCurY >= FCarry.Bottom)) then FCarry.Active := False;
 end;
 
 function TLayout.LineIndexOf(p: TDocPos): Integer;

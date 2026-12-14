@@ -552,7 +552,7 @@ begin
       else lx := (Width - gw) div 2;
       end;
       ly := (Height - S_(14)) div 2 + i * S_(3) - 0;
-      B.FillRect(lx, ly, lx + lw, ly + Max(1, S_(2) div 1), c, dmSet);
+      B.FillRect(lx, ly, lx + lw, ly + Max(1, S_(2)), BGRA(c.red, c.green, c.blue, 170), dmDrawWithTransparency);   { a little lighter than the text }
     end;
     Exit;
   end;
