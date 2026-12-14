@@ -135,7 +135,7 @@ screen and in PDF export. On Linux it needs CUPS, which comes with desktop syste
 
 The dialog also has a **Paper** (Letter, Legal, A4, A5) and an **Orientation** choice: the text is set again for the paper you pick, and
 your document keeps its own page setup. **File > Print Preview...** shows the pages one at a time, as they will print, with the same choices.
-On Windows the choice changes the layout; set the same paper in the printer's own settings.
+With text selected, the dialog can print just the selection. On Windows the choice changes the layout; set the same paper in the printer's own settings.
 
 ### Opening and saving
 

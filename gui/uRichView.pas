@@ -248,6 +248,8 @@ type
     procedure SetLinkTarget(const URL, LinkText: string);
     function ListLevelBy(Para, Delta: Integer): Boolean;   { move a list item to another level; False if it is no item or cannot }
     function EndListItem(Para: Integer): Boolean;           { an empty item: one level out, or no longer an item }
+    { the selected text as a document of its own (same styles, fonts and page setup), for printing it; nil when nothing is selected }
+    function SelectionDoc: TRichDoc;
     procedure TogglePageBreakBefore;
     procedure ToggleColumnBreakBefore;
     procedure ToggleKeepWithNext;
@@ -1721,6 +1723,35 @@ begin
   FDoc.UpdateStyleFromSelection(a, b, Result);
   FPendingValid := False;
   StateChanged;
+end;
+
+function TRichView.SelectionDoc: TRichDoc;
+var
+  a, b: TDocPos;
+  clip: TRichClip;
+  sheet: TStyleDefArray;
+  paras: TParaArray;
+  i: Integer;
+begin
+  Result := nil;
+  if not HasSel then Exit;
+  SelBounds(a, b);
+  ClipCapture(FDoc, a, b, '', clip);
+  Result := TRichDoc.Create;
+  Result.DefaultAttrs := FDoc.DefaultAttrs;
+  Result.DefaultStyle := FDoc.DefaultStyle;
+  Result.PageSetup := FDoc.PageSetup;
+  sheet := FDoc.StyleSheet;
+  for i := 0 to High(sheet) do Result.DefineStyle(sheet[i]);
+  paras := ClipPrepare(Result, clip);
+  Result.InsertParas(DocPos(0, 0), paras);
+  { the first paragraph went into the empty one there: it brings its style and its own settings }
+  if Length(paras) > 0 then
+  begin
+    Result.SetParaStyle(0, 0, paras[0].StyleName);
+    if paras[0].Direct.Has <> [] then Result.ApplyPara(0, 0, paras[0].Direct);
+  end;
+  Result.ClearUndo;
 end;
 
 procedure TRichView.TogglePageBreakBefore;

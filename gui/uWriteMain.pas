@@ -1525,8 +1525,13 @@ var
   names: TStringList;
   idx, copies, a, b, total: Integer;
   err, title: string;
+  sel, target: TRichDoc;
+  selOnly: Boolean;
 begin
   CloseFlatPopups;
+  sel := FView.SelectionDoc;
+  selOnly := sel <> nil;
+  try
   if PreviewFirst then
   begin
     FStatus.LeftText := 'Making the pages...';
@@ -1552,15 +1557,24 @@ begin
     copies := 1;
     a := 1;
     b := total;
-    if not PrintDialog(Self, FView.Doc, names, idx, copies, a, b, FPrintPaper, FPrintOrient, total) then Exit;
+    if not PrintDialog(Self, FView.Doc, sel, names, idx, copies, a, b, FPrintPaper, FPrintOrient, total, selOnly) then Exit;
+    if selOnly then target := sel else target := FView.Doc;
+    if selOnly then
+    begin
+      a := 1;
+      b := PageCountOn(target, PageSetupFor(target.PageSetup, FPrintPaper, FPrintOrient));
+    end;
     if FFileName = '' then title := 'Untitled' else title := ExtractFileName(FFileName);
     FStatus.LeftText := 'Printing...';
     Application.ProcessMessages;
-    if PrintDocumentOn(FView.Doc, PageSetupFor(FView.Doc.PageSetup, FPrintPaper, FPrintOrient), names[idx], title, copies, a, b, err) then
+    if PrintDocumentOn(target, PageSetupFor(target.PageSetup, FPrintPaper, FPrintOrient), names[idx], title, copies, a, b, err) then
       FNotice := 'Sent to ' + names[idx]
     else ShowMessage('Printing failed: ' + err);
   finally
     names.Free;
+  end;
+  finally
+    sel.Free;
   end;
 end;
 

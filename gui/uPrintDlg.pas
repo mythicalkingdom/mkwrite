@@ -11,8 +11,9 @@ uses
 function ChooseDialog(Owner: TComponent; const Title, Prompt: string; Items: TStrings; var Idx: Integer): Boolean;
 
 { Printers are the names to choose from; the other arguments are the suggestion and the answer (pages from 1 to PageCount) }
-function PrintDialog(Owner: TComponent; Doc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
-  PageCount: Integer): Boolean;
+{ SelDoc: the selected text as a document, or nil; with it the dialog offers to print just that (SelOnly) }
+function PrintDialog(Owner: TComponent; Doc, SelDoc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
+  PageCount: Integer; var SelOnly: Boolean): Boolean;
 
 implementation
 
@@ -36,7 +37,8 @@ var
 type
   { the Preview button of the dialog }
   TPreviewHook = class
-    Doc: TRichDoc;
+    Doc, SelDoc: TRichDoc;
+    Sel: TCheckBox;
     Paper, Orient: TFlatCombo;
     procedure Click(Sender: TObject);
   end;
@@ -47,14 +49,17 @@ var
 begin
   p := Paper.ItemIndex;
   o := Orient.ItemIndex;
-  PreviewDialog(GetParentForm(Sender as TControl), Doc, p, o);
+  if (Sel <> nil) and Sel.Checked then PreviewDialog(GetParentForm(Sender as TControl), SelDoc, p, o)
+  else PreviewDialog(GetParentForm(Sender as TControl), Doc, p, o);
   Paper.ItemIndex := p;
   Orient.ItemIndex := o;
 end;
 
-function PrintDialog(Owner: TComponent; Doc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
-  PageCount: Integer): Boolean;
+function PrintDialog(Owner: TComponent; Doc, SelDoc: TRichDoc; Printers: TStrings; var PrinterIdx, Copies, FromPage, ToPage, Paper, Orient: Integer;
+  PageCount: Integer; var SelOnly: Boolean): Boolean;
 var
+  cSel: TCheckBox;
+  ofs: Integer;
   f: TForm;
   cb, cPaper, cOrient: TFlatCombo;
   hook: TPreviewHook;
@@ -71,7 +76,9 @@ begin
     f.BorderStyle := bsDialog;
     f.Position := poOwnerFormCenter;
     f.ClientWidth := S_(420);
-    f.ClientHeight := S_(330);
+    ofs := 0;
+    if SelDoc <> nil then ofs := S_(34);
+    f.ClientHeight := S_(330) + ofs;
     ThemeDialog(f);
     FlatLabel(f, 'Printer', S_(20), S_(26));
     cb := TFlatCombo.Create(f);
@@ -108,10 +115,22 @@ begin
     hook.Doc := Doc;
     hook.Paper := cPaper;
     hook.Orient := cOrient;
-    bPrev := FlatButton(f, 'Preview...', S_(20), S_(274), S_(110), False);
+    hook.SelDoc := SelDoc;
+    cSel := nil;
+    if SelDoc <> nil then
+    begin
+      cSel := TCheckBox.Create(f);
+      cSel.Parent := f;
+      cSel.Caption := 'Print only the selected text';
+      cSel.Font.Height := -S_(15);
+      cSel.SetBounds(S_(110), S_(252), S_(290), S_(24));
+      cSel.Checked := SelOnly;
+    end;
+    hook.Sel := cSel;
+    bPrev := FlatButton(f, 'Preview...', S_(20), S_(274) + ofs, S_(110), False);
     bPrev.OnClick := @hook.Click;
-    FlatButton(f, 'Print', S_(210), S_(274), S_(86), True, mrOk);
-    FlatButton(f, 'Cancel', S_(304), S_(274), S_(86), False, mrCancel);
+    FlatButton(f, 'Print', S_(210), S_(274) + ofs, S_(86), True, mrOk);
+    FlatButton(f, 'Cancel', S_(304), S_(274) + ofs, S_(86), False, mrCancel);
     f.ActiveControl := eCop;
     if f.ShowModal = mrOk then
     begin
@@ -121,7 +140,9 @@ begin
       b := StrToIntDef(Trim(eTo.Text), 0);
       { other paper may make another number of pages: a range left as it was follows it }
       total := PageCount;
-      if (cPaper.ItemIndex <> Paper) or (cOrient.ItemIndex <> Orient) then
+      SelOnly := (cSel <> nil) and cSel.Checked;
+      if SelOnly then begin a := 1; b := 1; total := 1; end      { the range is not used: all the pages of the selection }
+      else if (cPaper.ItemIndex <> Paper) or (cOrient.ItemIndex <> Orient) then
       begin
         total := PageCountOn(Doc, PageSetupFor(Doc.PageSetup, cPaper.ItemIndex, cOrient.ItemIndex));
         if (a = FromPage) and (b = ToPage) and (ToPage = PageCount) then b := total;
