@@ -12,7 +12,7 @@ const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
 
 type
-  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
+  TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
     cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
@@ -201,6 +201,7 @@ begin
   Item('Open...', cmOpen, VK_O, [ssCtrl]);
   Item('Save', cmSave, VK_S, [ssCtrl]);
   Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
+  Item('Close', cmClose, VK_W, [ssCtrl]);
   FMenu.AddSep;
   Item('Import Markdown...', cmImportMd);
   Item('Export as PDF...', cmExportPdf);
@@ -385,7 +386,7 @@ begin
         DeleteFile(DefaultsPath);
         FNotice := 'Startup defaults reset: new documents start with the built-in styles';
       end;
-    cmNew: if ConfirmDiscard then begin StartDocument; FFileName := ''; FModified := False; UpdateTitle; end;
+    cmNew, cmClose: if ConfirmDiscard then begin StartDocument; FFileName := ''; FModified := False; UpdateTitle; end;
     cmOpen:
       if ConfirmDiscard then
         with TOpenDialog.Create(Self) do
