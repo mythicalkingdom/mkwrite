@@ -83,6 +83,12 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Page number, date and special characters
+
+Insert > **Page Number** puts a centered number in the footer (or at the cursor when there already is a footer), **Date** and **Time**
+insert today's date and the time as text, and **Special Characters...** opens a picker for quotes, dashes, currency, math, arrows, accented
+letters, Greek and more; it stays open so you can insert several.
+
 ### Superscript and subscript
 
 Format > Superscript (Ctrl+Shift+P) and Subscript (Ctrl+Shift+B) for "1st", "H2O" and footnote marks. They survive ODT, Word, RTF and HTML.

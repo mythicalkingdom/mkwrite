@@ -31,8 +31,11 @@ merge, equations, macros, live fields).
 5. **Superscript and subscript.** Done: Format > Superscript (Ctrl+Shift+P) and Subscript (Ctrl+Shift+B), as in LibreOffice; two thirds of the size,
    raised a third or lowered a tenth (`ScriptAttrs` in the layout); ODT `style:text-position`, DOCX `w:vertAlign`, RTF `\super \sub`, HTML `<sup> <sub>`,
    PDF and print. Still open: toolbar buttons (no room left), the Styles dialog, Markdown.
-6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the
-   date, and a symbols picker.
+6. **Insert menu: Page Number, Date, Special Characters.** Done. Insert > Page Number adds a centered page number to the footer when
+   there is no footer, else puts a page number field at the caret; Date (the system's long date) and Time are inserted as plain
+   text; Special Characters... (`gui/uSymbolDlg.pas`) has 8 groups (punctuation, currency, math, fractions, arrows, symbols, Latin
+   letters, Greek) and stays open to insert several. Still open: a "recently used" group, a field that updates (date), searching by
+   name, more groups.
 7. **Autosave and crash recovery:** a recovery copy every minute or so, offered at the next start.
 8. **File > Open Recent**, and dropping a file on the window to open it.
 9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.

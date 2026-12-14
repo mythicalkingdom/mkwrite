@@ -250,6 +250,7 @@ type
     procedure ToggleKeepWithNext;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
+    procedure InsertText(const S: UnicodeString);     { at the caret, replacing the selection }
     { show and edit another document, such as a header or footer, in this view; Flat lays it out as one strip as wide
       as the text area, without page frames. The view does not own that document. }
     procedure AttachDoc(ADoc: TRichDoc; AFlat: Boolean);
@@ -358,6 +359,11 @@ begin
   FScrollX := 0;
   FDirty := True;
   Redraw;
+end;
+
+procedure TRichView.InsertText(const S: UnicodeString);
+begin
+  if S <> '' then InsertString(S, False);
 end;
 
 procedure TRichView.InsertField(Kind: TFieldKind);

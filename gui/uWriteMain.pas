@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -116,6 +116,8 @@ type
     procedure InsertTable;
     procedure InsertToc;
     procedure DoPrint;
+    procedure InsertPageNumber;
+    procedure SymbolInserted(const S: UnicodeString);
     procedure ShowPalette(Cmd: TCommand);
     procedure PalettePicked(Sender: TObject);
     procedure ToggleSpell;
@@ -327,6 +329,11 @@ begin
   FMenu.AddSep;
   Item('Table of Contents...', cmInsertToc);
   Item('Update Table of Contents', cmUpdateToc, VK_F9);
+  FMenu.AddSep;
+  Item('Page Number', cmPageNumber);
+  Item('Date', cmDate);
+  Item('Time', cmTime);
+  Item('Special Characters...', cmSymbols);
   FMenu.AddMenu('Table');
   Item('Insert Table...', cmInsertTable);
   FMenu.AddSep;
@@ -498,6 +505,14 @@ begin
     cmItalic: FView.ToggleFlag(ffItalic);
     cmUnderline: FView.ToggleFlag(ffUnderline);
     cmStrike: FView.ToggleFlag(ffStrike);
+    cmPageNumber: InsertPageNumber;
+    cmDate: FView.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.LongDateFormat, Now)));
+    cmTime: FView.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.ShortTimeFormat, Now)));
+    cmSymbols:
+      begin
+        CloseFlatPopups;
+        SymbolDialog(Self, @SymbolInserted);
+      end;
     cmSuper: FView.ToggleScript(ffSuper);
     cmSub: FView.ToggleScript(ffSub);
     cmTextColor, cmHighlight: ShowPalette(Cmd);
@@ -1215,6 +1230,28 @@ begin
     if c >= 0 then FBtn[cmHighlight].Bar := c;
   end;
   FView.SetFocus;
+end;
+
+procedure TMainForm.SymbolInserted(const S: UnicodeString);
+begin
+  FView.InsertText(S);
+end;
+
+{ with no footer yet the page number becomes one, centered; otherwise it goes in at the caret }
+procedure TMainForm.InsertPageNumber;
+var
+  d: TRichDoc;
+begin
+  d := FView.Doc;
+  if not d.HasFooter then
+  begin
+    d.Footer.InsertField(DocPos(0, 0), fkPage, EmptyFormat);
+    d.Footer.ApplyPara(0, 0, ParaAlign(pgCenter));
+    FView.PageSetupChanged;
+    ViewModified(nil);
+    FNotice := 'Page number added to the footer (Format > Header and Footer... to change it)';
+  end
+  else FView.InsertField(fkPage);
 end;
 
 procedure TMainForm.ToggleSpell;
