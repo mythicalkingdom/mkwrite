@@ -74,6 +74,16 @@ type
   end;
 
   { ---- tool button, optionally a toggle ---- }
+  { tooltips drawn without the GTK theme: the theme's own painting of the hint window fails on desktops with a compositor
+    ("gtk_paint_flat_box: assertion 'style->depth == ...' failed") }
+  TFlatHint = class(THintWindow)
+  protected
+    function UseBGThemes: Boolean; override;
+    function UseFGThemes: Boolean; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
   { a picture instead of text: the lines of text of the four alignments }
   TToolGlyph = (tgNone, tgLeft, tgCenter, tgRight, tgJustify);
 
@@ -492,6 +502,25 @@ begin
   FTop := Max(0, Min(FItems.Count - Rows, FTop - Sign(WheelDelta) * 3));
   Handled := True;
   DiscardBitmap;
+end;
+
+{ ===================================================================== TFlatHint }
+
+constructor TFlatHint.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Color := Theme.Panel;
+  Font.Color := Theme.Text;
+end;
+
+function TFlatHint.UseBGThemes: Boolean;
+begin
+  Result := False;
+end;
+
+function TFlatHint.UseFGThemes: Boolean;
+begin
+  Result := False;
 end;
 
 { ===================================================================== TFlatTool }
@@ -1101,6 +1130,7 @@ begin
 end;
 
 initialization
+  HintWindowClass := TFlatHint;
   Helper := TDlgHelper.Create;
   OpenPops := TList.Create;
 finalization
