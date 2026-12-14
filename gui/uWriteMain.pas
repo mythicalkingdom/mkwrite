@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -371,7 +371,7 @@ begin
       if ConfirmDiscard then
         with TOpenDialog.Create(Self) do
         try
-          Filter := 'OpenDocument text|*.odt|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
+          Filter := 'OpenDocument text|*.odt|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
           if Execute then OpenFile(FileName);
         finally
           Free;
@@ -722,6 +722,7 @@ var
   k: Integer;
   sl: TStringList;
   warns: TStringList;
+  rtf: RawByteString;
 begin
   sl := TStringList.Create;
   warns := TStringList.Create;
@@ -731,6 +732,25 @@ begin
       begin
         LoadOdt(FView.Doc, Fn, warns);
         FView.DocumentReplaced;
+      end
+      else if (LowerCase(ExtractFileExt(Fn)) = '.rtf') then
+      begin
+        with TFileStream.Create(Fn, fmOpenRead or fmShareDenyWrite) do
+        try
+          SetLength(rtf, Size);
+          if Size > 0 then ReadBuffer(rtf[1], Size);
+        finally
+          Free;
+        end;
+        ImportRtf(FView.Doc, rtf, warns);
+        FView.DocumentReplaced;
+        { an import is a new, unsaved document: Save must not overwrite the RTF file }
+        FFileName := '';
+        FModified := True;
+        UpdateTitle;
+        FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
+        for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Exit;
       end
       else if (LowerCase(ExtractFileExt(Fn)) = '.md') or (LowerCase(ExtractFileExt(Fn)) = '.markdown') then
       begin

@@ -54,7 +54,7 @@
 - Filter the font list in the font combo.
 
 ## Formats
-- Import: RTF. (Markdown is done, with tables, links and lists; images become their alt text.)
+- Import: Markdown is done (tables, links, lists; images become their alt text). RTF is done (`src/uRtf.pas`: text and character/paragraph formatting, styles by name, lists, tables, links, PNG/JPEG pictures, page size). Open for RTF: headers/footers, footnotes, bookmarks, other picture kinds, non-Western code pages, list numbering formats and starts, floating pictures, nested tables.
 - Export: tagged HTML is done (File > Export as HTML...; style names become classes, roles `data-role`, the style sheet becomes a
   <style> block, pictures are inside the file). Still open there: headers and footers, a separate .css file and image files
   beside the page, merged cells, list numbering that starts at another number, tab stops. PDF bookmarks from headings.

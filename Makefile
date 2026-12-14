@@ -66,3 +66,5 @@ test:
 	build/test/html_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/helper_test tests/helper_test.pas
 	build/test/helper_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/rtf_test tests/rtf_test.pas
+	build/test/rtf_test
