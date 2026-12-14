@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -46,6 +46,8 @@ type
     FFindForm: TFindForm;
     FSpell: Boolean;
     FAutosave, FRecTimer: TTimer;
+    FRecentList: TFlatList;
+    FRecentItems, FRecentPaths: TStringList;
     FRecNext: Integer;
     FPalette: TFlatPalette;
     FPaletteFor: TCommand;
@@ -93,6 +95,11 @@ type
     procedure SwitchTo(Index: Integer);
     procedure CloseTab(Index: Integer);
     procedure OpenInTab(const Fn: string);
+    procedure OpenUser(const Fn: string);
+    procedure AddRecent(const Fn: string);
+    procedure ShowRecent;
+    procedure RecentPicked(Sender: TObject);
+    procedure FilesDropped(Sender: TObject; const FileNames: array of string);
     procedure TabSelected(Sender: TObject; Index: Integer);
     procedure TabClosed(Sender: TObject; Index: Integer);
     procedure TabMoved(Sender: TObject; From, To_: Integer);
@@ -205,12 +212,14 @@ begin
     FModified := False;
     UpdateTitle;
     RestoreTabs;
-    if ParamCount >= 1 then OpenInTab(ParamStr(1));
+    if ParamCount >= 1 then OpenUser(ParamStr(1));
     { asked once the window is on screen }
     FRecTimer := TTimer.Create(Self);
     FRecTimer.Interval := 500;
     FRecTimer.OnTimer := @RecoveryTimer;
   end;
+  AllowDropFiles := True;
+  OnDropFiles := @FilesDropped;
   FAutosave := TTimer.Create(Self);
   FAutosave.Interval := 60000;
   FAutosave.OnTimer := @AutosaveTick;
@@ -255,6 +264,7 @@ begin
   FMenu.AddMenu('File');
   Item('New', cmNew, VK_N, [ssCtrl]);
   Item('Open...', cmOpen, VK_O, [ssCtrl]);
+  Item('Open Recent...', cmRecent);
   Item('Save', cmSave, VK_S, [ssCtrl]);
   Item('Save As...', cmSaveAs, VK_S, [ssCtrl, ssShift]);
   Item('Close', cmClose, VK_W, [ssCtrl]);
@@ -478,10 +488,11 @@ begin
       with TOpenDialog.Create(Self) do
       try
         Filter := 'OpenDocument text|*.odt|Word document (imported)|*.docx|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
-        if Execute then OpenInTab(FileName);
+        if Execute then OpenUser(FileName);
       finally
         Free;
       end;
+    cmRecent: ShowRecent;
     cmSave: DoSave(False);
     cmSaveAs: DoSave(True);
     cmImportMd:
@@ -1072,6 +1083,87 @@ begin
   SwitchTo(Min(Index, FDocs.Count - 1));
 end;
 
+{ the files used last, newest first, ten of them, kept in the settings }
+procedure TMainForm.AddRecent(const Fn: string);
+var
+  sl: TStringList;
+  full: string;
+  i: Integer;
+begin
+  full := ExpandFileName(Fn);
+  sl := TStringList.Create;
+  try
+    sl.Delimiter := '|';
+    sl.StrictDelimiter := True;
+    sl.DelimitedText := GetSetting('recent', '');
+    for i := sl.Count - 1 downto 0 do
+      if (sl[i] = '') or (sl[i] = full) then sl.Delete(i);
+    sl.Insert(0, full);
+    while sl.Count > 10 do sl.Delete(sl.Count - 1);
+    PutSetting('recent', sl.DelimitedText);
+  finally
+    sl.Free;
+  end;
+end;
+
+{ a file the user chose: opened, and remembered }
+procedure TMainForm.OpenUser(const Fn: string);
+begin
+  OpenInTab(Fn);
+  if FFileName = ExpandFileName(Fn) then AddRecent(Fn);
+end;
+
+procedure TMainForm.ShowRecent;
+var
+  sl: TStringList;
+  i: Integer;
+  p: TPoint;
+begin
+  if FRecentList = nil then
+  begin
+    FRecentList := TFlatList.Create(Self);
+    FRecentList.OnPick := @RecentPicked;
+    FRecentItems := TStringList.Create;
+    FRecentPaths := TStringList.Create;
+  end;
+  sl := TStringList.Create;
+  try
+    sl.Delimiter := '|';
+    sl.StrictDelimiter := True;
+    sl.DelimitedText := GetSetting('recent', '');
+    FRecentItems.Clear;
+    FRecentPaths.Clear;
+    for i := 0 to sl.Count - 1 do
+      if (sl[i] <> '') and FileExists(sl[i]) then
+      begin
+        FRecentPaths.Add(sl[i]);
+        FRecentItems.Add(ExtractFileName(sl[i]) + '   ' + ExtractFileDir(sl[i]));
+      end;
+  finally
+    sl.Free;
+  end;
+  if FRecentItems.Count = 0 then begin ShowMessage('No recent files yet.'); Exit; end;
+  CloseFlatPopups;
+  p := FMenu.ClientToScreen(Point(S_(10), FMenu.Height));
+  FRecentList.Popup(Self, p, S_(520), FRecentItems, -1);
+end;
+
+procedure TMainForm.RecentPicked(Sender: TObject);
+var
+  k: Integer;
+begin
+  k := FRecentList.Picked;
+  if (k >= 0) and (k < FRecentPaths.Count) then OpenUser(FRecentPaths[k]);
+end;
+
+procedure TMainForm.FilesDropped(Sender: TObject; const FileNames: array of string);
+var
+  i: Integer;
+begin
+  for i := 0 to High(FileNames) do
+    if FileExists(FileNames[i]) then OpenUser(FileNames[i]);
+end;
+
 { opens a file in a tab of its own, or switches to the tab that has it; an untouched blank tab is used instead of a new one }
 procedure TMainForm.OpenInTab(const Fn: string);
 var
@@ -1222,6 +1314,7 @@ begin
   FFileName := Fn;
   FModified := False;
   UpdateTitle;
+  AddRecent(Fn);
   Result := True;
 end;
 

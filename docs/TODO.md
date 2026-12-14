@@ -41,7 +41,9 @@ merge, equations, macros, live fields).
    removes it. At the next start, copies of a process that is gone are offered ("Open it now?"), opened as unsaved tabs under their old
    names. Several running copies of mkwrite do not touch each other's files (the process id is in the name). Still open: a setting
    to change the interval or turn it off, keeping the file's own autosave when it was never saved at all with a name suggestion.
-8. **File > Open Recent**, and dropping a file on the window to open it.
+8. **File > Open Recent**, and dropping a file on the window to open it. Done: File > Open Recent... lists the last ten files opened or saved
+   (setting `recent`, files that are gone are left out); dropping files on the window opens each in a tab (`OnDropFiles`; not tried
+   with a real drag, Xephyr cannot do one). Still open: pinning, clearing the list, a submenu instead of a list under the menu.
 9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
 10. Later: footnotes, paragraph borders and shading and a horizontal line, a word count dialog (characters, pages), templates
    ("New from template": letter, resume; Save as Startup Defaults is the start of it), columns.

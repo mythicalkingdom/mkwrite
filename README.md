@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Recent files and dropping files
+
+File > Open Recent... lists the last ten files you opened or saved. You can also drop files from your file manager onto the window
+to open them in tabs.
+
 ### Autosave and recovery
 
 While you work, mkwrite keeps a recovery copy of every document with unsaved changes (once a minute). If the program or the computer
