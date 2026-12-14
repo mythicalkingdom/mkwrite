@@ -59,7 +59,7 @@ var
   e: TDocPos;
   fmt0: TRunFormat;
   longTxt: UnicodeString;
-  pr: TParaProps;
+  pr, tp: TParaProps;
   fl: TLineArray;
   fh: Integer;
   dst: TParaStyle;
@@ -559,6 +559,60 @@ begin
   L.Run;
   Check((Length(L.Floats) = 1) and (L.Floats[0].Page = L.Lines[L.ParaFirst[d.ParaCount - 1]].Page) and
         (L.Floats[0].Y + L.Floats[0].H <= L.PageH - L.MarginB), 'a picture that does not fit the rest of a page moves with its paragraph to the next');
+
+
+  { ---- tabs ---- }
+  d.Free;
+  d := TRichDoc.Create;
+  L.Free;
+  L := TLayout.Create(d, m);
+  d.SetPlainText('ab'#9'c');
+  L.Run;
+  Check((Length(L.Lines[0].Segs) = 3) and L.Lines[0].Segs[1].IsTab and (L.Lines[0].Segs[1].X = 12) and (L.Lines[0].Segs[2].X = 48),
+        'a tab goes to the next default stop (48 px): ' + IntToStr(L.Lines[0].Segs[2].X));
+  d.SetPlainText('ab'#9'c'#9'd');
+  L.Run;
+  Check(L.Lines[0].Segs[4].X = 96, 'and the next to the one after');
+  { custom stops: right at 200 px, center at 100 px, decimal at 300 px }
+  d.SetPlainText('x'#9'y');
+  tp := Default(TParaProps);
+  tp.Has := [pfTabs];
+  SetLength(tp.V.Tabs, 1);
+  tp.V.Tabs[0].Pos := 3000;
+  tp.V.Tabs[0].Align := taRight;
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check((L.Lines[0].Segs[2].X + L.Lines[0].Segs[2].W = 200) and (Length(L.Lines) = 1), 'text after a right tab ends at the stop');
+  SetLength(tp.V.Tabs, 1);
+  tp.V.Tabs[0].Pos := 1500;
+  tp.V.Tabs[0].Align := taCenter;
+  d.SetPlainText('x'#9'abcd');
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check(L.Lines[0].Segs[2].X = 100 - 12, 'text after a center tab is centred on the stop (4 chars = 24 px)');
+  tp.V.Tabs[0].Pos := 4500;
+  tp.V.Tabs[0].Align := taDecimal;
+  d.SetPlainText('x'#9'12.50');
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check(L.Lines[0].Segs[2].X + 12 = 300, 'the decimal point of the text after a decimal tab is at the stop');
+  { a right tab at the right edge of the text does not make the line wrap }
+  tp.V.Tabs[0].Pos := 9360;
+  tp.V.Tabs[0].Align := taRight;
+  d.SetPlainText('Chapter one'#9'12');
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check(Length(L.Lines) = 1, 'a page number at a right tab at the margin stays on the line');
+  { a tab stop before the end of a text that is already beyond: the next default stop after the last one }
+  d.SetPlainText('0123456789012345678901234567890123456789'#9'z');
+  SetLength(tp.V.Tabs, 1);
+  tp.V.Tabs[0].Pos := 720;
+  tp.V.Tabs[0].Align := taLeft;
+  d.ApplyPara(0, 0, tp);
+  L.Run;
+  Check(L.Lines[0].Segs[2].X = 288, 'a tab beyond the custom stops goes to the next default stop: ' + IntToStr(L.Lines[0].Segs[2].X));
+  { the caret sits after the tab }
+  Check(L.XOfPos(L.Lines[0], 41) = L.Lines[0].Segs[2].X, 'the position after a tab is where the text after it starts');
 
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

@@ -63,6 +63,7 @@ type
     FDragging: Boolean;
     FTyping: Boolean;            { the last action was typing: more typing merges into one undo step }
     FOnState: TNotifyEvent;
+    FOnPainted: TNotifyEvent;
     FOnModified: TNotifyEvent;
     FOnHeaderFooter: TNotifyEvent;
     FOnLink: TLinkEvent;
@@ -142,6 +143,7 @@ type
     property Zoom: Integer read FZoom write SetZoom;      { percent }
     procedure ZoomFit(WholePage: Boolean);
     property OnState: TNotifyEvent read FOnState write FOnState;        { caret, selection or format changed }
+    property OnPainted: TNotifyEvent read FOnPainted write FOnPainted;  { after each paint: scrolled, zoomed, resized }
     property OnModified: TNotifyEvent read FOnModified write FOnModified;
     property OnMouseDown;
     property OnLinkClick: TLinkEvent read FOnLink write FOnLink;                          { Ctrl+click on a link }
@@ -171,6 +173,11 @@ type
     procedure ToggleFlag(f: TFontFlag);
     procedure ApplyMod(const m: TCharProps);
     procedure SetAlign(a: TParaAlign);
+    { the ruler: where the text area is on the screen, and the indents and tab stops of the caret's paragraph }
+    procedure RulerInfo(out Origin: Integer; out PxPerTwip: Double; out PageL, PageR, TextTw: Integer);
+    function RulerPara(out ALeft, AFirst, ARight: Integer; out Tabs: TTabArray; out ShowIndents: Boolean): Boolean;
+    procedure SetIndents(ALeft, AFirst, ARight: Integer);
+    procedure SetTabs(const Tabs: TTabArray);
     procedure SetParaStyleName(const StyleName: string);
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
@@ -859,6 +866,7 @@ begin
           FBmp.FillRect(Zs(x), Zs(ly + L.Asc - L.Segs[n].ImgH), Zs(x + L.Segs[n].W), Zs(ly + L.Asc), PixA(Theme.Accent, 90), dmDrawWithTransparency);
         Continue;
       end;
+      if L.Segs[n].IsTab then Continue;   { a tab is only room }
       if L.Segs[n].IsField then      { shade fields so they read as fields }
         FBmp.FillRect(Zs(x), Zs(ly), Zs(x + L.Segs[n].W), Zs(ly + L.H), BGRA(0, 0, 0, 28), dmDrawWithTransparency);
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
@@ -905,6 +913,7 @@ begin
     Canvas.Pen.Width := 1;
     Canvas.Line(cx, sy, cx, sy + Zs(cl.H));
   end;
+  if Assigned(FOnPainted) then FOnPainted(Self);
 end;
 
 { ===================================================================== selection and caret }
@@ -1275,6 +1284,58 @@ procedure TRichView.SetAlign(a: TParaAlign);
 begin
   FTyping := False;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), ParaAlign(a));
+  StateChanged;
+end;
+
+procedure TRichView.RulerInfo(out Origin: Integer; out PxPerTwip: Double; out PageL, PageR, TextTw: Integer);
+var
+  ps: TPageSetup;
+begin
+  EnsureLayout;
+  ps := FDoc.PageSetup;
+  Origin := Zs(PageLeft + FLayout.MarginL);
+  PxPerTwip := FZ / 15;
+  PageL := Zs(PageLeft);
+  PageR := Zs(PageLeft + FLayout.PageW);
+  TextTw := Max(100, ps.Width - ps.MarginLeft - ps.MarginRight);
+end;
+
+function TRichView.RulerPara(out ALeft, AFirst, ARight: Integer; out Tabs: TTabArray; out ShowIndents: Boolean): Boolean;
+var
+  st: TParaStyle;
+begin
+  st := FDoc.ParaStyle(FCaret.Para);
+  ALeft := st.LeftIndent;
+  AFirst := st.FirstIndent;
+  ARight := st.RightIndent;
+  Tabs := st.Tabs;
+  ShowIndents := st.ListKind = lkNone;
+  Result := not FFlat and not FDoc.InTable(FCaret.Para);
+end;
+
+procedure TRichView.SetIndents(ALeft, AFirst, ARight: Integer);
+var
+  pr: TParaProps;
+begin
+  FTyping := False;
+  pr := Default(TParaProps);
+  pr.Has := [pfLeft, pfFirst, pfRight];
+  pr.V.LeftIndent := ALeft;
+  pr.V.FirstIndent := AFirst;
+  pr.V.RightIndent := ARight;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), pr);
+  StateChanged;
+end;
+
+procedure TRichView.SetTabs(const Tabs: TTabArray);
+var
+  pr: TParaProps;
+begin
+  FTyping := False;
+  pr := Default(TParaProps);
+  pr.Has := [pfTabs];
+  pr.V.Tabs := Copy(Tabs);
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), pr);
   StateChanged;
 end;
 
@@ -2180,7 +2241,8 @@ begin
         end
         { in a list: Tab at the start of an item moves it in, Shift+Tab out }
         else if ext then ListLevelBy(FCaret.Para, -1)
-        else if FCaret.Offset = 0 then ListLevelBy(FCaret.Para, 1);
+        else if (FCaret.Offset = 0) and (FDoc.ParaStyle(FCaret.Para).ListKind <> lkNone) then ListLevelBy(FCaret.Para, 1)
+        else if not ext then InsertString(#9, False);        { a tab character: it goes to the next tab stop }
         StateChanged;
       end;
     VK_RETURN:

@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -27,6 +27,7 @@ type
     FStyle: TFlatCombo;
     FCharStyle: TFlatCombo;
     FStatus: TFlatStatus;
+    FRuler: TFlatRuler;
     FBtn: array[TCommand] of TFlatTool;
     FFileName: string;
     FModified: Boolean;
@@ -62,6 +63,9 @@ type
     procedure CharStyleSelect(Sender: TObject);
     procedure RefreshStyles;
     procedure ViewState(Sender: TObject);
+    procedure UpdateRuler(Sender: TObject);
+    procedure RulerIndents(Sender: TObject; ALeft, AFirst, ARight: Integer);
+    procedure RulerTabs(Sender: TObject; const Tabs: TTabArray);
     procedure HeaderFooterRequest(Sender: TObject);
     procedure ViewModified(Sender: TObject);
     procedure UpdateTitle;
@@ -125,11 +129,20 @@ begin
   FStatus.Parent := Self;
   FStatus.Align := alBottom;
   FStatus.Height := S_(26);
+  FRuler := TFlatRuler.Create(Self);
+  FRuler.Parent := Self;
+  FRuler.Align := alTop;
+  FRuler.Height := S_(28);
+  FRuler.Top := FBar.Top + FBar.Height;
+  FRuler.OnIndents := @RulerIndents;
+  FRuler.OnTabs := @RulerTabs;
+  FRuler.Visible := GetSetting('ruler', '1') = '1';
   FView := TRichView.Create(Self);
   FView.Parent := Self;
   FView.Align := alClient;
   FView.Zoom := StrToIntDef(GetSetting('zoom', '100'), 100);
   FView.OnState := @ViewState;
+  FView.OnPainted := @UpdateRuler;
   FView.OnModified := @ViewModified;
   FView.OnHeaderFooter := @HeaderFooterRequest;
   FView.OnLinkClick := @LinkClicked;
@@ -142,6 +155,7 @@ begin
   BuildMenus;
   FMenu.SetChecked(Ord(cmWsKeys), FWs);
   FMenu.SetChecked(Ord(cmWsQ), FWsQ);
+  FMenu.SetChecked(Ord(cmRuler), FRuler.Visible);
   ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
@@ -284,6 +298,8 @@ begin
   Item('Actual Size', cmZoom100, VK_0, [ssCtrl]);
   Item('Fit Page Width', cmFitWidth);
   Item('Fit Whole Page', cmFitPage);
+  FMenu.AddSep;
+  FMenu.AddCheck('Ruler', Ord(cmRuler));
   FMenu.AddSep;
   FMenu.AddCheck('WordStar Keys', Ord(cmWsKeys));
   FMenu.AddCheck('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', Ord(cmWsQ));
@@ -445,6 +461,13 @@ begin
         FMenu.SetChecked(Ord(cmWsKeys), FWs);
         if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
+      end;
+    cmRuler:
+      begin
+        FRuler.Visible := not FRuler.Visible;
+        PutSetting('ruler', IntToStr(Ord(FRuler.Visible)));
+        FMenu.SetChecked(Ord(cmRuler), FRuler.Visible);
+        UpdateRuler(nil);
       end;
     cmZoomIn: FView.Zoom := NextZoom(FView.Zoom, 1);
     cmZoomOut: FView.Zoom := NextZoom(FView.Zoom, -1);
@@ -620,6 +643,32 @@ begin
 end;
 
 { ----- state }
+
+procedure TMainForm.UpdateRuler(Sender: TObject);
+var
+  o, pl, pr, tw, l, f, r: Integer;
+  pp: Double;
+  tabs: TTabArray;
+  ind: Boolean;
+begin
+  if (FRuler = nil) or not FRuler.Visible then Exit;
+  FView.RulerInfo(o, pp, pl, pr, tw);
+  FRuler.SetView(o, pp, pl, pr, tw);
+  if FView.RulerPara(l, f, r, tabs, ind) then FRuler.SetPara(True, ind, l, f, r, tabs)
+  else FRuler.SetPara(False, False, 0, 0, 0, nil);
+end;
+
+procedure TMainForm.RulerIndents(Sender: TObject; ALeft, AFirst, ARight: Integer);
+begin
+  FView.SetIndents(ALeft, AFirst, ARight);
+  FView.SetFocus;
+end;
+
+procedure TMainForm.RulerTabs(Sender: TObject; const Tabs: TTabArray);
+begin
+  FView.SetTabs(Tabs);
+  FView.SetFocus;
+end;
 
 procedure TMainForm.ViewState(Sender: TObject);
 var

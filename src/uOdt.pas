@@ -208,7 +208,8 @@ procedure WriteParaProps(doc: TXMLDocument; parent: TDOMElement; const p: TParaP
 const
   Al: array[TParaAlign] of string = ('start', 'center', 'end', 'justify');
 var
-  e: TDOMElement;
+  e, ts: TDOMElement;
+  i, pos: Integer;
 begin
   if p.Has - [pfList, pfListFmt, pfListStart] = [] then Exit;
   e := NewEl(doc, parent, 'style:paragraph-properties');
@@ -223,6 +224,26 @@ begin
     if p.V.KeepNext then e.SetAttribute('fo:keep-with-next', 'always') else e.SetAttribute('fo:keep-with-next', 'auto');
   if pfBreak in p.Has then
     if p.V.BreakBefore then e.SetAttribute('fo:break-before', 'page') else e.SetAttribute('fo:break-before', 'auto');
+  if pfTabs in p.Has then
+  begin
+    { tab stops: ODF measures them from the left indent of the paragraph; an empty list takes the style's stops away }
+    ts := NewEl(doc, e, 'style:tab-stops');
+    for i := 0 to High(p.V.Tabs) do
+    begin
+      pos := p.V.Tabs[i].Pos;
+      if pfLeft in p.Has then Dec(pos, p.V.LeftIndent);
+      with NewEl(doc, ts, 'style:tab-stop') do
+      begin
+        SetAttribute('style:position', W(PtStr(pos)));
+        case p.V.Tabs[i].Align of
+          taCenter: SetAttribute('style:type', 'center');
+          taRight: SetAttribute('style:type', 'right');
+          taDecimal: begin SetAttribute('style:type', 'char'); SetAttribute('style:char', '.'); end;
+        else SetAttribute('style:type', 'left');
+        end;
+      end;
+    end;
+  end;
 end;
 
 procedure WritePageSetup(doc: TXMLDocument; root: TDOMElement; const pg: TPageSetup; HasHead, HasFoot: Boolean;
@@ -1268,6 +1289,8 @@ var
   var
     v, v2: string;
     tw, pc: Integer;
+    ts: TDOMElement;
+    tn: TDOMNode;
   begin
     Result := Default(TParaProps);
     if pp = nil then Exit;
@@ -1295,6 +1318,29 @@ var
     v2 := Attr(pp, 'fo:keep-with-next');
     if (v2 = 'always') or (v2 = 'auto') then begin Include(Result.Has, pfKeep); Result.V.KeepNext := v2 = 'always'; end;
     if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
+    ts := ChildEl(pp, 'style:tab-stops');
+    if ts <> nil then
+    begin
+      Include(Result.Has, pfTabs);
+      Result.V.Tabs := nil;
+      tn := ts.FirstChild;
+      while tn <> nil do
+      begin
+        if (TagOf(tn) = 'style:tab-stop') and ParseLen(Attr(TDOMElement(tn), 'style:position'), tw) then
+        begin
+          SetLength(Result.V.Tabs, Length(Result.V.Tabs) + 1);
+          if pfLeft in Result.Has then Inc(tw, Result.V.LeftIndent);
+          Result.V.Tabs[High(Result.V.Tabs)].Pos := tw;
+          v := Attr(TDOMElement(tn), 'style:type');
+          if v = 'center' then Result.V.Tabs[High(Result.V.Tabs)].Align := taCenter
+          else if v = 'right' then Result.V.Tabs[High(Result.V.Tabs)].Align := taRight
+          else if v = 'char' then Result.V.Tabs[High(Result.V.Tabs)].Align := taDecimal
+          else Result.V.Tabs[High(Result.V.Tabs)].Align := taLeft;
+        end;
+        tn := tn.NextSibling;
+      end;
+      SortTabs(Result.V.Tabs);
+    end;
   end;
 
   function ListKindOf(const styleName: string; level: Integer): TListKind;

@@ -62,6 +62,15 @@ type
   { how the items of a numbered list are numbered; lfAuto follows the level: 1. a. i. 1. ... }
   TListFormat = (lfAuto, lfDecimal, lfDecimalParen, lfLowerAlpha, lfLowerAlphaParen, lfUpperAlpha, lfUpperRoman, lfLowerRoman);
 
+  { a tab stop: Pos twips from the left edge of the text area (not from the indent). Beyond the last stop the default stops
+    come every DefaultTabTwips. }
+  TTabAlign = (taLeft, taCenter, taRight, taDecimal);
+  TTabStop = record
+    Pos: Integer;
+    Align: TTabAlign;
+  end;
+  TTabArray = array of TTabStop;
+
   { fully resolved paragraph properties }
   TParaStyle = record
     Align: TParaAlign;
@@ -76,9 +85,10 @@ type
     ListBullet: WideChar;                            { bulleted items: the bullet, #0 = by level }
     ListStart: Integer;                              { 0 = follow the item before; N > 0 = this item is number N (a new list
                                                        starts here); -1 = go on from the last list at this level }
+    Tabs: TTabArray;                                 { sorted by Pos; a paragraph that sets tabs replaces those of its style }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart, pfTabs);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -426,6 +436,11 @@ function DocPos(Para, Offset: Integer): TDocPos;
 function SameCell(const a, b: TCellRef): Boolean;
 function AttrsEqual(const a, b: TCharAttrs): Boolean;
 function PropsEqual(const a, b: TCharProps): Boolean;
+const
+  DefaultTabTwips = 720;                 { default tab stops: every half inch }
+
+function TabsEqual(const a, b: TTabArray): Boolean;
+procedure SortTabs(var Tabs: TTabArray);     { by position; stops at the same place keep the last }
 function ParaPropsEqual(const a, b: TParaProps): Boolean;
 function FormatEqual(const a, b: TRunFormat): Boolean;
 function EmptyFormat: TRunFormat;
@@ -555,6 +570,36 @@ begin
   Result := ListMarker(Kind, Level, N, lfAuto, #0);
 end;
 
+procedure SortTabs(var Tabs: TTabArray);
+var
+  i, j, n: Integer;
+  t: TTabStop;
+begin
+  for i := 1 to High(Tabs) do
+  begin
+    t := Tabs[i];
+    j := i - 1;
+    while (j >= 0) and (Tabs[j].Pos > t.Pos) do begin Tabs[j + 1] := Tabs[j]; Dec(j); end;
+    Tabs[j + 1] := t;
+  end;
+  n := 0;
+  for i := 0 to High(Tabs) do
+    if (n > 0) and (Tabs[n - 1].Pos = Tabs[i].Pos) then Tabs[n - 1] := Tabs[i]
+    else begin Tabs[n] := Tabs[i]; Inc(n); end;
+  SetLength(Tabs, n);
+end;
+
+function TabsEqual(const a, b: TTabArray): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if Length(a) <> Length(b) then Exit;
+  for i := 0 to High(a) do
+    if (a[i].Pos <> b[i].Pos) or (a[i].Align <> b[i].Align) then Exit;
+  Result := True;
+end;
+
 function ParaPropsEqual(const a, b: TParaProps): Boolean;
 begin
   Result := False;
@@ -571,6 +616,7 @@ begin
   if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
   if (pfListFmt in a.Has) and ((a.V.ListFormat <> b.V.ListFormat) or (a.V.ListBullet <> b.V.ListBullet)) then Exit;
   if (pfListStart in a.Has) and (a.V.ListStart <> b.V.ListStart) then Exit;
+  if (pfTabs in a.Has) and not TabsEqual(a.V.Tabs, b.V.Tabs) then Exit;
   Result := True;
 end;
 
@@ -673,6 +719,7 @@ begin
   if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
   if pfListFmt in over.Has then begin Result.V.ListFormat := over.V.ListFormat; Result.V.ListBullet := over.V.ListBullet; end;
   if pfListStart in over.Has then Result.V.ListStart := over.V.ListStart;
+  if pfTabs in over.Has then Result.V.Tabs := over.V.Tabs;
   Result.Has := Result.Has + over.Has;
 end;
 
@@ -701,6 +748,7 @@ begin
   if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
   if pfListFmt in p.Has then begin s.ListFormat := p.V.ListFormat; s.ListBullet := p.V.ListBullet; end;
   if pfListStart in p.Has then s.ListStart := p.V.ListStart;
+  if pfTabs in p.Has then s.Tabs := p.V.Tabs;
 end;
 
 procedure AddRun(var Runs: TRunArray; const Text: UnicodeString; const Fmt: TRunFormat);

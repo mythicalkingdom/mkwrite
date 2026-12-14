@@ -27,7 +27,8 @@ type
     X, W: Integer;               { relative to the line's content start }
     Text: UnicodeString;         { for a field: the value shown, which stands for one source character }
     Attrs: TCharAttrs;           { resolved }
-    IsField: Boolean;
+    IsField: Boolean;            { also true for a tab, which stands for one source character and has no text of its own }
+    IsTab: Boolean;
     Image: Integer;              { a picture (its number in the document): W is its width and ImgH its height in pixels }
     ImgH: Integer;
     Link: string;                { the hyperlink the text belongs to, '' = none }
@@ -148,11 +149,18 @@ end;
 { the lines of one paragraph, without pages or Y }
 procedure TLayout.LayoutPara(i: Integer; out Lines: TLineArray);
 type
+  TPiece = record
+    IsTab: Boolean;
+    W, DecW, X: Integer;
+  end;
   TAtom = record
     Text: UnicodeString;
     Start, SrcLen: Integer;      { the source characters it stands for }
     Attrs: TCharAttrs;
     IsField: Boolean;
+    IsTab: Boolean;
+    WFull, WTrim: Integer;       { measured width; without the spaces at the end }
+    DecW: Integer;               { width of the text before a decimal point in it, -1 = none }
     Image, ImgW, ImgH: Integer;
     Link: string;
   end;
@@ -160,12 +168,11 @@ var
   st: TParaStyle;
   avail, indentL, firstL: Integer;
   atoms, cur: array of TAtom;
-  curW: Integer;
   firstLine: Boolean;
   nAtoms, ai, j, k, base, ws, we: Integer;
   a: TAtom;
   R: TRun;
-  wFull, wTrim, pct: Integer;
+  pct: Integer;
   marker: UnicodeString;
   markerX, lvl: Integer;
   mAttrs: TCharAttrs;
@@ -260,12 +267,107 @@ var
     L.Segs := res;
   end;
 
+  { ---- tab stops: the stops of the paragraph in pixels from the left edge of the text area ---- }
+  function ContentBase: Integer;
+  begin
+    if firstLine then Result := indentL + firstL else Result := indentL;
+    if flSide = iwLeft then Inc(Result, ins);
+  end;
+
+  procedure TabStopAt(RelX: Integer; out Kind: TTabAlign; out Stop: Integer);
+  var
+    n, dt, last: Integer;
+  begin
+    last := 0;
+    for n := 0 to High(st.Tabs) do
+    begin
+      Stop := TwipsToPx(st.Tabs[n].Pos);
+      if Stop > last then last := Stop;
+      if Stop > RelX then begin Kind := st.Tabs[n].Align; Exit; end;
+    end;
+    dt := TwipsToPx(DefaultTabTwips);
+    if dt < 8 then dt := 8;
+    if RelX < last then RelX := last;
+    Stop := (RelX div dt + 1) * dt;
+    Kind := taLeft;
+  end;
+
+  { puts the pieces of a line in place: the tabs take the width that brings the text after them to their stop }
+  function PlaceX(var pc: array of TPiece; BaseRel: Integer): Integer;
+  var
+    n, j, x, fb, follow, dec, w, stop: Integer;
+    kind: TTabAlign;
+  begin
+    x := 0;
+    for n := 0 to High(pc) do
+    begin
+      pc[n].X := x;
+      if not pc[n].IsTab then begin Inc(x, pc[n].W); Continue; end;
+      TabStopAt(BaseRel + x, kind, stop);
+      follow := 0;
+      dec := -1;
+      for j := n + 1 to High(pc) do
+      begin
+        if pc[j].IsTab then Break;
+        if (dec < 0) and (pc[j].DecW >= 0) then dec := follow + pc[j].DecW;
+        Inc(follow, pc[j].W);
+      end;
+      if dec < 0 then dec := follow;
+      case kind of
+        taCenter: w := stop - follow div 2 - (BaseRel + x);
+        taRight: w := stop - follow - (BaseRel + x);
+        taDecimal: w := stop - dec - (BaseRel + x);
+      else w := stop - (BaseRel + x);
+      end;
+      if w < 1 then w := 1;
+      pc[n].W := w;
+      Inc(x, w);
+    end;
+    Result := x;
+  end;
+
+  procedure MeasureAtom(var At: TAtom);
+  var
+    n: Integer;
+  begin
+    At.DecW := -1;
+    if At.Image <> 0 then begin At.WFull := At.ImgW; At.WTrim := At.ImgW; Exit; end;
+    if At.IsTab then begin At.WFull := 0; At.WTrim := 0; Exit; end;
+    At.WFull := FMeasure.Width(At.Attrs, At.Text);
+    n := Length(At.Text);
+    while (n > 0) and (At.Text[n] = ' ') do Dec(n);
+    At.WTrim := FMeasure.Width(At.Attrs, Copy(At.Text, 1, n));
+    if not At.IsField then
+    begin
+      n := Pos('.', At.Text);
+      if n > 0 then At.DecW := FMeasure.Width(At.Attrs, Copy(At.Text, 1, n - 1));
+    end;
+  end;
+
+  { where a line made of these atoms ends; the spaces at the end of the last one do not count }
+  function EndX(const Lst: array of TAtom; TrimLast: Boolean): Integer;
+  var
+    pc: array of TPiece;
+    n: Integer;
+  begin
+    SetLength(pc, Length(Lst));
+    for n := 0 to High(Lst) do
+    begin
+      pc[n].IsTab := Lst[n].IsTab;
+      pc[n].W := Lst[n].WFull;
+      pc[n].DecW := Lst[n].DecW;
+    end;
+    if TrimLast and (Length(pc) > 0) and not pc[High(pc)].IsTab then pc[High(pc)].W := Lst[High(Lst)].WTrim;
+    Result := PlaceX(pc, ContentBase);
+  end;
+
   procedure Flush(IsLast: Boolean);
   var
     L: TLine;
-    n, m, x, maxAsc, maxDesc, fontAsc, contentW, tw, extra, asc, desc: Integer;
+    n, m, maxAsc, maxDesc, fontAsc, contentW, extra, asc, desc: Integer;
     sg: TSeg;
-    merged: Boolean;
+    merged, hasTab: Boolean;
+    pcs: array of TPiece;
   begin
     L := Default(TLine);
     L.Para := i;
@@ -289,6 +391,7 @@ var
         L.Segs[m + 1].Text := cur[n].Text;
         L.Segs[m + 1].Attrs := cur[n].Attrs;
         L.Segs[m + 1].IsField := cur[n].IsField;
+        L.Segs[m + 1].IsTab := cur[n].IsTab;
         L.Segs[m + 1].Image := cur[n].Image;
         L.Segs[m + 1].ImgH := cur[n].ImgH;
         if cur[n].Image <> 0 then L.Segs[m + 1].W := cur[n].ImgW;
@@ -298,20 +401,19 @@ var
     maxAsc := 0;
     maxDesc := 0;
     fontAsc := 0;
-    x := 0;
+    hasTab := False;
     for n := 0 to High(L.Segs) do
     begin
       FMeasure.Metrics(L.Segs[n].Attrs, asc, desc);
       if asc > fontAsc then fontAsc := asc;
       if desc > maxDesc then maxDesc := desc;
-      L.Segs[n].X := x;
       if L.Segs[n].Image <> 0 then
       begin
         { a picture stands on the baseline }
         if L.Segs[n].ImgH > maxAsc then maxAsc := L.Segs[n].ImgH;
       end
-      else L.Segs[n].W := FMeasure.Width(L.Segs[n].Attrs, L.Segs[n].Text);
-      Inc(x, L.Segs[n].W);
+      else if not L.Segs[n].IsTab then L.Segs[n].W := FMeasure.Width(L.Segs[n].Attrs, L.Segs[n].Text)
+      else hasTab := True;
     end;
     if Length(L.Segs) = 0 then
     begin
@@ -319,14 +421,34 @@ var
       FMeasure.Metrics(FDoc.ResolveRun(i, 0), maxAsc, maxDesc);
     end;
     if fontAsc > maxAsc then maxAsc := fontAsc;
-    contentW := x;
-    if Length(L.Segs) > 0 then
+    { the tabs; the spaces at the end of the line do not count for where things stand }
+    SetLength(pcs, Length(L.Segs));
+    for n := 0 to High(L.Segs) do
+    begin
+      pcs[n].IsTab := L.Segs[n].IsTab;
+      pcs[n].W := L.Segs[n].W;
+      pcs[n].DecW := -1;
+      if (L.Segs[n].Image = 0) and not L.Segs[n].IsField then
+      begin
+        k := Pos('.', L.Segs[n].Text);
+        if k > 0 then pcs[n].DecW := FMeasure.Width(L.Segs[n].Attrs, Copy(L.Segs[n].Text, 1, k - 1));
+      end;
+    end;
+    if Length(pcs) > 0 then
     begin
       sg := L.Segs[High(L.Segs)];
-      k := Length(sg.Text);
-      tw := 0;
-      while (k > 0) and (sg.Text[k] = ' ') do begin Inc(tw); Dec(k); end;
-      if tw > 0 then Dec(contentW, sg.W - FMeasure.Width(sg.Attrs, Copy(sg.Text, 1, k)));
+      if (sg.Image = 0) and not sg.IsTab then
+      begin
+        k := Length(sg.Text);
+        while (k > 0) and (sg.Text[k] = ' ') do Dec(k);
+        pcs[High(pcs)].W := FMeasure.Width(sg.Attrs, Copy(sg.Text, 1, k));
+      end;
+    end;
+    contentW := PlaceX(pcs, ContentBase);
+    for n := 0 to High(L.Segs) do
+    begin
+      L.Segs[n].X := pcs[n].X;
+      if L.Segs[n].IsTab then L.Segs[n].W := pcs[n].W;
     end;
     extra := (fontAsc + maxDesc) * (pct - 100) div 100;
     L.Asc := maxAsc + extra;
@@ -345,7 +467,7 @@ var
     L.BoxL := FOrgX;
     L.BoxR := FOrgX + FColW;
     if firstLine then L.X0 := FOrgX + indentL + firstL else L.X0 := FOrgX + indentL;
-    if (st.Align = pgJustify) and not IsLast and (Length(L.Segs) > 0) then
+    if (st.Align = pgJustify) and not IsLast and (Length(L.Segs) > 0) and not hasTab then
     begin
       if firstLine then k := avail - ins - firstL else k := avail - ins;
       Justify(L, k - contentW);
@@ -361,7 +483,6 @@ var
     ins := Inset;
     firstLine := False;
     cur := nil;
-    curW := 0;
   end;
 
 begin
@@ -415,7 +536,6 @@ begin
   if avail < 40 then avail := 40;
   firstLine := True;
   cur := nil;
-  curW := 0;
   atoms := nil;
   floatOk := (not Flat) and not FDoc.InTable(i);
   FUseCarry := False;
@@ -520,46 +640,45 @@ begin
     while k <= Length(R.Text) do
     begin
       ws := k;
-      while (k <= Length(R.Text)) and (R.Text[k] <> ' ') do Inc(k);
-      while (k <= Length(R.Text)) and (R.Text[k] = ' ') do Inc(k);
+      if R.Text[k] = #9 then Inc(k)
+      else
+      begin
+        while (k <= Length(R.Text)) and (R.Text[k] <> ' ') and (R.Text[k] <> #9) do Inc(k);
+        while (k <= Length(R.Text)) and (R.Text[k] = ' ') do Inc(k);
+      end;
       SetLength(atoms, Length(atoms) + 1);
       with atoms[High(atoms)] do
       begin
         Text := Copy(R.Text, ws, k - ws);
         Start := base + ws - 1;
         SrcLen := k - ws;
-        IsField := False;
+        IsTab := Text = #9;
+        IsField := IsTab;
         Link := R.Fmt.Link;
         Attrs := FDoc.ResolveRun(i, j);
       end;
     end;
     Inc(base, Length(R.Text));
   end;
+  { measure the atoms once }
+  for ai := 0 to High(atoms) do MeasureAtom(atoms[ai]);
   ai := 0;
   nAtoms := Length(atoms);
   ins := Inset;
   while ai < nAtoms do
   begin
     a := atoms[ai];
-    if a.Image <> 0 then
-    begin
-      wFull := a.ImgW;
-      wTrim := a.ImgW;
-    end
-    else
-    begin
-      wFull := FMeasure.Width(a.Attrs, a.Text);
-      k := Length(a.Text);
-      while (k > 0) and (a.Text[k] = ' ') do Dec(k);
-      wTrim := FMeasure.Width(a.Attrs, Copy(a.Text, 1, k));
-    end;
     if firstLine then we := avail - ins - firstL else we := avail - ins;
-    if (curW + wTrim > we) and (Length(cur) > 0) then
+    SetLength(cur, Length(cur) + 1);
+    cur[High(cur)] := a;
+    k := EndX(cur, True);
+    SetLength(cur, Length(cur) - 1);
+    if (k > we) and (Length(cur) > 0) then
     begin
       Flush(False);
       Continue;
     end;
-    if (curW + wTrim > we) and (Length(cur) = 0) and (Length(a.Text) > 1) and not a.IsField then
+    if (k > we) and (Length(cur) = 0) and (Length(a.Text) > 1) and not a.IsField then
     begin
       { a word wider than a line: cut it at the last character that fits }
       k := 1;
@@ -569,17 +688,19 @@ begin
       cur[0].Start := a.Start;
       cur[0].SrcLen := k;
       cur[0].IsField := False;
+      cur[0].IsTab := False;
       cur[0].Link := a.Link;
       cur[0].Attrs := a.Attrs;
+      MeasureAtom(cur[0]);
       atoms[ai].Text := Copy(a.Text, k + 1, Length(a.Text));
       atoms[ai].Start := a.Start + k;
       atoms[ai].SrcLen := Length(atoms[ai].Text);
+      MeasureAtom(atoms[ai]);
       Flush(False);
       Continue;
     end;
     SetLength(cur, Length(cur) + 1);
     cur[High(cur)] := a;
-    Inc(curW, wFull);
     Inc(ai);
   end;
   Flush(True);

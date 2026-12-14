@@ -260,7 +260,7 @@ begin
           FPage.DrawImage((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, s.W * PxToPt, s.ImgH * PxToPt, k);
         Continue;
       end;
-      if s.Text = '' then Continue;
+      if (s.Text = '') or s.IsTab then Continue;
       FPage.SetFont(FontIndex(s.Attrs), PdfPoints(s.Attrs));
       FPage.SetColor(s.Attrs.Color and $FFFFFF, False);
       FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
