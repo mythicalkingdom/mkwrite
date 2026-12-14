@@ -51,6 +51,8 @@ type
     HeadRow: Boolean;
     Ilvl: Integer;
     HasLs: Boolean;
+    Tabs: TTabArray;            { \txN stops of the paragraph }
+    TabKind: TTabAlign;         { the kind the next \txN gets (\tqr, \tqc, \tqdec) }
   end;
 
   TFont = record
@@ -185,6 +187,8 @@ begin
   s.StyleNum := -1;
   s.HasLs := False;
   s.Ilvl := 0;
+  s.Tabs := nil;
+  s.TabKind := taLeft;
 end;
 
 procedure ResetChar(var s: TState);
@@ -437,6 +441,20 @@ begin
   else if (w = 'li') or (w = 'lin') then FCur.Left := n
   else if (w = 'ri') or (w = 'rin') then FCur.Right := n
   else if w = 'fi' then FCur.First := n
+  else if w = 'tqr' then FCur.TabKind := taRight
+  else if w = 'tqc' then FCur.TabKind := taCenter
+  else if w = 'tqdec' then FCur.TabKind := taDecimal
+  else if w = 'tx' then
+  begin
+    if HasN and (n >= 0) then
+    begin
+      SetLength(FCur.Tabs, Length(FCur.Tabs) + 1);
+      FCur.Tabs[High(FCur.Tabs)].Pos := n;
+      FCur.Tabs[High(FCur.Tabs)].Align := FCur.TabKind;
+      SortTabs(FCur.Tabs);
+    end;
+    FCur.TabKind := taLeft;
+  end
   else if w = 'sb' then FCur.Before := n
   else if w = 'sa' then FCur.After := n
   else if w = 'sl' then begin if n > 0 then FCur.Line := n * 100 div 240 else FCur.Line := 100; end
@@ -938,6 +956,7 @@ begin
       if p.St.First <> 0 then begin Include(pr.Has, pfFirst); pr.V.FirstIndent := p.St.First; end;
     end;
     if (p.St.Right <> 0) and (p.Mapped = '') then begin Include(pr.Has, pfRight); pr.V.RightIndent := p.St.Right; end;
+    if Length(p.St.Tabs) > 0 then begin Include(pr.Has, pfTabs); pr.V.Tabs := Copy(p.St.Tabs); end;
     if p.St.Align <> pgLeft then begin Include(pr.Has, pfAlign); pr.V.Align := p.St.Align; end;
     if (p.Mapped = '') or (p.Mapped = 'Normal') then
     begin
