@@ -70,3 +70,5 @@ test:
 	build/test/rtf_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/docx_test tests/docx_test.pas
 	build/test/docx_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/toc_test tests/toc_test.pas
+	build/test/toc_test

@@ -54,6 +54,14 @@ Each document opens in its own tab. Drag the tabs to put them in order, click th
 with Ctrl+Tab. The files that were open when you quit come back the next time you start. Unsaved changes are always asked
 about before anything is closed.
 
+### Table of contents
+
+**Insert > Table of Contents...** builds a table of contents from your headings: every paragraph whose style has an outline
+level (Heading 1 to 6, or any style of your own that you give one) becomes an entry with its page number, a dotted leader and
+a link to the heading. Choose how many levels to show and whether to show page numbers. After you edit, press **F9** (Insert >
+Update Table of Contents) to bring it up to date. The entries use the styles *TOC 1* to *TOC 9*, which you can change like any
+other style.
+
 ### Tables, pictures and links
 
 - **Tables:** insert a table, add and remove rows and columns, give it a header row and borders.

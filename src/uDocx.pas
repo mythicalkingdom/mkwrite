@@ -25,7 +25,7 @@ procedure ImportDocx(Doc: TRichDoc; const FileName: string; Warnings: TStrings =
 
 implementation
 
-uses DOM, XMLRead, Zipper, Math;
+uses DOM, XMLRead, Zipper, Math, uToc;
 
 const
   Unset = -1000000;
@@ -326,6 +326,7 @@ begin
   l := LowerCase(N);
   Result := '';
   if (Copy(l, 1, 8) = 'heading ') and (Length(l) = 9) and (l[9] in ['1'..'6']) then Result := 'Heading ' + l[9]
+  else if (Copy(l, 1, 4) = 'toc ') and (Length(l) = 5) and (l[5] in ['1'..'9']) then Result := 'TOC ' + l[5]
   else if l = 'title' then Result := 'Title'
   else if (l = 'quote') or (l = 'intense quote') then Result := 'Quote'
   else if l = 'list bullet' then Result := 'List Bullet'
@@ -1408,6 +1409,7 @@ begin
     begin
       sname := p.Mapped;
       if sname = '' then sname := 'Normal';
+      if Copy(sname, 1, 4) = 'TOC ' then EnsureTocStyles(Target);
       level := 0;
       if p.Kind <> lkNone then
       begin

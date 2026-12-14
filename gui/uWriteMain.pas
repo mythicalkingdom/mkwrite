@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -111,6 +111,7 @@ type
     procedure WsWriteBlock;
     procedure WsGoto;
     procedure InsertTable;
+    procedure InsertToc;
     procedure InsertPicture;
     procedure PictureProps;
     procedure LinkClicked(Sender: TObject; const URL: string);
@@ -303,6 +304,9 @@ begin
   Item('Table...', cmInsertTable);
   Item('Link...', cmLink);
   Item('Bookmarks...', cmBookmarks);
+  FMenu.AddSep;
+  Item('Table of Contents...', cmInsertToc);
+  Item('Update Table of Contents', cmUpdateToc, VK_F9);
   FMenu.AddMenu('Table');
   Item('Insert Table...', cmInsertTable);
   FMenu.AddSep;
@@ -532,6 +536,8 @@ begin
         else FNotice := '^Q quits again; the ^Q commands are off (^KE is the end of the document)';
       end;
     cmInsertTable: InsertTable;
+    cmInsertToc: InsertToc;
+    cmUpdateToc: FNotice := FView.UpdateToc;
     cmInsertPicture: InsertPicture;
     cmPictureProps: PictureProps;
     cmRowAbove: FView.TableCommand(toRowAbove);
@@ -1126,6 +1132,20 @@ begin
   ps := FView.Doc.PageSetup;
   wr := FView.PictureWrap;
   if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight, wr) then FView.SetPictureSize(w, h, alt, wr);
+end;
+
+procedure TMainForm.InsertToc;
+var
+  lv: Integer;
+  pg: Boolean;
+begin
+  CloseFlatPopups;
+  lv := StrToIntDef(GetSetting('toclevels', '3'), 3);
+  pg := GetSetting('tocpages', '1') = '1';
+  if not TocDialog(Self, lv, pg) then Exit;
+  PutSetting('toclevels', IntToStr(lv));
+  PutSetting('tocpages', IntToStr(Ord(pg)));
+  FNotice := FView.InsertToc(lv, pg);
 end;
 
 procedure TMainForm.InsertTable;

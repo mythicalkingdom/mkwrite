@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math,
-  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout;
+  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout, uToc;
 
 type
   TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
@@ -199,6 +199,9 @@ type
     procedure DeleteToLineEnd;                                     { ^QY }
     procedure JumpTo(Where: Char);                                 { R start, C end of the document, S, D of the line, B, K block marks, P back }
     function CaretPara: Integer;
+    function PageOfPara(Para: Integer): Integer;       { the page (from 1) a paragraph starts on }
+    function InsertToc(Levels: Integer; Pages: Boolean): string;     { a table of contents at the caret; '' or what went wrong }
+    function UpdateToc: string;
     procedure GotoParagraph(N: Integer);
     { search (Needle and Repl are UTF-8); each returns a message for the status bar }
     function FindNext(const Needle: string; Backward, MatchCase, Whole: Boolean): string;
@@ -1760,6 +1763,43 @@ end;
 function TRichView.CaretPara: Integer;
 begin
   Result := FCaret.Para;
+end;
+
+function TRichView.PageOfPara(Para: Integer): Integer;
+var
+  i: Integer;
+begin
+  EnsureLayout;
+  Result := 1;
+  for i := 0 to High(FLayout.Lines) do
+    if FLayout.Lines[i].Para = Para then Exit(FLayout.Lines[i].Page + 1);
+end;
+
+function TRichView.InsertToc(Levels: Integer; Pages: Boolean): string;
+var
+  p, n: Integer;
+begin
+  Result := '';
+  FTyping := False;
+  if FDoc.InTable(FCaret.Para) then Exit('A table of contents cannot be put in a table: place the caret in an ordinary paragraph.');
+  p := uToc.InsertToc(FDoc, FCaret.Para, Levels, Pages, @PageOfPara, n);
+  if p < 0 then Exit('The table of contents could not be inserted here.');
+  MoveToPara(p);
+  StateChanged;
+  if n = 0 then Result := 'No headings found: give paragraphs a Heading style, then update the table of contents';
+end;
+
+function TRichView.UpdateToc: string;
+var
+  n: Integer;
+begin
+  Result := '';
+  FTyping := False;
+  if not uToc.UpdateToc(FDoc, FCaret.Para, @PageOfPara, n) then Exit('There is no table of contents: Insert > Table of Contents... makes one.');
+  FCaret := FDoc.Clamp(FCaret);
+  FAnchor := FDoc.Clamp(FAnchor);
+  StateChanged;
+  if n = 1 then Result := 'Table of contents updated: 1 entry' else Result := 'Table of contents updated: ' + IntToStr(n) + ' entries';
 end;
 
 procedure TRichView.GotoParagraph(N: Integer);

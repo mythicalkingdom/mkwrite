@@ -144,6 +144,7 @@ function WordName(const Name: string): string;
 begin
   Result := Name;
   if (Length(Name) = 9) and (Copy(Name, 1, 8) = 'Heading ') then Result := 'heading ' + Name[9]
+  else if (Length(Name) = 5) and (Copy(Name, 1, 4) = 'TOC ') then Result := 'toc ' + Name[5]
   else if Name = 'Header' then Result := 'header'
   else if Name = 'Footer' then Result := 'footer';
 end;

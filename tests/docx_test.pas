@@ -1,6 +1,16 @@
 program docx_test;
 {$mode objfpc}{$H+}
-uses SysUtils, Classes, uRich, uDocx, uDocxOut;
+uses SysUtils, Classes, uRich, uDocx, uDocxOut, uToc;
+
+type
+  TOnePage = class
+    function Page(Para: Integer): Integer;
+  end;
+
+function TOnePage.Page(Para: Integer): Integer;
+begin
+  Result := 2;
+end;
 
 var
   fails: Integer = 0;
@@ -10,6 +20,7 @@ var
   pa: TPara;
   tb: TTableProps;
   tpr: TParaProps;
+  op: TOnePage;
 
 procedure Check(c: Boolean; const msg: string);
 begin
@@ -90,6 +101,20 @@ begin
   e.Free;
   DeleteFile('build/test/roundtrip.docx');
   d.Free;
+  { a table of contents survives as styled paragraphs that mkwrite knows as one }
+  e := TRichDoc.Create;
+  e.SetPlainText(''#10'Chapter');
+  e.SetParaStyle(1, 1, 'Heading 1');
+  op := TOnePage.Create;
+  InsertToc(e, 0, 3, True, @op.Page, k);
+  SaveDocx(e, 'build/test/toc.docx');
+  d := TRichDoc.Create;
+  ImportDocx(d, 'build/test/toc.docx', w);
+  Check((d.ParaStyleName(0) = 'TOC 1') and (d.StyleRole('TOC 1') = 'toc'), 'table of contents styles come back: ' + d.ParaStyleName(0));
+  Check(d.ParaText(0) = 'Chapter'#9'2', 'table of contents text: ' + string(UTF8Encode(d.ParaText(0))));
+  Check((Length(d.ParaStyle(0).Tabs) = 1) and (d.ParaStyle(0).Tabs[0].Leader = tlDots), 'with its dotted tab');
+  op.Free;
+
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);
 end.

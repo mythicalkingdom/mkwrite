@@ -70,3 +70,11 @@
 - Part order: done for helper text, any number of parts and the text in any order (Styles dialog, ODT). Open: a command to apply it to text already in the document, typed parts, an empty separator meaning none.
 - Import: DOCX is done for casual use (`src/uDocx.pas`: text and formatting, styles by name, lists, tables, links and bookmarks, PNG/JPEG pictures inline, page setup, headers and footers with page fields, tracked changes accepted). Open: footnotes, text boxes, floating pictures, sections and columns, number formats and starts beyond the basics, table cell shading and merged-cell spans.
 - Export: DOCX is done for casual use (`src/uDocxOut.pas`, File > Export as Word: styles, direct formatting, lists with formats and restarts, tables, links and bookmarks, PNG/JPEG pictures in the line, page setup, headers and footers with page fields). Not written: helper source data, floating pictures (put in the line), pictures and links in headers and footers, style parts. Not tested in Microsoft Word itself, only in LibreOffice and by reading it back.
+
+## Table of contents
+- Done (Insert > Table of Contents..., F9 updates it): a made table of contents from the paragraphs whose style has an outline level, in the styles
+  TOC 1..9 (a right tab with a dot leader at the margin), linked to hidden bookmarks (`_toc1`...) on the headings; page numbers
+  come from the layout and are settled by building it again; ODT keeps it, Word import maps `TOC n` styles and export names them `toc n`.
+- Still open: a live field that updates itself (when saving, printing or exporting), numbered headings ("1.2 Setup") in the entries, a
+  title line ("Contents"), hiding the `_toc` bookmarks from the Bookmarks dialog, HTML and PDF export of the dot leader (the HTML has no
+  leader), page numbers in Roman numerals or restarting after the table of contents, tables of figures.
