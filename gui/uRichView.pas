@@ -187,6 +187,7 @@ type
     procedure Undo;
     procedure Redo;
     procedure ToggleFlag(f: TFontFlag);
+    procedure ToggleScript(f: TFontFlag);        { ffSuper or ffSub: on, off, or the other one off }
     procedure ApplyMod(const m: TCharProps; Drop: TCharFields = []);
     procedure SetTextColor(AColor: Integer);      { $RRGGBB, -1 = automatic (the color of the style) }
     procedure SetHighlight(AColor: Integer);      { $RRGGBB, -1 = none }
@@ -439,7 +440,7 @@ begin
           BGRA((Arr[i].Segs[n].Attrs.Highlight shr 16) and $FF, (Arr[i].Segs[n].Attrs.Highlight shr 8) and $FF, Arr[i].Segs[n].Attrs.Highlight and $FF), dmSet);
       BmpFont(B, Arr[i].Segs[n].Attrs, FZ);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
-      B.TextOut(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - asc), UTF8Encode(Arr[i].Segs[n].Text),
+      B.TextOut(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - asc - Arr[i].Segs[n].Attrs.Rise), UTF8Encode(Arr[i].Segs[n].Text),
         BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
   end;
@@ -1022,7 +1023,7 @@ begin
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
       c := L.Segs[n].Attrs.Color;
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
-      FBmp.TextOut(Zs(x), Zs(ly + L.Asc - asc), UTF8Encode(L.Segs[n].Text),
+      FBmp.TextOut(Zs(x), Zs(ly + L.Asc - asc - L.Segs[n].Attrs.Rise), UTF8Encode(L.Segs[n].Text),
         BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     if FSpellOn and not L.Repeated then
@@ -1582,6 +1583,15 @@ end;
 procedure TRichView.SetHighlight(AColor: Integer);
 begin
   if AColor < 0 then ApplyMod(Default(TCharProps), [cfHighlight]) else ApplyMod(PropsHighlight(AColor));
+end;
+
+procedure TRichView.ToggleScript(f: TFontFlag);
+var
+  other: TFontFlag;
+begin
+  if f = ffSuper then other := ffSub else other := ffSuper;
+  if f in CurrentAttrs.Flags then ApplyMod(PropsFlag(f, False))
+  else ApplyMod(OverlayChar(PropsFlag(f, True), PropsFlag(other, False), []));
 end;
 
 procedure TRichView.ToggleFlag(f: TFontFlag);

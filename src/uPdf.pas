@@ -294,7 +294,7 @@ begin
       end;
       FPage.SetFont(FontIndex(s.Attrs), PdfPoints(s.Attrs));
       FPage.SetColor(s.Attrs.Color and $FFFFFF, False);
-      FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc) * PxToPt, UTF8Encode(s.Text),
+      FPage.WriteText((ox + Arr[i].X0 + s.X) * PxToPt, (oy + Arr[i].Y + Arr[i].Asc - s.Attrs.Rise) * PxToPt, UTF8Encode(s.Text),
         0, ffUnderline in s.Attrs.Flags, ffStrike in s.Attrs.Flags);
       { a clickable area over the whole line height of the text }
       if (s.Link <> '') and (s.Link[1] = '#') then

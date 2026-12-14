@@ -19,7 +19,7 @@ implementation
 type
   { what a <span> or <font> changed, to be undone at its end }
   TSpan = record
-    Bold, Ital, Under, Strike: Integer;
+    Bold, Ital, Under, Strike, Sup, Sub: Integer;
     ColorOn: Boolean;
     Color: Cardinal;
     HiOn: Boolean;
@@ -169,7 +169,7 @@ var
   src: string;
   paras: TParaArray;
   runs: TRunArray;
-  bold, ital, under, strike: Integer;
+  bold, ital, under, strike, sup, sub: Integer;
   linkStack: array of string;
   spans: array of TSpan;
   boxSpan: array of Boolean;     { for each open <p> and <div>: did it bring a span of its own }
@@ -194,6 +194,8 @@ var
     if ital > 0 then Result.Props := OverlayChar(Result.Props, PropsFlag(ffItalic, True), []);
     if under > 0 then Result.Props := OverlayChar(Result.Props, PropsFlag(ffUnderline, True), []);
     if strike > 0 then Result.Props := OverlayChar(Result.Props, PropsFlag(ffStrike, True), []);
+    if sup > 0 then Result.Props := OverlayChar(OverlayChar(Result.Props, PropsFlag(ffSuper, True), []), PropsFlag(ffSub, False), [])
+    else if sub > 0 then Result.Props := OverlayChar(OverlayChar(Result.Props, PropsFlag(ffSub, True), []), PropsFlag(ffSuper, False), []);
     for q := High(spans) downto 0 do
       if spans[q].ColorOn then begin Result.Props := OverlayChar(Result.Props, PropsColor(spans[q].Color), []); Break; end;
     for q := High(spans) downto 0 do
@@ -283,6 +285,8 @@ var
     w := CssValue(css, 'font-weight');
     if (w = 'bold') or (StrToIntDef(w, 0) >= 600) then begin sp.Bold := 1; Inc(bold); end;
     if CssValue(css, 'font-style') = 'italic' then begin sp.Ital := 1; Inc(ital); end;
+    if CssValue(css, 'vertical-align') = 'super' then begin sp.Sup := 1; Inc(sup); end
+    else if CssValue(css, 'vertical-align') = 'sub' then begin sp.Sub := 1; Inc(sub); end;
     if Pos('underline', CssValue(css, 'text-decoration')) > 0 then begin sp.Under := 1; Inc(under); end;
     if Pos('line-through', CssValue(css, 'text-decoration')) > 0 then begin sp.Strike := 1; Inc(strike); end;
     SetLength(spans, Length(spans) + 1);
@@ -296,7 +300,7 @@ var
     if Length(spans) = 0 then Exit;
     sp := spans[High(spans)];
     SetLength(spans, Length(spans) - 1);
-    Dec(bold, sp.Bold); Dec(ital, sp.Ital); Dec(under, sp.Under); Dec(strike, sp.Strike);
+    Dec(bold, sp.Bold); Dec(ital, sp.Ital); Dec(under, sp.Under); Dec(strike, sp.Strike); Dec(sup, sp.Sup); Dec(sub, sp.Sub);
   end;
 
 begin
@@ -328,7 +332,7 @@ begin
   end;
   paras := nil;
   runs := nil;
-  bold := 0; ital := 0; under := 0; strike := 0;
+  bold := 0; ital := 0; under := 0; strike := 0; sup := 0; sub := 0;
   linkStack := nil; spans := nil; boxSpan := nil; lists := nil;
   blockStyle := 'Normal';
   listItem := False;
@@ -382,7 +386,7 @@ begin
       Continue;
     end;
     { a space before a tag belongs to the text before it, not to the style the tag starts }
-    if pendingSpace and not atStart and ((name = 'b') or (name = 'strong') or (name = 'i') or (name = 'em') or (name = 'u') or
+    if pendingSpace and not atStart and ((name = 'sup') or (name = 'sub') or (name = 'b') or (name = 'strong') or (name = 'i') or (name = 'em') or (name = 'u') or
       (name = 's') or (name = 'a') or (name = 'span') or (name = 'font') or (name = 'cite') or (name = 'del') or (name = 'ins') or (name = 'strike')) then
     begin
       if not closing then AddText(' ');
@@ -391,6 +395,8 @@ begin
     if (name = 'b') or (name = 'strong') then begin if closing then bold := Max(0, bold - 1) else Inc(bold); end
     else if (name = 'i') or (name = 'em') or (name = 'cite') or (name = 'var') then begin if closing then ital := Max(0, ital - 1) else Inc(ital); end
     else if (name = 'u') or (name = 'ins') then begin if closing then under := Max(0, under - 1) else Inc(under); end
+    else if name = 'sup' then begin if closing then sup := Max(0, sup - 1) else Inc(sup); end
+    else if name = 'sub' then begin if closing then sub := Max(0, sub - 1) else Inc(sub); end
     else if (name = 's') or (name = 'strike') or (name = 'del') then begin if closing then strike := Max(0, strike - 1) else Inc(strike); end
     else if name = 'a' then
     begin

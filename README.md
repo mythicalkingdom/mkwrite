@@ -83,6 +83,10 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Superscript and subscript
+
+Format > Superscript (Ctrl+Shift+P) and Subscript (Ctrl+Shift+B) for "1st", "H2O" and footnote marks. They survive ODT, Word, RTF and HTML.
+
 ### Text color and highlight
 
 The **A** and **ab** buttons on the toolbar (or Format > Text Color... and Highlight Color...) open a palette: pick a color for the selected text,

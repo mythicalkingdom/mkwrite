@@ -155,6 +155,7 @@ begin
         if ffItalic in a.Flags then fmt := fmt + BS + 'i';
         if ffUnderline in a.Flags then fmt := fmt + BS + 'ul';
         if ffStrike in a.Flags then fmt := fmt + BS + 'strike';
+        if ffSuper in a.Flags then fmt := fmt + BS + 'super' else if ffSub in a.Flags then fmt := fmt + BS + 'sub';
         c := a.Color and $FFFFFF;
         if c <> 0 then fmt := fmt + BS + 'cf' + IntToStr(ColorNo(c));
         if a.Highlight <> 0 then fmt := fmt + BS + 'highlight' + IntToStr(ColorNo(a.Highlight and $FFFFFF));

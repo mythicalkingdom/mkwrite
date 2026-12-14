@@ -37,6 +37,7 @@ type
     Size: Integer;                           { half points, 0 not set }
     Color: Integer;                          { $RRGGBB, -1 not set, -2 automatic }
     Hi: Integer;                             { highlight or shading: $RRGGBB, -1 not set, -2 none }
+    VA: Integer;                             { -1 not set, 0 baseline, 1 superscript, 2 subscript }
   end;
 
   TPFmt = record
@@ -285,6 +286,7 @@ begin
   F.Bold := -1; F.Italic := -1; F.Under := -1; F.Strike := -1;
   F.Color := -1;
   F.Hi := -1;
+  F.VA := -1;
 end;
 
 procedure InitP(out P: TPFmt);
@@ -308,6 +310,7 @@ begin
   if O.Size > 0 then F.Size := O.Size;
   if O.Color <> -1 then F.Color := O.Color;
   if O.Hi <> -1 then F.Hi := O.Hi;
+  if O.VA <> -1 then F.VA := O.VA;
 end;
 
 procedure MergeP(var P: TPFmt; const O: TPFmt);
@@ -344,7 +347,7 @@ end;
 function SameFmt(const A, B: TFmt): Boolean;
 begin
   Result := (A.Bold = B.Bold) and (A.Italic = B.Italic) and (A.Under = B.Under) and (A.Strike = B.Strike) and (A.Font = B.Font) and
-            (A.Size = B.Size) and (A.Color = B.Color) and (A.Hi = B.Hi);
+            (A.Size = B.Size) and (A.Color = B.Color) and (A.Hi = B.Hi) and (A.VA = B.VA);
 end;
 
 function MapStyleName(const N: string): string;
@@ -506,6 +509,7 @@ begin
     else if (t = 'strike') or (t = 'dstrike') then F.Strike := IsOn(c)
     else if t = 'sz' then begin if IntOf(Av(c, 'val'), 0) > 0 then F.Size := IntOf(Av(c, 'val'), 0); end
     else if t = 'color' then begin v := Av(c, 'val'); if HexColor(v) <> -1 then F.Color := HexColor(v); end
+    else if t = 'vertAlign' then begin v := LowerCase(Av(c, 'val')); if v = 'superscript' then F.VA := 1 else if v = 'subscript' then F.VA := 2 else F.VA := 0; end
     else if t = 'highlight' then F.Hi := NamedHighlight(Av(c, 'val'))
     else if t = 'shd' then
     begin
@@ -1431,6 +1435,7 @@ begin
         if sp.F.Italic = 1 then begin Include(cp.Has, cfItalic); Include(cp.Flags, ffItalic); end;
         if sp.F.Under = 1 then begin Include(cp.Has, cfUnderline); Include(cp.Flags, ffUnderline); end;
         if sp.F.Color >= 0 then begin Include(cp.Has, cfColor); cp.Color := sp.F.Color; end;
+        if sp.F.VA >= 0 then begin cp.Has := cp.Has + [cfSuper, cfSub]; if sp.F.VA = 1 then Include(cp.Flags, ffSuper) else if sp.F.VA = 2 then Include(cp.Flags, ffSub); end;
         if sp.F.Hi >= 0 then begin Include(cp.Has, cfHighlight); cp.Highlight := HighlightOn or sp.F.Hi; end;
       end;
       if sp.F.Strike = 1 then begin Include(cp.Has, cfStrike); Include(cp.Flags, ffStrike); end;

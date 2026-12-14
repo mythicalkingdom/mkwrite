@@ -299,7 +299,7 @@ var
   f: TRunFormat;
   idx, k: Integer;
   fl: TFontFlag;
-  names: array[TFontFlag] of string = ('bold', 'italic', 'underline', 'strike');
+  names: array[TFontFlag] of string = ('bold', 'italic', 'underline', 'strike', 'superscript', 'subscript');
   run: TRun;
 begin
   t := JStr(r, 'text');

@@ -28,7 +28,9 @@ merge, equations, macros, live fields).
    Automatic / No Highlight, More Colors...). Highlight is a character property of its own (`cfHighlight`; ODT `fo:background-color`,
    DOCX `w:shd` and Word's named `w:highlight`, RTF `\highlight`, HTML background-color in and out, PDF and print). The Styles dialog has Color and Highlight
    fields. Ctrl+Alt+H toggles the last highlight color (Format > Highlight). No shortcut for text color (none is standard).
-5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
+5. **Superscript and subscript.** Done: Format > Superscript (Ctrl+Shift+P) and Subscript (Ctrl+Shift+B), as in LibreOffice; two thirds of the size,
+   raised a third or lowered a tenth (`ScriptAttrs` in the layout); ODT `style:text-position`, DOCX `w:vertAlign`, RTF `\super \sub`, HTML `<sup> <sub>`,
+   PDF and print. Still open: toolbar buttons (no room left), the Styles dialog, Markdown.
 6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the
    date, and a symbols picker.
 7. **Autosave and crash recovery:** a recovery copy every minute or so, offered at the next start.

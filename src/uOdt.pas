@@ -196,6 +196,10 @@ begin
   if cfHighlight in p.Has then
     if p.Highlight <> 0 then e.SetAttribute('fo:background-color', W('#' + LowerCase(IntToHex(p.Highlight and $FFFFFF, 6))))
     else e.SetAttribute('fo:background-color', W('transparent'));
+  if (cfSuper in p.Has) or (cfSub in p.Has) then
+    if ffSuper in p.Flags then e.SetAttribute('style:text-position', W('super 58%'))
+    else if ffSub in p.Flags then e.SetAttribute('style:text-position', W('sub 58%'))
+    else e.SetAttribute('style:text-position', W('0% 100%'));
   Flag(ffBold, 'fo:font-weight', 'bold', 'normal');
   Flag(ffItalic, 'fo:font-style', 'italic', 'normal');
   Flag(ffUnderline, 'style:text-underline-style', 'solid', 'none');
@@ -1288,6 +1292,15 @@ var
     begin
       Include(Result.Has, cfUnderline);
       if v <> 'none' then Include(Result.Flags, ffUnderline);
+    end;
+    v := Attr(tp, 'style:text-position');
+    if v <> '' then
+    begin
+      Result.Has := Result.Has + [cfSuper, cfSub];
+      if Copy(v, 1, 5) = 'super' then Include(Result.Flags, ffSuper)
+      else if Copy(v, 1, 3) = 'sub' then Include(Result.Flags, ffSub)
+      else if (StrToIntDef(Trim(StringReplace(Copy(v, 1, Pos('%', v + '%') - 1), '+', '', [rfReplaceAll])), 0) > 0) then Include(Result.Flags, ffSuper)
+      else if (StrToIntDef(Trim(Copy(v, 1, Pos('%', v + '%') - 1)), 0) < 0) then Include(Result.Flags, ffSub);
     end;
     v := Attr(tp, 'style:text-line-through-style');
     if v <> '' then

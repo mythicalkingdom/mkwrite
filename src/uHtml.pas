@@ -169,6 +169,10 @@ begin
   if cfName in C.Has then Result := Result + 'font-family:"' + Esc(C.FontName) + '";';
   if cfSize in C.Has then Result := Result + 'font-size:' + Num(C.SizeHalfPt / 2, 1) + 'pt;';
   if cfColor in C.Has then Result := Result + 'color:' + Hex(C.Color) + ';';
+  if (cfSuper in C.Has) or (cfSub in C.Has) then
+    if ffSuper in C.Flags then Result := Result + 'vertical-align:super;font-size:smaller;'
+    else if ffSub in C.Flags then Result := Result + 'vertical-align:sub;font-size:smaller;'
+    else Result := Result + 'vertical-align:baseline;';
   if cfHighlight in C.Has then
     if C.Highlight <> 0 then Result := Result + 'background-color:' + Hex(C.Highlight) + ';' else Result := Result + 'background-color:transparent;';
   if cfBold in C.Has then
@@ -315,6 +319,8 @@ begin
     if (cfItalic in c.Has) and (ffItalic in c.Flags) then opn := '<em>' + opn + '</em>';
     if (cfUnderline in c.Has) and (ffUnderline in c.Flags) then opn := '<u>' + opn + '</u>';
     if (cfStrike in c.Has) and (ffStrike in c.Flags) then opn := '<s>' + opn + '</s>';
+    if (cfSuper in c.Has) and (ffSuper in c.Flags) then opn := '<sup>' + opn + '</sup>';
+    if (cfSub in c.Has) and (ffSub in c.Flags) then opn := '<sub>' + opn + '</sub>';
     if (cls <> '') or (sty <> '') then
     begin
       tg := 'span';

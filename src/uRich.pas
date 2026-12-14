@@ -30,7 +30,7 @@ interface
 uses SysUtils, Classes, uImage;
 
 type
-  TFontFlag = (ffBold, ffItalic, ffUnderline, ffStrike);
+  TFontFlag = (ffBold, ffItalic, ffUnderline, ffStrike, ffSuper, ffSub);     { ffSuper and ffSub: raised or lowered, smaller; not both }
   TFontFlags = set of TFontFlag;
 
   { fully resolved character attributes, what is drawn }
@@ -40,9 +40,10 @@ type
     Flags: TFontFlags;
     Color: Cardinal;
     Highlight: Cardinal;     { the marker pen: 0 = none, else HighlightOn or $RRGGBB }
+    Rise: Integer;           { set by the layout for raised and lowered text: pixels above the baseline (below if negative); SizeHalfPt is then already the smaller size }
   end;
 
-  TCharField = (cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike, cfHighlight);
+  TCharField = (cfName, cfSize, cfColor, cfBold, cfItalic, cfUnderline, cfStrike, cfHighlight, cfSuper, cfSub);
   TCharFields = set of TCharField;
 
   { character properties where each field may be unset (inherit): a field counts only if it is in Has }
@@ -478,7 +479,7 @@ implementation
 
 const
   HyperlinkStyle = 'Hyperlink';
-  FlagFields: array[TFontFlag] of TCharField = (cfBold, cfItalic, cfUnderline, cfStrike);
+  FlagFields: array[TFontFlag] of TCharField = (cfBold, cfItalic, cfUnderline, cfStrike, cfSuper, cfSub);
   MaxChain = 16;
 
 { ===================================================================== small helpers }
@@ -501,7 +502,7 @@ end;
 
 function AttrsEqual(const a, b: TCharAttrs): Boolean;
 begin
-  Result := (a.SizeHalfPt = b.SizeHalfPt) and (a.Flags = b.Flags) and (a.Color = b.Color) and (a.Highlight = b.Highlight) and (a.FontName = b.FontName);
+  Result := (a.SizeHalfPt = b.SizeHalfPt) and (a.Flags = b.Flags) and (a.Color = b.Color) and (a.Highlight = b.Highlight) and (a.Rise = b.Rise) and (a.FontName = b.FontName);
 end;
 
 { only fields in Has count; flag bits of fields not in Has are ignored }
@@ -753,6 +754,8 @@ begin
   if cfItalic in p.Has then if ffItalic in p.Flags then Include(a.Flags, ffItalic) else Exclude(a.Flags, ffItalic);
   if cfUnderline in p.Has then if ffUnderline in p.Flags then Include(a.Flags, ffUnderline) else Exclude(a.Flags, ffUnderline);
   if cfStrike in p.Has then if ffStrike in p.Flags then Include(a.Flags, ffStrike) else Exclude(a.Flags, ffStrike);
+  if cfSuper in p.Has then if ffSuper in p.Flags then Include(a.Flags, ffSuper) else Exclude(a.Flags, ffSuper);
+  if cfSub in p.Has then if ffSub in p.Flags then Include(a.Flags, ffSub) else Exclude(a.Flags, ffSub);
 end;
 
 procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);

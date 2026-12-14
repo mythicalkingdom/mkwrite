@@ -91,7 +91,7 @@ var
     if S = '' then Exit;
     SetText(a);
     PL.Metrics(a, asc, dsc);
-    C.TextOut(X_(Bx), Y_(By - asc), UTF8Encode(S));
+    C.TextOut(X_(Bx), Y_(By - asc - a.Rise), UTF8Encode(S));
   end;
 
   procedure Lines(const Arr: TLineArray; ox, oy: Integer);

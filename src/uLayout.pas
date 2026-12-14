@@ -136,6 +136,17 @@ function TwipsToPx(tw: Integer): Integer;
 
 implementation
 
+function ScriptAttrs(const a: TCharAttrs): TCharAttrs;
+var
+  px: Double;
+begin
+  Result := a;
+  if not ((ffSuper in a.Flags) or (ffSub in a.Flags)) then Exit;
+  px := a.SizeHalfPt / 2 * 96 / 72;
+  if ffSuper in a.Flags then Result.Rise := Round(px * 0.33) else Result.Rise := -Round(px * 0.1);
+  Result.SizeHalfPt := Max(2, a.SizeHalfPt * 2 div 3);
+end;
+
 function TwipsToPx(tw: Integer): Integer;
 begin
   Result := Round(tw / 15);
@@ -613,7 +624,7 @@ begin
         IsField := True;
         Image := 0;
         Link := R.Fmt.Link;
-        Attrs := FDoc.ResolveRun(i, j);
+        Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
       end;
       Inc(base, Length(R.Text));
       Continue;
@@ -647,7 +658,7 @@ begin
         if ImgW < 4 then ImgW := 4;
         if ImgH < 4 then ImgH := 4;
         Link := R.Fmt.Link;
-        Attrs := FDoc.ResolveRun(i, j);
+        Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
       end;
       Inc(base, Length(R.Text));
       Continue;
@@ -662,7 +673,7 @@ begin
         SrcLen := Length(R.Text);
         IsField := True;
         Link := R.Fmt.Link;
-        Attrs := FDoc.ResolveRun(i, j);
+        Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
       end;
       Inc(base, Length(R.Text));
       Continue;
@@ -686,7 +697,7 @@ begin
         IsTab := Text = #9;
         IsField := IsTab;
         Link := R.Fmt.Link;
-        Attrs := FDoc.ResolveRun(i, j);
+        Attrs := ScriptAttrs(FDoc.ResolveRun(i, j));
       end;
     end;
     Inc(base, Length(R.Text));

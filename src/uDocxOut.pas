@@ -184,6 +184,10 @@ begin
   if cfUnderline in P.Has then
     if ffUnderline in P.Flags then Result := Result + '<w:u w:val="single"/>' else Result := Result + '<w:u w:val="none"/>';
   if (cfHighlight in P.Has) and (P.Highlight <> 0) then Result := Result + '<w:shd w:val="clear" w:color="auto" w:fill="' + IntToHex(P.Highlight and $FFFFFF, 6) + '"/>';
+  if (cfSuper in P.Has) or (cfSub in P.Has) then
+    if ffSuper in P.Flags then Result := Result + '<w:vertAlign w:val="superscript"/>'
+    else if ffSub in P.Flags then Result := Result + '<w:vertAlign w:val="subscript"/>'
+    else Result := Result + '<w:vertAlign w:val="baseline"/>';
 end;
 
 { the inside of <w:pPr> after the style: keep, page break, list, spacing, indent, alignment }
