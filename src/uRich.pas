@@ -105,15 +105,11 @@ type
 
   { a named part a paragraph of some style is made of, marked in the text by a character style (the parts of a
     dictionary entry: Headword, Part of speech, Definition) }
-  { where text that arrives with the part (from a helper program) is put: left as it came, or moved to the start or the end
-    of the paragraph (of the last or first paragraph of the passage), with Separator between it and the rest }
-  TPartPos = (ppAsIs, ppStart, ppEnd);
   TStylePart = record
     Name: string;
     CharStyle: string;
     Required: Boolean;
-    Pos: TPartPos;
-    Separator: string;       { '' = one space; only used when Pos moves the part (UTF-8) }
+    Separator: string;       { the text between this part and the next component, when the style arranges (UTF-8); '' = one space }
   end;
   TStylePartArray = array of TStylePart;
   TNameList = array of string;
@@ -128,6 +124,12 @@ type
     Char: TCharProps;
     Para: TParaProps;        { paragraph styles only }
     Parts: TStylePartArray;  { paragraph styles: the parts a paragraph of this style is made of }
+    { Arrange: text that arrives from a helper program is put in the order of Parts, the text itself (everything that is
+      not a part) standing at BodyIndex (0 = before the first part, Length(Parts) = after the last), with each
+      component's Separator after it. Without Arrange it stays as the helper sent it. }
+    Arrange: Boolean;
+    BodyIndex: Integer;
+    BodySeparator: string;
     Extra: array of TExtra;
   end;
 
@@ -1216,6 +1218,7 @@ begin
   Part(s, 'Headword', 'Headword', True);
   Part(s, 'Pronunciation', 'Pronunciation', False);
   Part(s, 'Part of speech', 'Part of Speech', True);
+  s.BodyIndex := 3;                 { the entry's text after its parts, when a style arranges them }
   DefineStyle(s);
 end;
 
@@ -1367,73 +1370,131 @@ procedure TRichDoc.ArrangeParts(var Paras: TParaArray);
       end;
   end;
 
+  procedure Append(var Dest: TRunArray; const Src: TRunArray);
+  var
+    k, n: Integer;
+  begin
+    n := Length(Dest);
+    SetLength(Dest, n + Length(Src));
+    for k := 0 to High(Src) do Dest[n + k] := Src[k];
+  end;
+
+  procedure AppendSep(var Dest: TRunArray; const Sep: string);
+  var
+    r: TRun;
+    t: UnicodeString;
+  begin
+    t := UTF8Decode(UTF8String(Sep));
+    if t = '' then t := ' ';
+    r.Text := t;
+    r.Fmt := EmptyFormat;
+    SetLength(Dest, Length(Dest) + 1);
+    Dest[High(Dest)] := r;
+  end;
+
 var
-  i, j, k, pi, firstP, lastP, target: Integer;
-  parts: TStylePartArray;
-  moved, keep: TRunArray;
-  sep: UnicodeString;
-  sepRun: TRun;
+  i, j, k, pi, firstP, lastP, bodyAt, np, idx, lastBefore, lastAfter: Integer;
+  sd: TStyleDef;
+  partRuns: array of TRunArray;
+  keep, pre, post: TRunArray;
+  bodyEmpty, found: Boolean;
   styleName: string;
+  parts: TStylePartArray;
+  ix: array[0..MaxChain - 1] of Integer;
+  n: Integer;
 begin
-  for pi := 0 to High(Paras) do
+  pi := 0;
+  while pi <= High(Paras) do
   begin
     styleName := Paras[pi].StyleName;
-    if (styleName = '') or ((pi > 0) and SameText(Paras[pi - 1].StyleName, styleName)) then Continue;
-    { the paragraphs of this passage: the following ones of the same style }
     firstP := pi;
     lastP := pi;
     while (lastP < High(Paras)) and SameText(Paras[lastP + 1].StyleName, styleName) do Inc(lastP);
-    parts := StyleParts(styleName);
-    for k := 0 to High(parts) do
+    pi := lastP + 1;
+    if styleName = '' then Continue;
+    { the style that has the parts of this paragraph style, with its arrangement }
+    found := False;
+    Chain(styleName, skParagraph, ix, n);
+    for k := n - 1 downto 0 do
+      if Length(Root.FStyles[ix[k]].Parts) > 0 then begin sd := Root.FStyles[ix[k]]; found := True; Break; end;
+    if (not found) or (not sd.Arrange) then Continue;
+    parts := sd.Parts;
+    np := Length(parts);
+    bodyAt := sd.BodyIndex;
+    if bodyAt < 0 then bodyAt := 0;
+    if bodyAt > np then bodyAt := np;
+    { take the runs of every part out of the passage }
+    SetLength(partRuns, np);
+    for k := 0 to np - 1 do partRuns[k] := nil;
+    for i := firstP to lastP do
     begin
-      if (parts[k].Pos = ppAsIs) or (parts[k].CharStyle = '') then Continue;
-      { take the runs of the part out of the passage }
-      moved := nil;
-      for i := firstP to lastP do
+      keep := nil;
+      for j := 0 to High(Paras[i].Runs) do
       begin
-        keep := nil;
-        for j := 0 to High(Paras[i].Runs) do
-          if SameText(Paras[i].Runs[j].Fmt.Style, parts[k].CharStyle) then
-          begin
-            SetLength(moved, Length(moved) + 1);
-            moved[High(moved)] := Paras[i].Runs[j];
-          end
-          else
-          begin
-            SetLength(keep, Length(keep) + 1);
-            keep[High(keep)] := Paras[i].Runs[j];
-          end;
-        if Length(keep) <> Length(Paras[i].Runs) then Paras[i].Runs := keep;
+        idx := -1;
+        for k := 0 to np - 1 do
+          if (parts[k].CharStyle <> '') and SameText(Paras[i].Runs[j].Fmt.Style, parts[k].CharStyle) then begin idx := k; Break; end;
+        if idx >= 0 then
+        begin
+          SetLength(partRuns[idx], Length(partRuns[idx]) + 1);
+          partRuns[idx][High(partRuns[idx])] := Paras[i].Runs[j];
+        end
+        else
+        begin
+          SetLength(keep, Length(keep) + 1);
+          keep[High(keep)] := Paras[i].Runs[j];
+        end;
       end;
-      if Length(moved) = 0 then Continue;
-      TrimRuns(moved, True);
-      TrimRuns(moved, False);
-      if parts[k].Pos = ppEnd then target := lastP else target := firstP;
-      for i := firstP to lastP do
-      begin
-        TrimRuns(Paras[i].Runs, True);
-        TrimRuns(Paras[i].Runs, False);
-      end;
-      sep := UTF8Decode(UTF8String(parts[k].Separator));
-      if sep = '' then sep := ' ';
-      sepRun.Text := sep;
-      sepRun.Fmt := EmptyFormat;
-      keep := Paras[target].Runs;
-      if Length(keep) = 0 then Paras[target].Runs := moved
-      else if parts[k].Pos = ppEnd then
-      begin
-        SetLength(keep, Length(keep) + 1 + Length(moved));
-        keep[Length(Paras[target].Runs)] := sepRun;
-        for j := 0 to High(moved) do keep[Length(Paras[target].Runs) + 1 + j] := moved[j];
-        Paras[target].Runs := keep;
-      end
-      else
-      begin
-        SetLength(moved, Length(moved) + 1 + Length(keep));
-        moved[Length(moved) - 1 - Length(keep)] := sepRun;
-        for j := 0 to High(keep) do moved[Length(moved) - Length(keep) + j] := keep[j];
-        Paras[target].Runs := moved;
-      end;
+      Paras[i].Runs := keep;
+      TrimRuns(Paras[i].Runs, True);
+      TrimRuns(Paras[i].Runs, False);
+    end;
+    for k := 0 to np - 1 do
+    begin
+      TrimRuns(partRuns[k], True);
+      TrimRuns(partRuns[k], False);
+    end;
+    bodyEmpty := True;
+    for i := firstP to lastP do if Length(Paras[i].Runs) > 0 then bodyEmpty := False;
+    { what stands before the text and what after it: each present part, with the separator of the one before it }
+    pre := nil;
+    post := nil;
+    lastBefore := -1;
+    lastAfter := -1;
+    for k := 0 to np - 1 do
+      if Length(partRuns[k]) > 0 then
+        if k < bodyAt then
+        begin
+          if lastBefore >= 0 then AppendSep(pre, parts[lastBefore].Separator);
+          Append(pre, partRuns[k]);
+          lastBefore := k;
+        end
+        else
+        begin
+          if lastAfter >= 0 then AppendSep(post, parts[lastAfter].Separator);
+          Append(post, partRuns[k]);
+          lastAfter := k;
+        end;
+    if bodyEmpty then
+    begin
+      { no text: the parts alone, in order }
+      if (lastBefore >= 0) and (lastAfter >= 0) then AppendSep(pre, parts[lastBefore].Separator);
+      Append(pre, post);
+      Paras[firstP].Runs := pre;
+      Continue;
+    end;
+    if lastBefore >= 0 then
+    begin
+      AppendSep(pre, parts[lastBefore].Separator);
+      Append(pre, Paras[firstP].Runs);
+      Paras[firstP].Runs := pre;
+    end;
+    if lastAfter >= 0 then
+    begin
+      keep := Paras[lastP].Runs;
+      AppendSep(keep, sd.BodySeparator);
+      Append(keep, post);
+      Paras[lastP].Runs := keep;
     end;
   end;
 end;

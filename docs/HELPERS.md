@@ -106,11 +106,14 @@ it is: it is ordinary text and the stored source is just kept.
 
 ## Where the parts go
 
-The style decides the order, not the helper: in `Style > Styles...`, a part of an entry (e.g. Bible Quote's Reference)
-has "Text from a helper goes": *where it came* (as the helper sent it), *at the start* or *at the end* of the paragraph
-(of the first or last paragraph, for a passage of several), and a Separator (empty = one space) between it and the rest.
-mkwrite moves the runs that have the part's character style and puts the separator in; blanks the helper put around
-them are dropped. So a helper just marks the part with its character style and need not offer an order option.
+The style decides the order, not the helper: in `Style > Styles...`, the parts list of a style (e.g. Bible Quote's
+Reference, or a Dictionary Entry's Headword, Pronunciation and Part of speech) also has a row "[ the text of the entry ]"
+for everything that is not a part. With "Text from a helper: in the order listed", mkwrite puts the components in the
+order of the list (Up and Down move a row, the text row included), with each row's *Separator after* between it and the
+next one (empty = one space). Parts the helper did not send are skipped, with their separators. For a passage of several
+paragraphs, what stands before the text goes to the start of the first paragraph and what stands after it to the end of
+the last. Blanks the helper put around parts are dropped. "As it was sent" (the default) leaves the helper's order. So a
+helper just marks each part with its character style and need not offer an order option.
 
 ## What is stored in the document
 

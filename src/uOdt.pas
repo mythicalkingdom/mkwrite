@@ -397,17 +397,19 @@ begin
   if Length(d.Parts) > 0 then
   begin
     x := NewEl(doc, e, 'mkw:parts');
+    if d.Arrange then
+    begin
+      x.SetAttribute('mkw:arrange', 'true');
+      x.SetAttribute('mkw:body-index', W(IntToStr(d.BodyIndex)));
+      if d.BodySeparator <> '' then x.SetAttribute('mkw:body-separator', W(d.BodySeparator));
+    end;
     for i := 0 to High(d.Parts) do
       with NewEl(doc, x, 'mkw:part') do
       begin
         SetAttribute('mkw:name', W(d.Parts[i].Name));
         SetAttribute('mkw:char-style', W(d.Parts[i].CharStyle));
         if d.Parts[i].Required then SetAttribute('mkw:required', 'true');
-        if d.Parts[i].Pos <> ppAsIs then
-        begin
-          if d.Parts[i].Pos = ppStart then SetAttribute('mkw:position', 'start') else SetAttribute('mkw:position', 'end');
-          SetAttribute('mkw:separator', W(d.Parts[i].Separator));
-        end;
+        if d.Parts[i].Separator <> '' then SetAttribute('mkw:separator', W(d.Parts[i].Separator));
       end;
   end;
   for i := 0 to High(d.Extra) do
@@ -1077,6 +1079,9 @@ type
     SizePct: Integer;       { font-size given as a percentage of the parent's }
     Para: TParaProps;
     Parts: TStylePartArray;
+    Arrange: Boolean;
+    BodyIndex: Integer;
+    BodySeparator: string;
     Extra: array of TExtra;
     Auto: Boolean;
   end;
@@ -1464,6 +1469,9 @@ var
     x := ChildEl(el, 'mkw:parts');
     if x <> nil then
     begin
+      info.Arrange := Attr(TDOMElement(x), 'mkw:arrange') = 'true';
+      info.BodyIndex := StrToIntDef(Attr(TDOMElement(x), 'mkw:body-index'), 0);
+      info.BodySeparator := Attr(TDOMElement(x), 'mkw:body-separator');
       c := x.FirstChild;
       while c <> nil do
       begin
@@ -1473,8 +1481,6 @@ var
           info.Parts[High(info.Parts)].Name := Attr(TDOMElement(c), 'mkw:name');
           info.Parts[High(info.Parts)].CharStyle := Attr(TDOMElement(c), 'mkw:char-style');
           info.Parts[High(info.Parts)].Required := Attr(TDOMElement(c), 'mkw:required') = 'true';
-          if Attr(TDOMElement(c), 'mkw:position') = 'start' then info.Parts[High(info.Parts)].Pos := ppStart
-          else if Attr(TDOMElement(c), 'mkw:position') = 'end' then info.Parts[High(info.Parts)].Pos := ppEnd;
           info.Parts[High(info.Parts)].Separator := Attr(TDOMElement(c), 'mkw:separator');
         end;
         c := c.NextSibling;
@@ -1632,6 +1638,9 @@ var
       if sz > 0 then begin Include(d.Char.Has, cfSize); d.Char.SizeHalfPt := sz; end;
       if d.Kind = skParagraph then d.Para := inf.Para;
       d.Parts := inf.Parts;
+      d.Arrange := inf.Arrange;
+      d.BodyIndex := inf.BodyIndex;
+      d.BodySeparator := inf.BodySeparator;
       d.Extra := inf.Extra;
       Doc.DefineStyle(d);
     end;

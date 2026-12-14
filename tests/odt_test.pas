@@ -430,22 +430,24 @@ begin
   e.Free;
   DeleteFile(fn + 'B.odt');
 
-  { the position and separator of a style's part }
+  { the arrangement of a style's parts }
   d.Free;
   d := TRichDoc.Create;
   d.DefineSampleStyles;
   d.FindStyle('Bible Quote', k);
   sdef := d.StyleAt(k);
-  sdef.Parts[0].Pos := ppEnd;
-  sdef.Parts[0].Separator := ' ' + #$E2#$80#$93 + ' ';
+  sdef.Arrange := True;
+  sdef.BodyIndex := 1;
+  sdef.BodySeparator := ' ' + #$E2#$80#$93 + ' ';
+  sdef.Parts[0].Separator := ': ';
   d.DefineStyle(sdef);
   SaveOdt(d, fn + 'P.odt');
   e := TRichDoc.Create;
   LoadOdt(e, fn + 'P.odt', warns);
   e.FindStyle('Bible Quote', k);
-  Check((e.StyleAt(k).Parts[0].Pos = ppEnd) and (e.StyleAt(k).Parts[0].Separator = sdef.Parts[0].Separator), 'part position and separator survive a round trip');
+  Check(e.StyleAt(k).Arrange and (e.StyleAt(k).BodyIndex = 1) and (e.StyleAt(k).BodySeparator = sdef.BodySeparator) and (e.StyleAt(k).Parts[0].Separator = ': '), 'the arrangement of parts survives a round trip');
   e.FindStyle('Dictionary Entry', k);
-  Check(e.StyleAt(k).Parts[0].Pos = ppAsIs, 'parts that were not set stay as inserted');
+  Check(not e.StyleAt(k).Arrange, 'a style that was not set up stays as inserted');
   e.Free;
   DeleteFile(fn + 'P.odt');
 

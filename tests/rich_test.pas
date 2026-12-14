@@ -664,7 +664,8 @@ begin
     MakeQ(qs, False, False);
     d.ArrangeParts(qs);
     Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[2].Text = 'Mt 6:33'), 'as inserted: left alone');
-    sd.Parts[0].Pos := ppStart;
+    sd.Arrange := True;
+    sd.BodyIndex := 1;                       { the reference first, then the text }
     sd.Parts[0].Separator := ' - ';
     d.DefineStyle(sd);
     MakeQ(qs, False, False);
@@ -672,17 +673,49 @@ begin
     Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[0].Text = 'Mt 6:33') and (qs[0].Runs[0].Fmt.Style = 'Bible Reference') and
           (qs[0].Runs[1].Text = ' - ') and (qs[0].Runs[2].Text = 'Seek first the kingdom.'), 'the reference goes first, with the separator');
     Check(qs[1].Runs[0].Text = 'plain', 'other styles are not touched');
-    sd.Parts[0].Pos := ppEnd;
-    sd.Parts[0].Separator := '';
+    sd.BodyIndex := 0;                       { the text first, then the reference }
+    sd.BodySeparator := '';
     d.DefineStyle(sd);
     MakeQ(qs, True, False);
     d.ArrangeParts(qs);
     Check((Length(qs[0].Runs) = 3) and (qs[0].Runs[0].Text = 'Seek first the kingdom.') and (qs[0].Runs[1].Text = ' ') and
           (qs[0].Runs[2].Text = 'Mt 6:33') and (ffItalic in qs[0].Runs[0].Fmt.Props.Flags), 'at the end: one blank for an empty separator, other runs keep their look');
-    { a passage of two paragraphs, the reference in the first: it goes to the end of the last }
     MakeQ(qs, False, True);
     d.ArrangeParts(qs);
     Check((Length(qs[0].Runs) = 1) and (Length(qs[1].Runs) = 3) and (qs[1].Runs[2].Text = 'Mt 6:33'), 'in a passage of several paragraphs the part moves to the last (or first)');
+  end;
+
+  { ---- three parts and the text in any order: a dictionary entry ---- }
+  begin
+    d.FindStyle('Dictionary Entry', i);
+    sd := d.StyleAt(i);
+    sd.Arrange := True;
+    sd.BodyIndex := 3;      { Headword, Pronunciation, Part of speech, text }
+    sd.Parts[0].Separator := ' ';
+    sd.Parts[1].Separator := ' ';
+    sd.Parts[2].Separator := ': ';
+    d.DefineStyle(sd);
+    SetLength(qs, 1);
+    qs[0] := Default(TPara);
+    qs[0].StyleName := 'Dictionary Entry';
+    SetLength(qs[0].Runs, 4);
+    qs[0].Runs[0].Text := 'a fruit.'; qs[0].Runs[0].Fmt := EmptyFormat;
+    qs[0].Runs[1].Text := 'noun'; qs[0].Runs[1].Fmt := EmptyFormat; qs[0].Runs[1].Fmt.Style := 'Part of Speech';
+    qs[0].Runs[2].Text := 'apple'; qs[0].Runs[2].Fmt := EmptyFormat; qs[0].Runs[2].Fmt.Style := 'Headword';
+    qs[0].Runs[3].Text := '/ap-ul/'; qs[0].Runs[3].Fmt := EmptyFormat; qs[0].Runs[3].Fmt.Style := 'Pronunciation';
+    d.ArrangeParts(qs);
+    Check((Length(qs[0].Runs) = 7) and (qs[0].Runs[0].Text = 'apple') and (qs[0].Runs[2].Text = '/ap-ul/') and (qs[0].Runs[4].Text = 'noun') and
+          (qs[0].Runs[3].Text = ' ') and (qs[0].Runs[5].Text = ': ') and (qs[0].Runs[6].Text = 'a fruit.'), 'three parts in the order of the list, then the text: ' + IntToStr(Length(qs[0].Runs)));
+    { the text in the middle, and a part that is missing }
+    sd.BodyIndex := 1;
+    d.DefineStyle(sd);
+    qs[0].Runs := nil;
+    SetLength(qs[0].Runs, 3);
+    qs[0].Runs[0].Text := 'a fruit.'; qs[0].Runs[0].Fmt := EmptyFormat;
+    qs[0].Runs[1].Text := 'noun'; qs[0].Runs[1].Fmt := EmptyFormat; qs[0].Runs[1].Fmt.Style := 'Part of Speech';
+    qs[0].Runs[2].Text := 'apple'; qs[0].Runs[2].Fmt := EmptyFormat; qs[0].Runs[2].Fmt.Style := 'Headword';
+    d.ArrangeParts(qs);
+    Check((qs[0].Runs[0].Text = 'apple') and (qs[0].Runs[2].Text = 'a fruit.') and (qs[0].Runs[High(qs[0].Runs)].Text = 'noun'), 'the text in the middle, an absent part skipped');
   end;
 
   d.SetPlainText('a'#13#10'b');

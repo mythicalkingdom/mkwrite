@@ -34,12 +34,13 @@ begin
   { the style of the quote decides where its Reference goes }
   d.FindStyle('Bible Quote', k);
   sdef := d.StyleAt(k);
-  sdef.Parts[0].Pos := ppStart;
+  sdef.Arrange := True;
+  sdef.BodyIndex := 1;
   sdef.Parts[0].Separator := ' - ';
   d.DefineStyle(sdef);
   Check(RunHelper(d, info, 'insert-verse', 'new', '', '', nil, res), 'run again: ' + res.Error);
   Check((Length(res.Paras[0].Runs) >= 3) and (res.Paras[0].Runs[0].Fmt.Style = 'Bible Reference') and (res.Paras[0].Runs[1].Text = ' - '), 'the reference comes first');
-  sdef.Parts[0].Pos := ppAsIs;
+  sdef.Arrange := False;
   d.DefineStyle(sdef);
   Check(RunHelper(d, info, 'insert-verse', 'new', '', '', nil, res), 'run once more');
 

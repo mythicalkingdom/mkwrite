@@ -57,6 +57,10 @@ type
     procedure ShowParts;
     procedure PartSelect(Sender: TObject);
     procedure PartChange(Sender: TObject);
+    procedure ArrangeChange(Sender: TObject);
+    function BodyRow: Integer;
+    function RowPart(r: Integer): Integer;
+    procedure MoveRow(r, r2: Integer);
     procedure PartAdd(Sender: TObject);
     procedure PartRemove(Sender: TObject);
     procedure PartUp(Sender: TObject);
@@ -261,7 +265,7 @@ begin
   Inc(y, 17);
   FPartList := TFlatListView.Create(Self);
   FPartList.Parent := Self;
-  FPartList.SetBounds(S_(X0), S_(y), S_(230), S_(104));
+  FPartList.SetBounds(S_(X0), S_(y), S_(230), S_(132));
   FPartList.OnSelect := @PartSelect;
   SetLength(FParaOnly, Length(FParaOnly) + 1); FParaOnly[High(FParaOnly)] := FPartList;
   FPName := Fld('Part name', X0 + 240, y - 17, 200, True);
@@ -271,10 +275,10 @@ begin
   FPReq := Cmb('Required', X0 + 240, y + 39, 90, True);
   FPReq.Items.Add('yes'); FPReq.Items.Add('no');
   FPReq.OnSelect := @PartChange;
-  FPPos := Cmb('Text from a helper goes', X0 + 340, y + 39, 170, True);
-  FPPos.Items.Add('where it came'); FPPos.Items.Add('at the start'); FPPos.Items.Add('at the end');
-  FPPos.OnSelect := @PartChange;
-  FPSep := Fld('Separator', X0 + 520, y + 39, 110, True);
+  FPPos := Cmb('Text from a helper', X0 + 340, y + 39, 170, True);
+  FPPos.Items.Add('as it was sent'); FPPos.Items.Add('in the order listed');
+  FPPos.OnSelect := @ArrangeChange;
+  FPSep := Fld('Separator after', X0 + 520, y + 39, 110, True);
   FPSep.OnChange := @PartChange;
   btn := FlatButton(Self, 'Add', S_(X0 + 350), S_(y + 100), S_(60), False);
   btn.OnClick := @PartAdd;
@@ -457,12 +461,26 @@ begin
   Result := P.Name;
   if P.CharStyle <> '' then Result := Result + '  (' + P.CharStyle + ')';
   if P.Required then Result := Result + '  *';
-  if P.Pos = ppStart then Result := Result + '  (start)' else if P.Pos = ppEnd then Result := Result + '  (end)';
+end;
+
+{ the list is the parts in order with the text of the entry among them (row BodyIndex) }
+function TStyleForm.BodyRow: Integer;
+begin
+  Result := Max(0, Min(FWork[FCur].Def.BodyIndex, Length(FWork[FCur].Def.Parts)));
+end;
+
+{ the part of a row, -1 for the row of the text }
+function TStyleForm.RowPart(r: Integer): Integer;
+var
+  br: Integer;
+begin
+  br := BodyRow;
+  if r < br then Result := r else if r = br then Result := -1 else Result := r - 1;
 end;
 
 procedure TStyleForm.ShowParts;
 var
-  k: Integer;
+  k, r: Integer;
   d: TStyleDef;
 begin
   d := FWork[FCur].Def;
@@ -471,34 +489,42 @@ begin
   for k := 0 to High(FWork) do
     if FWork[k].Def.Kind = skCharacter then FPChar.Items.Add(FWork[k].Def.Name);
   FPartList.Clear;
-  for k := 0 to High(d.Parts) do FPartList.Add(PartText(d.Parts[k]));
+  for r := 0 to Length(d.Parts) do
+    if RowPart(r) < 0 then FPartList.Add('[ the text of the entry ]') else FPartList.Add(PartText(d.Parts[RowPart(r)]));
   FPartIdx := -1;
-  if Length(d.Parts) > 0 then begin FPartList.ItemIndex := 0; FPartIdx := 0; end;
+  FPartList.ItemIndex := 0;
+  FPartIdx := 0;
+  FLoading := True;
+  try
+    FPPos.ItemIndex := Ord(d.Arrange);
+  finally
+    FLoading := False;
+  end;
   PartLoad;
 end;
 
 procedure TStyleForm.PartLoad;
 var
   p: TStylePart;
-  ok: Boolean;
+  ok, isPart: Boolean;
 begin
-  ok := (FCur >= 0) and (FPartIdx >= 0) and (FPartIdx <= High(FWork[FCur].Def.Parts));
-  FPName.Enabled := ok;
-  FPChar.Enabled := ok;
-  FPReq.Enabled := ok;
-  FPPos.Enabled := ok;
+  ok := (FCur >= 0) and (FPartIdx >= 0) and (FPartIdx <= Length(FWork[FCur].Def.Parts));
+  isPart := ok and (RowPart(FPartIdx) >= 0);
+  FPName.Enabled := isPart;
+  FPChar.Enabled := isPart;
+  FPReq.Enabled := isPart;
+  FPPos.Enabled := FCur >= 0;
   FPSep.Enabled := ok;
   FLoading := True;
   try
-    if ok then
+    if isPart then
     begin
-      p := FWork[FCur].Def.Parts[FPartIdx];
+      p := FWork[FCur].Def.Parts[RowPart(FPartIdx)];
       FPName.Text := p.Name;
       if p.CharStyle = '' then FPChar.ItemIndex := 0
       else if FPChar.Items.IndexOf(p.CharStyle) >= 0 then FPChar.ItemIndex := FPChar.Items.IndexOf(p.CharStyle)
       else FPChar.Text := p.CharStyle;
       FPReq.ItemIndex := Ord(not p.Required);
-      FPPos.ItemIndex := Ord(p.Pos);
       FPSep.Text := p.Separator;
     end
     else
@@ -506,8 +532,7 @@ begin
       FPName.Text := '';
       FPChar.ItemIndex := 0;
       FPReq.ItemIndex := 1;
-      FPPos.ItemIndex := 0;
-      FPSep.Text := '';
+      if ok then FPSep.Text := FWork[FCur].Def.BodySeparator else FPSep.Text := '';
     end;
   finally
     FLoading := False;
@@ -520,17 +545,31 @@ begin
   PartLoad;
 end;
 
+procedure TStyleForm.ArrangeChange(Sender: TObject);
+begin
+  if FLoading or (FCur < 0) then Exit;
+  FWork[FCur].Def.Arrange := FPPos.ItemIndex = 1;
+  FChanged := True;
+end;
+
 procedure TStyleForm.PartChange(Sender: TObject);
 var
   p: TStylePart;
+  k: Integer;
 begin
-  if FLoading or (FCur < 0) or (FPartIdx < 0) or (FPartIdx > High(FWork[FCur].Def.Parts)) then Exit;
+  if FLoading or (FCur < 0) or (FPartIdx < 0) or (FPartIdx > Length(FWork[FCur].Def.Parts)) then Exit;
+  k := RowPart(FPartIdx);
+  if k < 0 then
+  begin
+    FWork[FCur].Def.BodySeparator := FPSep.Text;
+    FChanged := True;
+    Exit;
+  end;
   p.Name := Trim(FPName.Text);
   if (FPChar.Text = NoneText) or (FPChar.Text = '') then p.CharStyle := '' else p.CharStyle := FPChar.Text;
   p.Required := FPReq.ItemIndex = 0;
-  p.Pos := TPartPos(Max(0, FPPos.ItemIndex));
   p.Separator := FPSep.Text;
-  FWork[FCur].Def.Parts[FPartIdx] := p;
+  FWork[FCur].Def.Parts[k] := p;
   FPartList.SetText(FPartIdx, PartText(p));
   FChanged := True;
 end;
@@ -538,18 +577,20 @@ end;
 procedure TStyleForm.PartAdd(Sender: TObject);
 var
   k: Integer;
+  last: Boolean;
 begin
   k := Length(FWork[FCur].Def.Parts);
+  last := BodyRow = k;                  { the text was last: it stays last }
   SetLength(FWork[FCur].Def.Parts, k + 1);
   FWork[FCur].Def.Parts[k].Name := 'part ' + IntToStr(k + 1);
   FWork[FCur].Def.Parts[k].CharStyle := '';
   FWork[FCur].Def.Parts[k].Required := False;
-  FWork[FCur].Def.Parts[k].Pos := ppAsIs;
   FWork[FCur].Def.Parts[k].Separator := '';
+  if last then FWork[FCur].Def.BodyIndex := k + 1;
   FChanged := True;
   ShowParts;
-  FPartList.ItemIndex := k;
-  FPartIdx := k;
+  if last then FPartIdx := k else FPartIdx := k + 1;
+  FPartList.ItemIndex := FPartIdx;
   PartLoad;
   FPName.SetFocus;
   FPName.SelectAll;
@@ -557,54 +598,56 @@ end;
 
 procedure TStyleForm.PartRemove(Sender: TObject);
 var
-  k, n: Integer;
+  k, n, r: Integer;
 begin
-  n := FPartIdx;
-  if (n < 0) or (n > High(FWork[FCur].Def.Parts)) then Exit;
+  r := FPartIdx;
+  if (r < 0) or (r > Length(FWork[FCur].Def.Parts)) then Exit;
+  n := RowPart(r);
+  if n < 0 then Exit;                   { the text of the entry stays }
+  if n < BodyRow then Dec(FWork[FCur].Def.BodyIndex);
   for k := n to High(FWork[FCur].Def.Parts) - 1 do FWork[FCur].Def.Parts[k] := FWork[FCur].Def.Parts[k + 1];
   SetLength(FWork[FCur].Def.Parts, Length(FWork[FCur].Def.Parts) - 1);
   FChanged := True;
   ShowParts;
-  if Length(FWork[FCur].Def.Parts) > 0 then
-  begin
-    FPartIdx := Min(n, High(FWork[FCur].Def.Parts));
-    FPartList.ItemIndex := FPartIdx;
-    PartLoad;
-  end;
+  FPartIdx := Min(r, Length(FWork[FCur].Def.Parts));
+  FPartList.ItemIndex := FPartIdx;
+  PartLoad;
+end;
+
+{ swaps two neighbouring rows of the list (parts and the text) }
+procedure TStyleForm.MoveRow(r, r2: Integer);
+var
+  seq: array of Integer;
+  parts: TStylePartArray;
+  k, t, np: Integer;
+begin
+  np := Length(FWork[FCur].Def.Parts);
+  if (r < 0) or (r2 < 0) or (r > np) or (r2 > np) then Exit;
+  SetLength(seq, np + 1);
+  for k := 0 to np do seq[k] := RowPart(k);
+  t := seq[r]; seq[r] := seq[r2]; seq[r2] := t;
+  parts := Copy(FWork[FCur].Def.Parts);
+  for k := 0 to np do
+    if seq[k] < 0 then FWork[FCur].Def.BodyIndex := k;
+  { rebuild the parts in the new order }
+  t := 0;
+  for k := 0 to np do
+    if seq[k] >= 0 then begin FWork[FCur].Def.Parts[t] := parts[seq[k]]; Inc(t); end;
+  FChanged := True;
+  ShowParts;
+  FPartIdx := r2;
+  FPartList.ItemIndex := r2;
+  PartLoad;
 end;
 
 procedure TStyleForm.PartUp(Sender: TObject);
-var
-  t: TStylePart;
-  k: Integer;
 begin
-  if (FPartIdx < 1) or (FPartIdx > High(FWork[FCur].Def.Parts)) then Exit;
-  t := FWork[FCur].Def.Parts[FPartIdx];
-  FWork[FCur].Def.Parts[FPartIdx] := FWork[FCur].Def.Parts[FPartIdx - 1];
-  FWork[FCur].Def.Parts[FPartIdx - 1] := t;
-  FChanged := True;
-  k := FPartIdx - 1;
-  ShowParts;
-  FPartIdx := k;
-  FPartList.ItemIndex := k;
-  PartLoad;
+  if FPartIdx >= 1 then MoveRow(FPartIdx, FPartIdx - 1);
 end;
 
 procedure TStyleForm.PartDown(Sender: TObject);
-var
-  t: TStylePart;
-  k: Integer;
 begin
-  if (FPartIdx < 0) or (FPartIdx >= High(FWork[FCur].Def.Parts)) then Exit;
-  t := FWork[FCur].Def.Parts[FPartIdx];
-  FWork[FCur].Def.Parts[FPartIdx] := FWork[FCur].Def.Parts[FPartIdx + 1];
-  FWork[FCur].Def.Parts[FPartIdx + 1] := t;
-  FChanged := True;
-  k := FPartIdx + 1;
-  ShowParts;
-  FPartIdx := k;
-  FPartList.ItemIndex := k;
-  PartLoad;
+  if (FPartIdx >= 0) and (FPartIdx < Length(FWork[FCur].Def.Parts)) then MoveRow(FPartIdx, FPartIdx + 1);
 end;
 
 { ----- controls -> work }
