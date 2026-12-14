@@ -34,6 +34,7 @@ var
   qs: TParaArray;
   changes: Integer;
   counter: TCounter;
+  k: Integer;
 
 procedure TCounter.Hit(Sender: TObject);
 begin
@@ -717,6 +718,33 @@ begin
     d.ArrangeParts(qs);
     Check((qs[0].Runs[0].Text = 'apple') and (qs[0].Runs[2].Text = 'a fruit.') and (qs[0].Runs[High(qs[0].Runs)].Text = 'noun'), 'the text in the middle, an absent part skipped');
   end;
+
+  { merged cells: a 2 x 4 table, the first two cells of the first row merged }
+  d.SetPlainText('x');
+  tp := d.InsertTable(0, 2, 4);
+  k := d.ParaCount;
+  d.InsertText(DocPos(tp, 0), 'one', EmptyFormat);
+  d.InsertText(DocPos(tp + 1, 0), 'two', EmptyFormat);
+  Check(d.TableMerge(tp, tp) = tp, 'merging with the next cell');
+  Check(d.CellSpan(tp) = 2, 'the cell covers two columns');
+  Check((d.ParaCount = k) and (d.ParaText(tp) = 'one') and (d.ParaText(tp + 1) = 'two'), 'the text of both cells is in it');
+  Check((d.ParaAt(tp + 1).Cell.Col = 0) and (d.ParaAt(tp + 2).Cell.Col = 2), 'the covered column has no paragraphs');
+  d.TableInsertColumn(tp, True);
+  Check(Length(d.TableProps(tp).Cols) = 5, 'a column at the right of the merged cell');
+  Check((d.CellSpan(tp) = 2) and (d.ParaAt(tp + 2).Cell.Col = 2), 'it is beside the merged cell, not in it');
+  k := d.TableInsertColumn(tp, False);
+  Check((d.CellSpan(k) = 1) and (d.ParaAt(k).Cell.Col = 0) and (d.ParaAt(k + 1).Cell.Col = 1) and (d.CellSpan(k + 1) = 2), 'one at its left');
+  d.TableDeleteColumn(k);
+  Check((Length(d.TableProps(tp).Cols) = 5) and (d.CellSpan(tp) = 2) and (d.ParaAt(tp).Cell.Col = 0), 'and deleted again');
+  { a column the merged cell covers: the cell is one column narrower and keeps its text }
+  for k := tp to d.ParaCount - 1 do
+    if (d.ParaAt(k).Cell.Row = 1) and (d.ParaAt(k).Cell.Col = 1) then Break;
+  d.TableDeleteColumn(k);
+  Check((Length(d.TableProps(tp).Cols) = 4) and (d.CellSpan(tp) = 1) and (d.ParaText(tp) = 'one') and (d.ParaText(tp + 1) = 'two'), 'a merged cell loses a column with it');
+  Check(d.TableSplit(tp) = -1, 'only a merged cell can be split');
+  d.TableMerge(tp, tp);
+  Check(d.CellSpan(tp) = 2, 'merged again');
+  Check((d.TableSplit(tp) = tp) and (d.CellSpan(tp) = 1), 'and split');
 
   d.SetPlainText('a'#13#10'b');
   Check(d.ParaCount = 2, 'CRLF is one break');

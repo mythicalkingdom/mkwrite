@@ -686,6 +686,18 @@ begin
   Check(L.Lines[1].H = nl, 'and the line is as tall as before: ' + IntToStr(L.Lines[1].H) + ' / ' + IntToStr(nl));
   d.SetPlainText('x');
 
+  { a merged cell is one box as wide as the columns it covers }
+  d.SetPlainText('before');
+  k := d.InsertTable(0, 2, 3);
+  L.Run;
+  nl := Length(L.Boxes);
+  d.TableMerge(k, k);
+  L.Run;
+  Check(Length(L.Boxes) = nl - 1, 'one box less for a merged cell: ' + IntToStr(Length(L.Boxes)));
+  Check((L.Boxes[0].W = L.Boxes[1].W * 0 + L.Boxes[0].W) and (L.Boxes[0].W > L.Boxes[1].W) and (L.Boxes[0].X + L.Boxes[0].W = L.Boxes[1].X), 'it is wider and the next box follows it');
+  Check(L.Boxes[0].Col = 1, 'its right border is that of the second column');
+  d.SetPlainText('x');
+
   { text columns: the text fills the first column to the bottom, then the second, then the next page }
   d.SetPlainText(Words(3000));
   d.ApplyPara(0, 0, ParaAlign(pgLeft));

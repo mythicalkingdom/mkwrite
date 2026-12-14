@@ -583,7 +583,7 @@ end;
 procedure TWriter.WriteTable(d: TRichDoc; First, Last: Integer; o: TOut);
 var
   tp: TTableProps;
-  i, r, c, nrows, ncols, total: Integer;
+  i, r, c, nrows, ncols, total, cspan, cw: Integer;
   P: TPara;
 begin
   tp := d.TableProps(First);
@@ -610,12 +610,21 @@ begin
   begin
     o.Add('<w:tr>');
     if r < tp.HeaderRows then o.Add('<w:trPr><w:tblHeader/></w:trPr>');
-    for c := 0 to ncols - 1 do
+    c := 0;
+    while c < ncols do
     begin
+      cspan := 1;
+      for i := First to Last do
+        if (d.ParaAt(i).Cell.Row = r) and (d.ParaAt(i).Cell.Col = c) then begin cspan := Max(1, d.ParaAt(i).Cell.Span); Break; end;
+      if c + cspan > ncols then cspan := ncols - c;
+      cw := 0;
+      for i := c to c + cspan - 1 do
+        if i <= High(tp.Cols) then Inc(cw, tp.Cols[i]) else Inc(cw, 1000);
       o.Add('<w:tc><w:tcPr>');
-      if c <= High(tp.Cols) then o.Add('<w:tcW w:w="' + IntToStr(tp.Cols[c]) + '" w:type="dxa"/>');
+      o.Add('<w:tcW w:w="' + IntToStr(cw) + '" w:type="dxa"/>');
+      if cspan > 1 then o.Add('<w:gridSpan w:val="' + IntToStr(cspan) + '"/>');
       o.Add('</w:tcPr>');
-      if c <= High(tp.Cols) then FCellW := tp.Cols[c] else FCellW := 1000;
+      FCellW := cw;
       for i := First to Last do
       begin
         P := d.ParaAt(i);
@@ -623,6 +632,7 @@ begin
       end;
       FCellW := 0;
       o.Add('</w:tc>');
+      Inc(c, cspan);
     end;
     o.Add('</w:tr>'#10);
   end;

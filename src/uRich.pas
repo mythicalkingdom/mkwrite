@@ -205,6 +205,7 @@ type
     another table (a paragraph in between), and cannot be inside a table cell. }
   TCellRef = record
     Table, Row, Col: Integer;
+    Span: Integer;               { columns the cell covers, from Col on; 0 or 1 for an ordinary cell. The cells it covers have no paragraphs. }
   end;
 
   TTableProps = record
@@ -380,6 +381,11 @@ type
     function TableInsertColumn(Para: Integer; Right: Boolean): Integer;
     function TableDeleteRow(Para: Integer): Integer;                         { a paragraph to put the caret in afterwards }
     function TableDeleteColumn(Para: Integer): Integer;
+    { the cells from the one Para1 is in to the one Para2 is in (the same row; the same paragraph means the cell and the one after it)
+      become one cell with all their text; the paragraph it starts with, or -1 }
+    function TableMerge(Para1, Para2: Integer): Integer;
+    function TableSplit(Para: Integer): Integer;                              { a merged cell becomes cells again }
+    function CellSpan(Para: Integer): Integer;                                { columns the cell Para is in covers (1 for an ordinary one) }
     function TableDelete(Para: Integer): Integer;
     procedure SetTableProps(Para: Integer; const Props: TTableProps);
     function NextCell(Para: Integer; Forward: Boolean): Integer;             { first paragraph of the neighbouring cell, or -1 }
@@ -494,6 +500,8 @@ procedure ResolveCharInto(var a: TCharAttrs; const p: TCharProps);
 procedure ResolveParaInto(var s: TParaStyle; const p: TParaProps);
 
 implementation
+
+uses Math;
 
 const
   HyperlinkStyle = 'Hyperlink';
@@ -2497,6 +2505,31 @@ begin
   end;
 end;
 
+procedure SetSpan(var Cell: TCellParas; n: Integer);
+var
+  k: Integer;
+begin
+  for k := 0 to High(Cell) do
+    if n > 1 then Cell[k].Cell.Span := n else Cell[k].Cell.Span := 0;
+end;
+
+function TRichDoc.CellSpan(Para: Integer): Integer;
+begin
+  Result := 1;
+  if (Para >= 0) and (Para < Length(FParas)) and (FParas[Para].Cell.Table <> 0) then Result := Max(1, FParas[Para].Cell.Span);
+end;
+
+{ is the cell (a list of paragraphs) just one empty paragraph? }
+function BlankCell(const Cell: TCellParas): Boolean;
+var
+  k, j: Integer;
+begin
+  for k := 0 to High(Cell) do
+    for j := 0 to High(Cell[k].Runs) do
+      if Cell[k].Runs[j].Text <> '' then Exit(False);
+  Result := Length(Cell) <= 1;
+end;
+
 { the paragraphs of a table sorted into a grid of cells }
 procedure ReadGrid(const Paras: TParaArray; First, Last: Integer; out Grid: TGrid; out Props: TTableProps);
 var
@@ -2523,14 +2556,18 @@ end;
 { the paragraphs of a grid, numbered, with the properties on the first }
 function WriteGrid(const Grid: TGrid; TableId: Integer; Props: TTableProps; const Blank: TPara): TParaArray;
 var
-  r, c, k, n: Integer;
+  r, c, k, n, cover, span: Integer;
   P: TPara;
 begin
   Result := nil;
   Props.Cols := Copy(Props.Cols, 0, Length(Props.Cols));
   for r := 0 to High(Grid) do
+  begin
+    cover := 0;
     for c := 0 to High(Grid[r]) do
     begin
+      { a cell covered by the one before it has no paragraphs }
+      if cover > 0 then begin Dec(cover); Grid[r][c] := nil; Continue; end;
       n := Length(Grid[r][c]);
       if n = 0 then
       begin
@@ -2538,9 +2575,13 @@ begin
         Grid[r][c][0] := Blank;
         n := 1;
       end;
+      span := Max(1, Grid[r][c][0].Cell.Span);
+      if c + span > Length(Grid[r]) then span := Length(Grid[r]) - c;
+      cover := span - 1;
       for k := 0 to n - 1 do
       begin
         P := Grid[r][c][k];
+        if span > 1 then P.Cell.Span := span else P.Cell.Span := 0;
         P.Cell.Table := TableId;
         P.Cell.Row := r;
         P.Cell.Col := c;
@@ -2550,6 +2591,7 @@ begin
         Result[High(Result)] := P;
       end;
     end;
+  end;
 end;
 
 function TRichDoc.InsertTable(After, Rows, Cols: Integer): Integer;
@@ -2665,7 +2707,7 @@ end;
 
 function TRichDoc.TableInsertColumn(Para: Integer; Right: Boolean): Integer;
 var
-  f, l, r, c, k, w: Integer;
+  f, l, r, c, k, w, cs: Integer;
   Grid, G2: TGrid;
   Props, P2: TTableProps;
   Res: TParaArray;
@@ -2675,11 +2717,14 @@ begin
   if not TableExtent(Para, f, l) then Exit;
   ReadGrid(FParas, f, l, Grid, Props);
   c := FParas[Para].Cell.Col;
-  if Right then Inc(c);
+  { next to a merged cell, the new column is beside all of it }
+  cs := CellSpan(Para);
+  if Right then Inc(c, cs);
   { the new column takes half of the width of the one it is made next to }
   P2 := Props;
   SetLength(P2.Cols, Length(Props.Cols) + 1);
   k := FParas[Para].Cell.Col;
+  if Right then Inc(k, cs - 1);
   w := Props.Cols[k] div 2;
   for r := 0 to High(P2.Cols) do
     if r < c then P2.Cols[r] := Props.Cols[r]
@@ -2693,6 +2738,13 @@ begin
     for k := 0 to High(G2[r]) do
       if k < c then G2[r][k] := Grid[r][k]
       else if k > c then G2[r][k] := Grid[r][k - 1];
+    { a merged cell the new column is inside of grows by it }
+    for k := c - 1 downto 0 do
+      if Length(G2[r][k]) > 0 then
+      begin
+        if k + Max(1, G2[r][k][0].Cell.Span) > c then SetSpan(G2[r][k], Max(1, G2[r][k][0].Cell.Span) + 1);
+        Break;
+      end;
   end;
   Blank := NewEmptyPara('Normal', EmptyFormat);
   Res := WriteGrid(G2, FParas[Para].Cell.Table, P2, Blank);
@@ -2766,12 +2818,96 @@ begin
     SetLength(G2[r], Length(P2.Cols));
     for k := 0 to High(G2[r]) do
       if k < c then G2[r][k] := Grid[r][k] else G2[r][k] := Grid[r][k + 1];
+    { a merged cell the column was part of is one column narrower: its text stays, and when it began with the column it begins
+      with the next one }
+    if Length(Grid[r][c]) > 0 then
+    begin
+      if Max(1, Grid[r][c][0].Cell.Span) > 1 then
+      begin
+        G2[r][c] := Grid[r][c];
+        SetSpan(G2[r][c], Grid[r][c][0].Cell.Span - 1);
+        for k := c + 1 to High(G2[r]) do G2[r][k] := Grid[r][k + 1];
+      end;
+    end
+    else
+      for k := c - 1 downto 0 do
+        if Length(Grid[r][k]) > 0 then
+        begin
+          if k + Max(1, Grid[r][k][0].Cell.Span) > c then SetSpan(G2[r][k], Max(1, Grid[r][k][0].Cell.Span) - 1);
+          Break;
+        end;
   end;
   Res := WriteGrid(G2, FParas[Para].Cell.Table, P2, NewEmptyPara('Normal', EmptyFormat));
   ReplaceParas(f, l - f + 1, Res);
   if c > High(P2.Cols) then c := High(P2.Cols);
   for k := 0 to High(Res) do
     if (Res[k].Cell.Row = row) and (Res[k].Cell.Col = c) then Exit(f + k);
+  Result := f;
+end;
+
+function TRichDoc.TableMerge(Para1, Para2: Integer): Integer;
+var
+  f, l, r, c1, c2, c, k, j: Integer;
+  Grid: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+  joined: TCellParas;
+begin
+  Result := -1;
+  if not TableExtent(Para1, f, l) then Exit;
+  if (Para2 < f) or (Para2 > l) then Exit;
+  if FParas[Para1].Cell.Row <> FParas[Para2].Cell.Row then Exit;
+  c1 := Min(FParas[Para1].Cell.Col, FParas[Para2].Cell.Col);
+  c2 := Max(FParas[Para1].Cell.Col + CellSpan(Para1), FParas[Para2].Cell.Col + CellSpan(Para2)) - 1;
+  if Para1 = Para2 then c2 := FParas[Para1].Cell.Col + CellSpan(Para1);       { with the next cell }
+  ReadGrid(FParas, f, l, Grid, Props);
+  r := FParas[Para1].Cell.Row;
+  { the next cell can itself be a merged one }
+  if (Para1 = Para2) then
+  begin
+    if c2 >= Length(Props.Cols) then Exit;
+    if Length(Grid[r][c2]) > 0 then c2 := c2 + Max(1, Grid[r][c2][0].Cell.Span) - 1;
+  end;
+  if c2 >= Length(Props.Cols) then c2 := High(Props.Cols);
+  if c2 <= c1 then Exit;
+  joined := nil;
+  for c := c1 to c2 do
+    if (Length(Grid[r][c]) > 0) and not BlankCell(Grid[r][c]) then
+      for k := 0 to High(Grid[r][c]) do
+      begin
+        SetLength(joined, Length(joined) + 1);
+        joined[High(joined)] := Grid[r][c][k];
+      end;
+  if Length(joined) = 0 then joined := Grid[r][c1];
+  for j := 0 to High(joined) do joined[j].Cell.Col := c1;
+  SetSpan(joined, c2 - c1 + 1);
+  Grid[r][c1] := joined;
+  for c := c1 + 1 to c2 do Grid[r][c] := nil;
+  Res := WriteGrid(Grid, FParas[Para1].Cell.Table, Props, NewEmptyPara('Normal', EmptyFormat));
+  ReplaceParas(f, l - f + 1, Res);
+  for k := 0 to High(Res) do
+    if (Res[k].Cell.Row = r) and (Res[k].Cell.Col = c1) then Exit(f + k);
+  Result := f;
+end;
+
+function TRichDoc.TableSplit(Para: Integer): Integer;
+var
+  f, l, r, c, k: Integer;
+  Grid: TGrid;
+  Props: TTableProps;
+  Res: TParaArray;
+begin
+  Result := -1;
+  if not TableExtent(Para, f, l) then Exit;
+  if CellSpan(Para) < 2 then Exit;
+  ReadGrid(FParas, f, l, Grid, Props);
+  r := FParas[Para].Cell.Row;
+  c := FParas[Para].Cell.Col;
+  SetSpan(Grid[r][c], 1);
+  Res := WriteGrid(Grid, FParas[Para].Cell.Table, Props, NewEmptyPara('Normal', EmptyFormat));
+  ReplaceParas(f, l - f + 1, Res);
+  for k := 0 to High(Res) do
+    if (Res[k].Cell.Row = r) and (Res[k].Cell.Col = c) then Exit(f + k);
   Result := f;
 end;
 

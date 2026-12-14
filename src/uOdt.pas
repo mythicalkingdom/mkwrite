@@ -870,7 +870,7 @@ var
     var
       tp: TTableProps;
       tel, rows, row, cell, hdrEl: TDOMElement;
-      n, r, c, k, nrows: Integer;
+      n, r, c, k, nrows, cspan, cc2: Integer;
       cellStyle: string;
     begin
       tp := d.ParaAt(f).Tbl;
@@ -892,11 +892,16 @@ var
         if r < tp.HeaderRows then rows := hdrEl else rows := tel;
         if (hdrEl <> nil) and (r = tp.HeaderRows) then rows := tel;
         row := NewEl(cd, rows, 'table:table-row');
-        for c := 0 to High(tp.Cols) do
+        c := 0;
+        while c <= High(tp.Cols) do
         begin
           cell := NewEl(cd, row, 'table:table-cell');
           cell.SetAttribute('table:style-name', cellStyle);
           cell.SetAttribute('office:value-type', 'string');
+          cspan := 1;
+          if (k <= l) and (d.ParaAt(k).Cell.Row = r) and (d.ParaAt(k).Cell.Col = c) then cspan := Max(1, d.ParaAt(k).Cell.Span);
+          if c + cspan > Length(tp.Cols) then cspan := Length(tp.Cols) - c;
+          if cspan > 1 then cell.SetAttribute('table:number-columns-spanned', W(IntToStr(cspan)));
           cur := cell;
           lists := nil; items := nil; lnames := nil;
           while (k <= l) and (d.ParaAt(k).Cell.Row = r) and (d.ParaAt(k).Cell.Col = c) do
@@ -905,6 +910,9 @@ var
             Inc(k);
           end;
           lists := nil; items := nil; lnames := nil;
+          { the columns it covers are written as covered cells }
+          for cc2 := 2 to cspan do NewEl(cd, row, 'table:covered-table-cell');
+          Inc(c, cspan);
         end;
       end;
     end;
@@ -2065,12 +2073,14 @@ var
       col, i2, times, t, before: Integer;
       cs: string;
       isCell: Boolean;
+      coverLeft: Integer;
     begin
       times := StrToIntDef(Attr(rowEl, 'table:number-rows-repeated'), 1);
       if times > 50 then times := 1;
       for t := 1 to times do
       begin
         col := 0;
+        coverLeft := 0;
         cEl := rowEl.FirstChild;
         while cEl <> nil do
         begin
@@ -2081,14 +2091,25 @@ var
             begin
               rep := StrToIntDef(Attr(TDOMElement(cEl), 'table:number-columns-repeated'), 1);
               if rep > 50 then rep := 1;
-              if StrToIntDef(Attr(TDOMElement(cEl), 'table:number-columns-spanned'), 1) > 1 then spans := 1;
               if StrToIntDef(Attr(TDOMElement(cEl), 'table:number-rows-spanned'), 1) > 1 then spans := 1;
               for i2 := 1 to rep do
               begin
-                if col < ncol then
+                if coverLeft > 0 then
+                begin
+                  { covered by the cell before it in this row: it has no paragraphs }
+                  Dec(coverLeft);
+                end
+                else if col < ncol then
                 begin
                   cell.Row := rowIdx;
                   cell.Col := col;
+                  cell.Span := 0;
+                  if isCell and (rep = 1) then
+                  begin
+                    n := StrToIntDef(Attr(TDOMElement(cEl), 'table:number-columns-spanned'), 1);
+                    if n > ncol - col then n := ncol - col;
+                    if n > 1 then begin cell.Span := n; coverLeft := n - 1; end;
+                  end;
                   before := Length(paras);
                   if isCell then WalkBlocks(cEl);
                   if Length(paras) = before then
@@ -2107,6 +2128,7 @@ var
                     cs := Attr(TDOMElement(cEl), 'table:style-name');
                     if (cs <> '') and (borderedCells.IndexOf(cs) >= 0) then bordered := True;
                   end;
+                  cell.Span := 0;
                 end;
                 Inc(col);
               end;

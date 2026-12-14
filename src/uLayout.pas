@@ -1377,13 +1377,22 @@ const
   TableGap = 4;       { pixels above a table, and below it }
 var
   tp: TTableProps;
-  ncols, nrows, r, c, k, h, pad, avail, sum, y, hdr, bottom, tableLeft: Integer;
+  cover, ncols, nrows, r, c, k, h, pad, avail, sum, y, hdr, bottom, tableLeft: Integer;
   widths, colX, rowH: array of Integer;
+  spans: array of array of Integer;       { per cell: the columns it covers, 0 for a cell that another covers }
   cells: array of array of TLineArray;
   seen: array of Boolean;
   pl: TLineArray;
   st: TParaStyle;
   q: Integer;
+
+  function SpanW(c, n: Integer): Integer;
+  var
+    j: Integer;
+  begin
+    Result := 0;
+    for j := c to Min(ncols - 1, c + n - 1) do Inc(Result, widths[j]);
+  end;
 
   procedure EmitRow(row: Integer; Rep: Boolean);
   var
@@ -1392,17 +1401,18 @@ var
   begin
     for cc := 0 to ncols - 1 do
     begin
+      if spans[row][cc] = 0 then Continue;
       SetLength(Boxes, Length(Boxes) + 1);
       bi := High(Boxes);
       Boxes[bi].Page := FPage;
       Boxes[bi].X := tableLeft + colX[cc] + FColOff;
       Boxes[bi].Y := FCurY;
-      Boxes[bi].W := widths[cc];
+      Boxes[bi].W := SpanW(cc, spans[row][cc]);
       Boxes[bi].H := rowH[row];
       Boxes[bi].Border := tp.Borders;
       Boxes[bi].Shade := 0;
       if Length(cells[row][cc]) > 0 then Boxes[bi].Shade := FDoc.ParaStyle(cells[row][cc][0].Para).Shade;
-      Boxes[bi].Col := cc;
+      Boxes[bi].Col := cc + spans[row][cc] - 1;       { the column whose right border is the cell's }
       Boxes[bi].First := First;
       for t := 0 to High(cells[row][cc]) do
       begin
@@ -1459,16 +1469,25 @@ begin
   end;
   SetLength(seen, Last - First + 1);
   SetLength(cells, nrows);
+  SetLength(spans, nrows);
   SetLength(rowH, nrows);
   k := First;
   for r := 0 to nrows - 1 do
   begin
     SetLength(cells[r], ncols);
+    SetLength(spans[r], ncols);
     rowH[r] := 0;
+    cover := 0;
     for c := 0 to ncols - 1 do
     begin
+      cells[r][c] := nil;
+      if cover > 0 then begin spans[r][c] := 0; Dec(cover); Continue; end;
+      spans[r][c] := 1;
+      if (k <= Last) and (FDoc.ParaAt(k).Cell.Row = r) and (FDoc.ParaAt(k).Cell.Col = c) then
+        spans[r][c] := Max(1, Min(FDoc.ParaAt(k).Cell.Span, ncols - c));
+      cover := spans[r][c] - 1;
       FOrgX := tableLeft + colX[c] + pad;
-      FColW := widths[c] - 2 * pad;
+      FColW := SpanW(c, spans[r][c]) - 2 * pad;
       FillChar(FCount, SizeOf(FCount), 0);
       FillChar(FKind, SizeOf(FKind), 0);
       FillChar(FPrev, SizeOf(FPrev), 0);

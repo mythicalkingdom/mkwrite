@@ -249,6 +249,9 @@ type
     { Scope: 0 the cell the caret is in (all cells the selection reaches, if it spans cells), 1 its row, 2 its column, 3 the table;
       Shade 0 takes the background away }
     procedure ShadeCells(Scope: Integer; Shade: Cardinal);
+    { the cells of the selection (in one row; with none, the cell and the one after it) become one cell; False if that cannot be done }
+    function MergeCells: Boolean;
+    function SplitCell: Boolean;
     procedure SelectRow;
     procedure SelectTable;
     function CurrentColumnWidth: Integer;                  { twips }
@@ -2764,6 +2767,34 @@ begin
     FDoc.EndGroup;
   end;
   StateChanged;
+end;
+
+function TRichView.MergeCells: Boolean;
+var
+  p: Integer;
+begin
+  Result := False;
+  if not InTable then Exit;
+  FTyping := False;
+  p := FDoc.TableMerge(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para));
+  if p < 0 then Exit;
+  MoveToPara(p);
+  StateChanged;
+  Result := True;
+end;
+
+function TRichView.SplitCell: Boolean;
+var
+  p: Integer;
+begin
+  Result := False;
+  if not InTable then Exit;
+  FTyping := False;
+  p := FDoc.TableSplit(FCaret.Para);
+  if p < 0 then Exit;
+  MoveToPara(p);
+  StateChanged;
+  Result := True;
 end;
 
 procedure TRichView.SelectRow;

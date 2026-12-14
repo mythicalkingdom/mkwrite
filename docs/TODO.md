@@ -81,8 +81,12 @@ merge, equations, macros, live fields).
 - Tables, done since the first version: Table > Column Width... (inches, for the column the caret is in), Cell Shading... (a background for the
   cell, its row, its column or the table; it is the shade of the cell's paragraphs, drawn as the background of the cell box in the view, PDF
   and print, and saved with the paragraphs in ODT and DOCX), Select Row and Select Table.
+  Merged cells across columns: Table > Merge Cells (select cells in one row, or put the caret in a cell to merge it with the one after it; the
+  text of all of them goes into the merged cell) and Split Cell. A merged cell is `Cell.Span` columns wide (the cells it covers have no
+  paragraphs); Insert/Delete Column, the layout, ODT (`number-columns-spanned`), DOCX (`gridSpan`, in and out) and HTML (`colspan`) know it.
+  Not done: merging down (rows), merged cells in RTF, Markdown and pasted HTML, shading a column through a merged cell.
 - Tables, still open (Table menu; ODT, PDF and Markdown import work): dragging row borders (rows are as tall as
-  their text), merged cells, per-side borders and any colour for the shade, selecting a column, a table in a table, rows
+  their text), merging down (rows), per-side borders and any colour for the shade, selecting a column, a table in a table, rows
   that may or may not split across pages (rows never split now), selecting whole cells / rows / columns, copy and
   paste of a table (a copy across cells pastes as plain paragraphs), "convert text to table", tab characters in
   cells, vertical alignment, a bold header row by style, a table in headers and footers.

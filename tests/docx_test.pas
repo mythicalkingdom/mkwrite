@@ -46,7 +46,7 @@ begin
   d := TRichDoc.Create;
   ImportDocx(d, 'tests/data/sample.docx', w);
 
-  Check(d.ParaCount = 20, 'paragraphs: ' + IntToStr(d.ParaCount));
+  Check(d.ParaCount = 19, 'paragraphs: ' + IntToStr(d.ParaCount));
   { defaults and page }
   d.FindStyle('Normal', k);
   Check((d.StyleAt(k).Char.FontName = 'Calibri') and (d.StyleAt(k).Char.SizeHalfPt = 22), 'Normal gets the default font and size');
@@ -71,14 +71,15 @@ begin
   Check(d.PlainText <> '', 'text');
   Check((Length(d.ParaAt(10).Runs) = 1) and (d.ParaAt(10).Runs[0].Text = 'kept inserted'), 'deleted text is gone, inserted text stays');
   { the table: 3 columns, the header cell spans two }
-  Check((d.ParaAt(11).Cell.Table > 0) and (d.ParaAt(16).Cell.Col = 2) and (d.ParaAt(17).Cell.Table = 0), 'table cells');
+  Check((d.ParaAt(11).Cell.Table > 0) and (d.ParaAt(15).Cell.Col = 2) and (d.ParaAt(16).Cell.Table = 0), 'table cells');
+  Check((d.ParaAt(12).Cell.Col = 1) and (d.CellSpan(12) = 2) and (d.CellSpan(11) = 1), 'the header cell that spans two columns is one cell');
   tb := d.TableProps(11);
   Check((Length(tb.Cols) = 3) and (tb.HeaderRows = 1) and (tb.Cols[0] = 3000), 'widths and header row');
-  Check(d.ParaAt(14).Runs[0].Text = 'a a2', 'paragraphs of a cell are joined');
+  Check(d.ParaAt(13).Runs[0].Text = 'a a2', 'paragraphs of a cell are joined');
   { page break, picture, field link }
-  Check(d.ParaStyle(17).BreakBefore, 'page break');
+  Check(d.ParaStyle(16).BreakBefore, 'page break');
   Check(d.ImageCount = 1, 'picture');
-  Check(d.ParaAt(19).Runs[0].Fmt.Link = 'http://field.example/', 'link made by a field');
+  Check(d.ParaAt(18).Runs[0].Fmt.Link = 'http://field.example/', 'link made by a field');
   { header and footer }
   Check(d.Header.PlainText = 'Running head', 'header');
   Check((d.HeaderFirst <> nil) and (d.HeaderFirst.PlainText = 'First page head'), 'header of the first page');
@@ -98,6 +99,7 @@ begin
   w.Clear;
   ImportDocx(e, 'build/test/roundtrip.docx', w);
   Check(e.ParaCount = d.ParaCount, 'round trip: same number of paragraphs: ' + IntToStr(e.ParaCount));
+  Check((e.CellSpan(12) = 2) and (e.CellSpan(11) = 1), 'round trip: the merged cell');
   Check(e.PlainText = d.PlainText, 'round trip: same text');
   Check(e.ParaStyleName(0) = 'Heading 1', 'round trip: styles');
   Check((e.ParaStyle(6).ListKind = lkBullet) and (e.ParaStyle(6).ListLevel = 1) and (e.ParaStyle(7).ListKind = lkNumber), 'round trip: lists');
@@ -107,7 +109,7 @@ begin
   Check((e.ParaAt(2).Runs[1].Fmt.Link = 'http://example.org/') and (e.ParaAt(2).Runs[3].Fmt.Link = '#target') and (e.ParaAt(3).Bookmark = 'target'), 'round trip: links and bookmark');
   Check((e.ParaAt(1).Runs[5].Fmt.Props.SizeHalfPt = 40) and (e.ParaAt(1).Runs[5].Fmt.Props.Color = $FF0000), 'round trip: direct formatting');
   Check((e.ParaAt(11).Cell.Table > 0) and (e.TableProps(11).HeaderRows = 1) and (Length(e.TableProps(11).Cols) = 3) and (e.TableProps(11).Cols[1] = 2000), 'round trip: table');
-  Check(e.ParaStyle(17).BreakBefore and (e.ImageCount = 1), 'round trip: page break and picture');
+  Check(e.ParaStyle(16).BreakBefore and (e.ImageCount = 1), 'round trip: page break and picture');
   Check((e.PageSetup.Width = 11906) and (e.PageSetup.MarginLeft = 1200) and e.PageSetup.DifferentFirst, 'round trip: page setup');
   Check((e.Header.PlainText = 'Running head') and (e.HeaderFirst.PlainText = 'First page head') and (e.Footer.PlainText = 'Page # of #'), 'round trip: header and footer');
   e.FindStyle('Normal', k);

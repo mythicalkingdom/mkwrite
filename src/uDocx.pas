@@ -78,9 +78,11 @@ type
     ListStart: Integer;                      { > 0 on the first item of a numbered list }
     Bookmark: string;
     CellEnd, RowEnd, RowHead: Boolean;
+    ColSpan: Integer;                        { on the first cell of a merged cell: the columns it covers (the cells after it are blank) }
     ColW: array of Integer;                  { on the last cell of the first row: the column widths }
   end;
   TParList = array of TPar;
+  TMergeRec = record MR, MC, MN: Integer; end;
 
   TFld = record
     Instr: string;
@@ -1234,6 +1236,7 @@ begin
           cp.Kind := lkNone;
           cp.CellEnd := True;
           cp.RowEnd := False;
+          cp.ColSpan := span;
           cp.Bookmark := '';
           SetLength(Out, Length(Out) + 1);
           Out[High(Out)] := cp;
@@ -1401,10 +1404,11 @@ var
   rowCells: array of Integer;
   firstOfTbl, tblRows, tblCols, tblHead: array of Integer;
   tblW: array of array of Integer;
+  tblMerge: array of array of TMergeRec;
   widths: array of Integer;
   tp: TTableProps;
   sname: string;
-  maxW, total: Integer;
+  maxW, total, q, n1: Integer;
   pg: TPageSetup;
 begin
   pg := Target.PageSetup;
@@ -1461,11 +1465,17 @@ begin
     SetLength(tblCols, Length(tblCols) + 1); tblCols[High(tblCols)] := cols;
     SetLength(tblHead, Length(tblHead) + 1); tblHead[High(tblHead)] := nt;
     SetLength(tblW, Length(tblW) + 1); tblW[High(tblW)] := widths;
+    SetLength(tblMerge, Length(tblMerge) + 1); tblMerge[High(tblMerge)] := nil;
     j := a;
     for r := 0 to High(rowCells) do
     begin
       for c := 0 to rowCells[r] - 1 do
       begin
+        if Pars[j].ColSpan > 1 then
+        begin
+          SetLength(tblMerge[High(tblMerge)], Length(tblMerge[High(tblMerge)]) + 1);
+          with tblMerge[High(tblMerge)][High(tblMerge[High(tblMerge)])] do begin MR := r; MC := c; MN := Min(Pars[j].ColSpan, cols - c); end;
+        end;
         SetLength(plan, Length(plan) + 1);
         plan[High(plan)] := Pars[j];
         Inc(j);
@@ -1600,6 +1610,14 @@ begin
           Target.SetTableProps(firstOfTbl[k], tp);
         end;
       end;
+      { merged cells: from the last, so that the places of the ones before do not move }
+      for q := High(tblMerge[k]) downto 0 do
+        with tblMerge[k][q] do
+          if MN > 1 then
+          begin
+            n1 := firstOfTbl[k] + MR * tblCols[k] + MC;
+            Target.TableMerge(n1, n1 + MN - 1);
+          end;
     end;
   Target.ClearUndo;
 end;

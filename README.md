@@ -90,6 +90,8 @@ and a web page, a Word or LibreOffice selection pastes with its bold, italic, co
 
 ### Tables
 
+Table > Merge Cells joins cells of a row into one (select them first), Split Cell undoes it.
+
 The Table menu also sets the width of a column in inches, shades a cell, row, column or the whole table, and selects a row or the
 table.
 

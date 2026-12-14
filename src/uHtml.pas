@@ -541,7 +541,9 @@ begin
     { the paragraphs of this cell }
     cellFirst := i;
     while (i + 1 <= Last) and SameCell(Doc.ParaAt(i + 1).Cell, cur) do Inc(i);
-    if cur.Row < hdr then Put('<th>') else Put('<td>');
+    if cur.Row < hdr then Put('<th') else Put('<td');
+    if cur.Span > 1 then Put(' colspan="' + IntToStr(cur.Span) + '"');
+    Put('>');
     EmitRange(cellFirst, i, True);
     if cur.Row < hdr then Put('</th>') else Put('</td>');
     Inc(i);

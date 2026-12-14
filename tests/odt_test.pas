@@ -545,6 +545,18 @@ begin
   e.Free;
   DeleteFile(fn + 'H.odt');
 
+  { a merged table cell }
+  d.SetPlainText('x');
+  k := d.InsertTable(0, 2, 3);
+  d.InsertText(DocPos(k, 0), 'wide', EmptyFormat);
+  d.TableMerge(k, k);
+  SaveOdt(d, fn + 'M.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'M.odt', warns);
+  Check((e.CellSpan(k) = 2) and (e.ParaText(k) = 'wide') and (e.ParaAt(k + 1).Cell.Col = 2) and (Length(e.TableProps(k).Cols) = 3), 'a merged cell comes back from ODT');
+  e.Free;
+  DeleteFile(fn + 'M.odt');
+
   { footnotes }
   d.SetPlainText('First'#10'Second');
   d.InsertNote(DocPos(0, 5), 'About the first');
