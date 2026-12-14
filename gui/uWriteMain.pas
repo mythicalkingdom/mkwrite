@@ -1318,6 +1318,8 @@ begin
     end;
   end;
   FView.NewDocument;
+  { without saved startup defaults a new document has the Bible Quote and Dictionary Entry styles ready, with their parts }
+  FView.Doc.EnsureSampleStyles;
 end;
 
 { the styles, page setup, default font, header and footer of this document, without its text, are kept for new documents }
