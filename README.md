@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Borders, shading and lines
+
+Style > Borders and Shading... puts lines on any side of the paragraph and a background behind it. Insert > Horizontal Line draws a
+line across the page.
+
 ### Templates
 
 File > New from Template... starts a new document from a Letter, Resume, Report or Meeting Notes, or from a template of your own:

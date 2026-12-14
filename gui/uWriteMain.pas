@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -135,6 +135,7 @@ type
     procedure InsertToc;
     procedure DoPrint(PreviewFirst: Boolean);
     procedure NewFromTemplate;
+    procedure ParaBorders;
     procedure SaveAsTemplate;
     procedure InsertPageNumber;
     procedure SymbolInserted(const S: UnicodeString);
@@ -346,6 +347,7 @@ begin
   Item('Page Break Before', cmPageBreak, VK_RETURN, [ssCtrl]);
   Item('Column Break Before', cmColBreak, VK_RETURN, [ssCtrl, ssShift]);
   Item('Keep with Next Paragraph', cmKeepNext);
+  Item('Borders and Shading...', cmBorders);
   FMenu.AddSep;
   Item('List Options...', cmListOptions);
   Item('Restart Numbering at 1', cmRestartNumbering);
@@ -367,6 +369,7 @@ begin
   Item('Table of Contents...', cmInsertToc);
   Item('Update Table of Contents', cmUpdateToc, VK_F9);
   FMenu.AddSep;
+  Item('Horizontal Line', cmHLine);
   Item('Page Number', cmPageNumber);
   Item('Date', cmDate);
   Item('Time', cmTime);
@@ -495,6 +498,8 @@ begin
         UpdateTitle;
         ViewState(nil);
       end;
+    cmHLine: FView.InsertHorizontalLine;
+    cmBorders: ParaBorders;
     cmNewTemplate: NewFromTemplate;
     cmSaveTemplate: SaveAsTemplate;
     cmClose: CloseTab(FCur);
@@ -1585,6 +1590,16 @@ begin
 end;
 
 { File > New from Template: a new tab that starts as a copy of a built-in or saved template, and is not saved under the template's name }
+procedure TMainForm.ParaBorders;
+var
+  sides: TBorderSides;
+  lc, sh: Cardinal;
+begin
+  CloseFlatPopups;
+  FView.ParaBox(sides, lc, sh);
+  if BorderDialog(Self, sides, lc, sh) then FView.SetParaBox(sides, lc, sh);
+end;
+
 procedure TMainForm.NewFromTemplate;
 var
   items, user: TStringList;

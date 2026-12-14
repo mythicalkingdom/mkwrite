@@ -101,6 +101,21 @@ var
   begin
     for i := 0 to High(Arr) do
     begin
+      if Arr[i].Shade <> 0 then
+      begin
+        C.Brush.Style := bsSolid;
+        C.Brush.Color := RGBToColor((Arr[i].Shade shr 16) and $FF, (Arr[i].Shade shr 8) and $FF, Arr[i].Shade and $FF);
+        C.FillRect(X_(ox + Arr[i].BdL), Y_(oy + Arr[i].Y), X_(ox + Arr[i].BdR), Y_(oy + Arr[i].Y + Arr[i].H));
+        C.Brush.Style := bsClear;
+      end;
+      if Arr[i].Bd <> [] then
+      begin
+        C.Pen.Color := RGBToColor((Arr[i].BdColor shr 16) and $FF, (Arr[i].BdColor shr 8) and $FF, Arr[i].BdColor and $FF);
+        if bsTop in Arr[i].Bd then begin C.MoveTo(X_(ox + Arr[i].BdL), Y_(oy + Arr[i].Y)); C.LineTo(X_(ox + Arr[i].BdR), Y_(oy + Arr[i].Y)); end;
+        if bsBottom in Arr[i].Bd then begin C.MoveTo(X_(ox + Arr[i].BdL), Y_(oy + Arr[i].Y + Arr[i].H)); C.LineTo(X_(ox + Arr[i].BdR), Y_(oy + Arr[i].Y + Arr[i].H)); end;
+        if bsLeft in Arr[i].Bd then begin C.MoveTo(X_(ox + Arr[i].BdL), Y_(oy + Arr[i].Y)); C.LineTo(X_(ox + Arr[i].BdL), Y_(oy + Arr[i].Y + Arr[i].H)); end;
+        if bsRight in Arr[i].Bd then begin C.MoveTo(X_(ox + Arr[i].BdR), Y_(oy + Arr[i].Y)); C.LineTo(X_(ox + Arr[i].BdR), Y_(oy + Arr[i].Y + Arr[i].H)); end;
+      end;
       if Arr[i].Marker <> '' then Text(Arr[i].MarkerAttrs, ox + Arr[i].MarkerX, oy + Arr[i].Y + Arr[i].Asc, Arr[i].Marker);
       for n := 0 to High(Arr[i].Segs) do
       begin

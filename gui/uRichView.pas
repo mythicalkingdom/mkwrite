@@ -192,6 +192,7 @@ type
     procedure ToggleScript(f: TFontFlag);        { ffSuper or ffSub: on, off, or the other one off }
     procedure ApplyMod(const m: TCharProps; Drop: TCharFields = []);
     procedure SetTextColor(AColor: Integer);      { $RRGGBB, -1 = automatic (the color of the style) }
+    procedure DrawBorders(B: TBGRABitmap; const L: TLine; x1, y1, x2, y2: Integer);
     procedure SetHighlight(AColor: Integer);      { $RRGGBB, -1 = none }
     procedure SetAlign(a: TParaAlign);
     { the ruler: where the text area is on the screen, and the indents and tab stops of the caret's paragraph }
@@ -252,6 +253,10 @@ type
     function SelectionDoc: TRichDoc;
     procedure TogglePageBreakBefore;
     procedure ToggleColumnBreakBefore;
+    { lines round and a background behind the selected paragraphs; no sides and no shade takes them away }
+    procedure SetParaBox(Sides: TBorderSides; LineColor, Shade: Cardinal);
+    procedure ParaBox(out Sides: TBorderSides; out LineColor, Shade: Cardinal);
+    procedure InsertHorizontalLine;
     procedure ToggleKeepWithNext;
     function UpdateStyleFromSelection: string;      { see TRichDoc.UpdateStyleFromSelection; returns what happened }
     procedure InsertField(Kind: TFieldKind);
@@ -424,6 +429,20 @@ begin
   B.StretchPutImage(Rect(x, y, x + w, y + h), src, dmDrawWithTransparency);
 end;
 
+{ the lines of a paragraph's box that belong to this line: x1, y1 to x2, y2 are its corners in bitmap pixels }
+procedure TRichView.DrawBorders(B: TBGRABitmap; const L: TLine; x1, y1, x2, y2: Integer);
+var
+  c: TBGRAPixel;
+  w: Integer;
+begin
+  c := BGRA((L.BdColor shr 16) and $FF, (L.BdColor shr 8) and $FF, L.BdColor and $FF);
+  w := Max(1, Zs(1));
+  if bsTop in L.Bd then B.FillRect(x1, y1, x2, y1 + w, c, dmSet);
+  if bsBottom in L.Bd then B.FillRect(x1, y2 - w, x2, y2, c, dmSet);
+  if bsLeft in L.Bd then B.FillRect(x1, y1, x1 + w, y2, c, dmSet);
+  if bsRight in L.Bd then B.FillRect(x2 - w, y1, x2, y2, c, dmSet);
+end;
+
 procedure TRichView.DrawLines(B: TBGRABitmap; const Arr: TLineArray; ox, oy: Integer);
 var
   i, n, asc, dsc: Integer;
@@ -431,6 +450,13 @@ var
 begin
   for i := 0 to High(Arr) do
   begin
+    if (Arr[i].Shade <> 0) or (Arr[i].Bd <> []) then
+    begin
+      if Arr[i].Shade <> 0 then
+        B.FillRect(Zs(ox + Arr[i].BdL), Zs(oy + Arr[i].Y), Zs(ox + Arr[i].BdR), Zs(oy + Arr[i].Y + Arr[i].H),
+          BGRA((Arr[i].Shade shr 16) and $FF, (Arr[i].Shade shr 8) and $FF, Arr[i].Shade and $FF), dmSet);
+      DrawBorders(B, Arr[i], Zs(ox + Arr[i].BdL), Zs(oy + Arr[i].Y), Zs(ox + Arr[i].BdR), Zs(oy + Arr[i].Y + Arr[i].H));
+    end;
     if Arr[i].Marker <> '' then
     begin
       BmpFont(B, Arr[i].MarkerAttrs, FZ);
@@ -982,6 +1008,13 @@ begin
     ly := LineTop(L) - FScrollY;
     if ly + L.H < 0 then Continue;
     if ly > VH then Break;
+    if (L.Shade <> 0) or (L.Bd <> []) then
+    begin
+      if L.Shade <> 0 then
+        FBmp.FillRect(Zs(pl + L.BdL), Zs(ly), Zs(pl + L.BdR), Zs(ly + L.H),
+          BGRA((L.Shade shr 16) and $FF, (L.Shade shr 8) and $FF, L.Shade and $FF), dmSet);
+      DrawBorders(FBmp, L, Zs(pl + L.BdL), Zs(ly), Zs(pl + L.BdR), Zs(ly + L.H));
+    end;
     if sel and not L.Repeated and (FDoc.Compare(DocPos(L.Para, L.EndOff), sa) >= 0) and (FDoc.Compare(DocPos(L.Para, L.StartOff), sb) <= 0)
        and not ((FDoc.Compare(DocPos(L.Para, L.EndOff), sa) = 0) and (L.EndOff > L.StartOff)) then
     begin
@@ -1765,6 +1798,61 @@ begin
   m.Has := [pfBreak];
   m.V.BreakBefore := on;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
+procedure TRichView.SetParaBox(Sides: TBorderSides; LineColor, Shade: Cardinal);
+var
+  m: TParaProps;
+begin
+  FTyping := False;
+  m := Default(TParaProps);
+  m.Has := [];
+  if Sides <> [] then begin Include(m.Has, pfBorder); m.V.Borders := Sides; m.V.BorderColor := LineColor; end;
+  if Shade <> 0 then begin Include(m.Has, pfShade); m.V.Shade := Shade; end;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m, [pfBorder, pfShade] - m.Has);
+  StateChanged;
+end;
+
+procedure TRichView.ParaBox(out Sides: TBorderSides; out LineColor, Shade: Cardinal);
+var
+  st: TParaStyle;
+begin
+  st := FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para));
+  Sides := st.Borders;
+  LineColor := st.BorderColor;
+  Shade := st.Shade;
+end;
+
+{ a line across the page: an empty paragraph with a line under it; the caret goes on to a plain paragraph after it }
+procedure TRichView.InsertHorizontalLine;
+var
+  p: Integer;
+  m: TParaProps;
+begin
+  FTyping := False;
+  FDoc.BeginGroup;
+  try
+    if HasSel then DeleteSel;
+    p := FCaret.Para;
+    if FDoc.ParaLength(p) > 0 then
+    begin
+      FCaret := FDoc.InsertText(DocPos(p, FDoc.ParaLength(p)), #10, EmptyFormat);
+      Inc(p);
+    end;
+    FCaret := FDoc.InsertText(DocPos(p, 0), #10, EmptyFormat);
+    m := Default(TParaProps);
+    m.Has := [pfBorder];
+    m.V.Borders := [bsBottom];
+    m.V.BorderColor := $808080;
+    FDoc.ApplyPara(p, p, m, [pfShade]);
+    FDoc.ApplyPara(p + 1, p + 1, Default(TParaProps), [pfBorder, pfShade]);
+    FCaret := DocPos(p + 1, 0);
+    FAnchor := FCaret;
+  finally
+    FDoc.EndGroup;
+  end;
+  CaretMoved;
   StateChanged;
 end;
 

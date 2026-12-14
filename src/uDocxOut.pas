@@ -195,7 +195,7 @@ end;
 { the inside of <w:pPr> after the style: keep, page break, list, spacing, indent, alignment }
 function PPrInner(const P: TParaProps; const NumPr: string; Outline: Integer): string;
 var
-  s, lead: string;
+  s, lead, bc: string;
   i: Integer;
 begin
   Result := '';
@@ -204,6 +204,18 @@ begin
   if pfBreak in P.Has then
     if P.V.BreakBefore then Result := Result + '<w:pageBreakBefore/>' else Result := Result + '<w:pageBreakBefore w:val="0"/>';
   Result := Result + NumPr;
+  if pfBorder in P.Has then
+  begin
+    bc := IntToHex(P.V.BorderColor and $FFFFFF, 6);
+    Result := Result + '<w:pBdr>';
+    if bsTop in P.V.Borders then Result := Result + '<w:top w:val="single" w:sz="6" w:space="1" w:color="' + bc + '"/>';
+    if bsLeft in P.V.Borders then Result := Result + '<w:left w:val="single" w:sz="6" w:space="4" w:color="' + bc + '"/>';
+    if bsBottom in P.V.Borders then Result := Result + '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="' + bc + '"/>';
+    if bsRight in P.V.Borders then Result := Result + '<w:right w:val="single" w:sz="6" w:space="4" w:color="' + bc + '"/>';
+    Result := Result + '</w:pBdr>';
+  end;
+  if (pfShade in P.Has) and (P.V.Shade <> 0) then
+    Result := Result + '<w:shd w:val="clear" w:color="auto" w:fill="' + IntToHex(P.V.Shade and $FFFFFF, 6) + '"/>';
   if pfTabs in P.Has then
   begin
     if Length(P.V.Tabs) = 0 then

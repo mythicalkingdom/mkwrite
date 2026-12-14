@@ -184,6 +184,25 @@ begin
   d.Free;
   e.Free;
 
+  { borders and shading }
+  d := TRichDoc.Create;
+  d.SetPlainText('boxed'#10'plain');
+  tpr := Default(TParaProps);
+  tpr.Has := [pfBorder, pfShade];
+  tpr.V.Borders := [bsTop, bsBottom, bsRight];
+  tpr.V.BorderColor := $C00000;
+  tpr.V.Shade := HighlightOn or $FFF8C8;
+  d.ApplyPara(0, 0, tpr);
+  SaveDocx(d, 'build/test/bd.docx');
+  e := TRichDoc.Create;
+  ImportDocx(e, 'build/test/bd.docx', w);
+  Check(e.ParaStyle(0).Borders = [bsTop, bsBottom, bsRight], 'borders come back from DOCX');
+  Check(e.ParaStyle(0).BorderColor = $C00000, 'and their colour');
+  Check((e.ParaStyle(0).Shade and $FFFFFF) = $FFF8C8, 'and the shading');
+  Check((e.ParaStyle(1).Borders = []) and (e.ParaStyle(1).Shade = 0), 'the other paragraph has none');
+  d.Free;
+  e.Free;
+
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);
 end.

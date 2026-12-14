@@ -47,6 +47,9 @@ type
     MarkerAttrs: TCharAttrs;
     MarkerX: Integer;            { from the left edge of the page }
     BoxL, BoxR: Integer;         { the horizontal room of the line from the page's left edge: the text area, or a table cell }
+    BdL, BdR: Integer;           { the box of a paragraph with borders or shading: its left and right edge from the page's left edge }
+    Bd: TBorderSides;            { the border lines to draw with this line: top and bottom only on the first and last line of the paragraph }
+    BdColor, Shade: Cardinal;    { Shade 0 = none }
     InCell: Boolean;             { the line is in a table cell: CellBox is its index in Boxes }
     CellBox: Integer;
     Repeated: Boolean;           { a copy of a header row at the top of a page the table continues on; the lines of the real row come first }
@@ -191,7 +194,7 @@ var
   nAtoms, ai, j, k, base, ws, we: Integer;
   a: TAtom;
   R: TRun;
-  pct: Integer;
+  pct, bpad: Integer;
   marker: UnicodeString;
   markerX, lvl: Integer;
   mAttrs: TCharAttrs;
@@ -540,7 +543,9 @@ begin
   st := FDoc.ParaStyle(i);
   pct := st.LinePercent;
   if pct < 50 then pct := 100;
-  indentL := TwipsToPx(st.LeftIndent);
+  bpad := 0;
+  if (st.Borders <> []) or (st.Shade <> 0) then bpad := 5;       { the text keeps off its lines and shading }
+  indentL := TwipsToPx(st.LeftIndent) + bpad;
   firstL := TwipsToPx(st.FirstIndent);
   marker := '';
   if st.ListKind = lkNone then
@@ -579,7 +584,7 @@ begin
     k := FMeasure.Width(mAttrs, marker);
     if k + 4 > TwipsToPx(ListIndent) then markerX := FOrgX + indentL - k - 4;
   end;
-  avail := FColW - indentL - TwipsToPx(st.RightIndent);
+  avail := FColW - indentL - TwipsToPx(st.RightIndent) - bpad;
   if avail < 40 then avail := 40;
   firstLine := True;
   cur := nil;
@@ -751,6 +756,26 @@ begin
     Inc(ai);
   end;
   Flush(True);
+  if bpad > 0 then
+  begin
+    { the box round the paragraph: every line knows it; the first and last are taller by the room inside the lines }
+    for k := 0 to High(Lines) do
+    begin
+      Lines[k].BdL := FOrgX + TwipsToPx(st.LeftIndent);
+      Lines[k].BdR := FOrgX + FColW - TwipsToPx(st.RightIndent);
+      Lines[k].Bd := st.Borders - [bsTop, bsBottom];
+      Lines[k].BdColor := st.BorderColor;
+      Lines[k].Shade := st.Shade;
+    end;
+    if High(Lines) >= 0 then
+    begin
+      if bsTop in st.Borders then Include(Lines[0].Bd, bsTop);
+      if bsBottom in st.Borders then Include(Lines[High(Lines)].Bd, bsBottom);
+      Inc(Lines[0].H, bpad);
+      Inc(Lines[0].Asc, bpad);
+      Inc(Lines[High(Lines)].H, bpad);
+    end;
+  end;
   if (flSide <> iwInline) and not FUseCarry then
   begin
     FFloat.Active := True;
@@ -1091,6 +1116,8 @@ begin
       Inc(Lines[k].X0, FColOff);
       Inc(Lines[k].BoxL, FColOff);
       Inc(Lines[k].BoxR, FColOff);
+      Inc(Lines[k].BdL, FColOff);
+      Inc(Lines[k].BdR, FColOff);
       Inc(Lines[k].MarkerX, FColOff);
       if (k = 0) and FFloat.Active then
       begin
@@ -1221,6 +1248,8 @@ var
         L.Page := FPage;
         L.Column := FColIdx;
         Inc(L.X0, FColOff);
+        Inc(L.BdL, FColOff);
+        Inc(L.BdR, FColOff);
         Inc(L.MarkerX, FColOff);
         L.Y := FCurY + pad + L.Y;
         L.InCell := True;

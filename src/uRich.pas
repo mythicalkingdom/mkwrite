@@ -61,6 +61,8 @@ const
 
 type
   TParaAlign = (pgLeft, pgCenter, pgRight, pgJustify);
+  TBorderSide = (bsTop, bsBottom, bsLeft, bsRight);
+  TBorderSides = set of TBorderSide;
 
   { a paragraph can be an item of a list: bulleted or numbered, nested up to MaxListLevel. The marker (bullet or
     number) is not text; the layout works it out from the paragraphs before. Items that follow each other form a list;
@@ -88,6 +90,9 @@ type
     LinePercent: Integer;                            { 100 = single }
     BreakBefore: Boolean;                            { start a new page }
     ColBreak: Boolean;                               { start a new column (or the next page after the last column) }
+    Borders: TBorderSides;                           { lines around the paragraph }
+    BorderColor: Cardinal;                           { $RRGGBB }
+    Shade: Cardinal;                                 { the background: 0 = none, else HighlightOn or $RRGGBB }
     KeepNext: Boolean;                               { stay on the same page as the next paragraph or table or picture line }
     ListKind: TListKind;
     ListLevel: Integer;                              { 0 .. MaxListLevel }
@@ -98,7 +103,7 @@ type
     Tabs: TTabArray;                                 { sorted by Pos; a paragraph that sets tabs replaces those of its style }
   end;
 
-  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart, pfTabs, pfColBreak);
+  TParaField = (pfAlign, pfLeft, pfFirst, pfRight, pfBefore, pfAfter, pfLine, pfBreak, pfList, pfKeep, pfListFmt, pfListStart, pfTabs, pfColBreak, pfBorder, pfShade);
   TParaFields = set of TParaField;
 
   TParaProps = record
@@ -636,6 +641,8 @@ begin
   if (pfList in a.Has) and ((a.V.ListKind <> b.V.ListKind) or (a.V.ListLevel <> b.V.ListLevel)) then Exit;
   if (pfListFmt in a.Has) and ((a.V.ListFormat <> b.V.ListFormat) or (a.V.ListBullet <> b.V.ListBullet)) then Exit;
   if (pfListStart in a.Has) and (a.V.ListStart <> b.V.ListStart) then Exit;
+  if (pfBorder in a.Has) and ((a.V.Borders <> b.V.Borders) or (a.V.BorderColor <> b.V.BorderColor)) then Exit;
+  if (pfShade in a.Has) and (a.V.Shade <> b.V.Shade) then Exit;
   if (pfTabs in a.Has) and not TabsEqual(a.V.Tabs, b.V.Tabs) then Exit;
   Result := True;
 end;
@@ -771,6 +778,8 @@ begin
   if pfList in over.Has then begin Result.V.ListKind := over.V.ListKind; Result.V.ListLevel := over.V.ListLevel; end;
   if pfListFmt in over.Has then begin Result.V.ListFormat := over.V.ListFormat; Result.V.ListBullet := over.V.ListBullet; end;
   if pfListStart in over.Has then Result.V.ListStart := over.V.ListStart;
+  if pfBorder in over.Has then begin Result.V.Borders := over.V.Borders; Result.V.BorderColor := over.V.BorderColor; end;
+  if pfShade in over.Has then Result.V.Shade := over.V.Shade;
   if pfTabs in over.Has then Result.V.Tabs := over.V.Tabs;
   Result.Has := Result.Has + over.Has;
 end;
@@ -804,6 +813,8 @@ begin
   if pfList in p.Has then begin s.ListKind := p.V.ListKind; s.ListLevel := p.V.ListLevel; end;
   if pfListFmt in p.Has then begin s.ListFormat := p.V.ListFormat; s.ListBullet := p.V.ListBullet; end;
   if pfListStart in p.Has then s.ListStart := p.V.ListStart;
+  if pfBorder in p.Has then begin s.Borders := p.V.Borders; s.BorderColor := p.V.BorderColor; end;
+  if pfShade in p.Has then s.Shade := p.V.Shade;
   if pfTabs in p.Has then s.Tabs := p.V.Tabs;
 end;
 

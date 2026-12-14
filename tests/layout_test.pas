@@ -621,6 +621,21 @@ begin
   { the caret sits after the tab }
   Check(L.XOfPos(L.Lines[0], 41) = L.Lines[0].Segs[2].X, 'the position after a tab is where the text after it starts');
 
+  { a paragraph with a border and shading: its lines know the box; the first and last are taller by the room inside }
+  d.SetPlainText('plain'#10'boxed'#10'after');
+  tp := Default(TParaProps);
+  tp.Has := [pfBorder, pfShade];
+  tp.V.Borders := [bsTop, bsBottom, bsLeft];
+  tp.V.BorderColor := $FF0000;
+  tp.V.Shade := HighlightOn or $EEEEEE;
+  d.ApplyPara(1, 1, tp);
+  L.Run;
+  Check((L.Lines[1].Bd = [bsTop, bsBottom, bsLeft]) and (L.Lines[1].Shade <> 0), 'a one line paragraph has all its lines');
+  Check(L.Lines[1].H > L.Lines[0].H + 6, 'and is taller than a plain line: ' + IntToStr(L.Lines[1].H) + ' / ' + IntToStr(L.Lines[0].H));
+  Check((L.Lines[0].Bd = []) and (L.Lines[2].Bd = []) and (L.Lines[2].Shade = 0), 'the others have none');
+  Check((L.Lines[1].BdL = L.MarginL) and (L.Lines[1].X0 > L.Lines[1].BdL), 'the text is inside the box');
+  d.ApplyPara(1, 1, Default(TParaProps), [pfBorder, pfShade]);
+
   { text columns: the text fills the first column to the bottom, then the second, then the next page }
   d.SetPlainText(Words(3000));
   d.ApplyPara(0, 0, ParaAlign(pgLeft));

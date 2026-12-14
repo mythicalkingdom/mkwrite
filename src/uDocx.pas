@@ -44,6 +44,7 @@ type
     Align: Integer;                          { Unset or Ord(TParaAlign) }
     Left, Right, First, Before, After, Line: Integer;
     Keep, Break, ColBreak: Integer;          { -1 not set }
+    Bd, BdColor, Shd: Integer;               { borders: a set of TBorderSide as bits, -1 not set; the line colour; the background, -1 none }
     NumId, Ilvl: Integer;                    { Unset }
     Tabs: TTabArray;                         { stops set here }
     Clears: array of Integer;                { positions cleared here (w:tab w:val="clear") }
@@ -294,7 +295,7 @@ begin
   P := Default(TPFmt);
   P.Align := Unset;
   P.Left := Unset; P.Right := Unset; P.First := Unset; P.Before := Unset; P.After := Unset; P.Line := Unset;
-  P.Keep := -1; P.Break := -1; P.ColBreak := -1;
+  P.Keep := -1; P.Break := -1; P.ColBreak := -1; P.Bd := -1; P.BdColor := 0; P.Shd := -1;
   P.NumId := Unset; P.Ilvl := Unset;
   P.Tabs := nil; P.Clears := nil;
 end;
@@ -327,6 +328,8 @@ begin
   if O.Keep >= 0 then P.Keep := O.Keep;
   if O.Break >= 0 then P.Break := O.Break;
   if O.ColBreak >= 0 then P.ColBreak := O.ColBreak;
+  if O.Bd >= 0 then begin P.Bd := O.Bd; P.BdColor := O.BdColor; end;
+  if O.Shd >= 0 then P.Shd := O.Shd;
   if O.NumId <> Unset then P.NumId := O.NumId;
   if O.Ilvl <> Unset then P.Ilvl := O.Ilvl;
   { tab stops add up through the style chain; a clear removes one set further down }
@@ -606,6 +609,29 @@ begin
         end;
         x := x.NextSibling;
       end;
+    end
+    else if t = 'pBdr' then
+    begin
+      P.Bd := 0;
+      x := c.FirstChild;
+      while x <> nil do
+      begin
+        v := LowerCase(Av(x, 'val'));
+        if (v <> '') and (v <> 'nil') and (v <> 'none') then
+        begin
+          if x.NodeName = 'w:top' then P.Bd := P.Bd or 1
+          else if x.NodeName = 'w:bottom' then P.Bd := P.Bd or 2
+          else if x.NodeName = 'w:left' then P.Bd := P.Bd or 4
+          else if x.NodeName = 'w:right' then P.Bd := P.Bd or 8;
+          if HexColor(Av(x, 'color')) >= 0 then P.BdColor := HexColor(Av(x, 'color'));
+        end;
+        x := x.NextSibling;
+      end;
+      if P.Bd = 0 then P.Bd := -1;
+    end
+    else if t = 'shd' then
+    begin
+      if (HexColor(Av(c, 'fill')) >= 0) and (HexColor(Av(c, 'fill')) <> $FFFFFF) then P.Shd := HexColor(Av(c, 'fill'));
     end
     else if t = 'keepNext' then P.Keep := IsOn(c)
     else if t = 'pageBreakBefore' then P.Break := IsOn(c)
@@ -1482,6 +1508,17 @@ begin
       if Length(p.P.Tabs) > 0 then begin Include(pr.Has, pfTabs); pr.V.Tabs := Copy(p.P.Tabs); end;
       if p.P.Break = 1 then begin Include(pr.Has, pfBreak); pr.V.BreakBefore := True; end;
       if p.P.ColBreak = 1 then begin Include(pr.Has, pfColBreak); pr.V.ColBreak := True; end;
+      if p.P.Bd > 0 then
+      begin
+        Include(pr.Has, pfBorder);
+        pr.V.Borders := [];
+        if p.P.Bd and 1 <> 0 then Include(pr.V.Borders, bsTop);
+        if p.P.Bd and 2 <> 0 then Include(pr.V.Borders, bsBottom);
+        if p.P.Bd and 4 <> 0 then Include(pr.V.Borders, bsLeft);
+        if p.P.Bd and 8 <> 0 then Include(pr.V.Borders, bsRight);
+        pr.V.BorderColor := p.P.BdColor;
+      end;
+      if p.P.Shd >= 0 then begin Include(pr.Has, pfShade); pr.V.Shade := HighlightOn or Cardinal(p.P.Shd); end;
       if p.P.Keep = 1 then begin Include(pr.Has, pfKeep); pr.V.KeepNext := True; end;
       if level > 0 then
       begin

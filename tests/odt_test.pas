@@ -47,6 +47,8 @@ begin
   if pfLine in p.Has then Result += ' line=' + IntToStr(p.V.LinePercent);
   if pfBreak in p.Has then Result += ' break=' + BoolToStr(p.V.BreakBefore, True);
   if pfColBreak in p.Has then Result += ' colbreak=' + BoolToStr(p.V.ColBreak, True);
+  if pfBorder in p.Has then Result += ' border=' + BoolToStr(bsTop in p.V.Borders, True) + BoolToStr(bsBottom in p.V.Borders, True) + BoolToStr(bsLeft in p.V.Borders, True) + BoolToStr(bsRight in p.V.Borders, True) + '/' + IntToHex(p.V.BorderColor, 6);
+  if pfShade in p.Has then Result += ' shade=' + IntToHex(p.V.Shade, 8);
   if pfKeep in p.Has then Result += ' keep=' + BoolToStr(p.V.KeepNext, True);
   if pfList in p.Has then Result += ' list=' + IntToStr(Ord(p.V.ListKind)) + '/' + IntToStr(p.V.ListLevel);
   if pfListFmt in p.Has then Result += ' fmt=' + IntToStr(Ord(p.V.ListFormat)) + '/' + IntToHex(Ord(p.V.ListBullet), 4);
@@ -189,6 +191,8 @@ begin
     d.ApplyPara(3, 3, pr);
     pr := Default(TParaProps); pr.Has := [pfColBreak]; pr.V.ColBreak := True;
     d.ApplyPara(4, 4, pr);
+    pr := Default(TParaProps); pr.Has := [pfBorder, pfShade]; pr.V.Borders := [bsTop, bsLeft]; pr.V.BorderColor := $C00000; pr.V.Shade := HighlightOn or $FFF8C8;
+    d.ApplyPara(5, 5, pr);
     pg := d.PageSetup;
     pg.HeaderDistance := 360; pg.FooterDistance := 500; pg.MarginBottom := 1000;
     d.PageSetup := pg;

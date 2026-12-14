@@ -193,6 +193,8 @@ end;
 function TExporter.ParaCss(const P: TParaProps; InList: Boolean): string;
 const
   Al: array[TParaAlign] of string = ('left', 'center', 'right', 'justify');
+var
+  bc: string;
 begin
   Result := '';
   if pfAlign in P.Has then Result := Result + 'text-align:' + Al[P.V.Align] + ';';
@@ -204,6 +206,16 @@ begin
   if pfLine in P.Has then Result := Result + 'line-height:' + Num(P.V.LinePercent / 100, 2) + ';';
   if (pfBreak in P.Has) and P.V.BreakBefore then Result := Result + 'break-before:page;'
   else if (pfColBreak in P.Has) and P.V.ColBreak then Result := Result + 'break-before:column;';
+  if pfBorder in P.Has then
+  begin
+    bc := '1px solid #' + LowerCase(IntToHex(P.V.BorderColor and $FFFFFF, 6)) + ';';
+    if bsTop in P.V.Borders then Result := Result + 'border-top:' + bc;
+    if bsBottom in P.V.Borders then Result := Result + 'border-bottom:' + bc;
+    if bsLeft in P.V.Borders then Result := Result + 'border-left:' + bc;
+    if bsRight in P.V.Borders then Result := Result + 'border-right:' + bc;
+    if P.V.Borders <> [] then Result := Result + 'padding:3px 5px;';
+  end;
+  if (pfShade in P.Has) and (P.V.Shade <> 0) then Result := Result + 'background-color:#' + LowerCase(IntToHex(P.V.Shade and $FFFFFF, 6)) + ';';
   if (pfKeep in P.Has) and P.V.KeepNext then Result := Result + 'break-after:avoid;';
 end;
 

@@ -261,6 +261,20 @@ var
 begin
   for i := 0 to High(Arr) do
   begin
+    if Arr[i].Shade <> 0 then
+    begin
+      FPage.SetColor(Arr[i].Shade and $FFFFFF, False);
+      FPage.DrawRect((ox + Arr[i].BdL) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, (Arr[i].BdR - Arr[i].BdL) * PxToPt, Arr[i].H * PxToPt,
+        0, True, False);
+    end;
+    if Arr[i].Bd <> [] then
+    begin
+      FPage.SetColor(Arr[i].BdColor and $FFFFFF, True);
+      if bsTop in Arr[i].Bd then FPage.DrawLine((ox + Arr[i].BdL) * PxToPt, (oy + Arr[i].Y) * PxToPt, (ox + Arr[i].BdR) * PxToPt, (oy + Arr[i].Y) * PxToPt, 0.75);
+      if bsBottom in Arr[i].Bd then FPage.DrawLine((ox + Arr[i].BdL) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, (ox + Arr[i].BdR) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, 0.75);
+      if bsLeft in Arr[i].Bd then FPage.DrawLine((ox + Arr[i].BdL) * PxToPt, (oy + Arr[i].Y) * PxToPt, (ox + Arr[i].BdL) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, 0.75);
+      if bsRight in Arr[i].Bd then FPage.DrawLine((ox + Arr[i].BdR) * PxToPt, (oy + Arr[i].Y) * PxToPt, (ox + Arr[i].BdR) * PxToPt, (oy + Arr[i].Y + Arr[i].H) * PxToPt, 0.75);
+    end;
     if Arr[i].Marker <> '' then
     begin
       FPage.SetFont(FontIndex(Arr[i].MarkerAttrs), PdfPoints(Arr[i].MarkerAttrs));

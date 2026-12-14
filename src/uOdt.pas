@@ -211,10 +211,15 @@ begin
   end;
 end;
 
+const
+  BorderAttr: array[TBorderSide] of string = ('top', 'bottom', 'left', 'right');
+
 procedure WriteParaProps(doc: TXMLDocument; parent: TDOMElement; const p: TParaProps);
 const
   Al: array[TParaAlign] of string = ('start', 'center', 'end', 'justify');
 var
+  bd: UnicodeString;
+  bs: TBorderSide;
   e, ts: TDOMElement;
   i, pos: Integer;
 begin
@@ -234,6 +239,13 @@ begin
     else if (pfColBreak in p.Has) and p.V.ColBreak then e.SetAttribute('fo:break-before', 'column')
     else e.SetAttribute('fo:break-before', 'auto')
   else if (pfColBreak in p.Has) and p.V.ColBreak then e.SetAttribute('fo:break-before', 'column');
+  if pfBorder in p.Has then
+  begin
+    bd := W('0.75pt solid #' + LowerCase(IntToHex(p.V.BorderColor and $FFFFFF, 6)));
+    for bs := Low(TBorderSide) to High(TBorderSide) do
+      if bs in p.V.Borders then e.SetAttribute('fo:border-' + BorderAttr[bs], bd) else e.SetAttribute('fo:border-' + BorderAttr[bs], 'none');
+  end;
+  if (pfShade in p.Has) and (p.V.Shade <> 0) then e.SetAttribute('fo:background-color', W('#' + LowerCase(IntToHex(p.V.Shade and $FFFFFF, 6))));
   if pfTabs in p.Has then
   begin
     { tab stops: ODF measures them from the left indent of the paragraph; an empty list takes the style's stops away }
@@ -1323,7 +1335,11 @@ var
   function ReadPara(pp: TDOMElement): TParaProps;
   var
     v, v2: string;
-    tw, pc: Integer;
+    tw, pc, k: Integer;
+    c: DWord;
+    bs: TBorderSide;
+    bsides: TBorderSides;
+    bcol: Cardinal;
     ts: TDOMElement;
     tn: TDOMNode;
   begin
@@ -1354,6 +1370,23 @@ var
     if (v2 = 'always') or (v2 = 'auto') then begin Include(Result.Has, pfKeep); Result.V.KeepNext := v2 = 'always'; end;
     if (v = 'page') or (v = 'auto') then begin Include(Result.Has, pfBreak); Result.V.BreakBefore := v = 'page'; end;
     if v = 'column' then begin Include(Result.Has, pfColBreak); Result.V.ColBreak := True; end;
+    { lines round the paragraph: "0.75pt solid #000000" for a side, or one value for all }
+    bsides := [];
+    bcol := 0;
+    for bs := Low(TBorderSide) to High(TBorderSide) do
+    begin
+      v := Attr(pp, 'fo:border-' + BorderAttr[bs]);
+      if v = '' then v := Attr(pp, 'fo:border');
+      if (v <> '') and (v <> 'none') then
+      begin
+        Include(bsides, bs);
+        k := Pos('#', v);
+        if (k > 0) and (Length(v) >= k + 6) and TryStrToDWord('$' + Copy(v, k + 1, 6), c) then bcol := c;
+      end;
+    end;
+    if bsides <> [] then begin Include(Result.Has, pfBorder); Result.V.Borders := bsides; Result.V.BorderColor := bcol; end;
+    v := Attr(pp, 'fo:background-color');
+    if (Length(v) = 7) and (v[1] = '#') and TryStrToDWord('$' + Copy(v, 2, 6), c) then begin Include(Result.Has, pfShade); Result.V.Shade := HighlightOn or c; end;
     ts := ChildEl(pp, 'style:tab-stops');
     if ts <> nil then
     begin

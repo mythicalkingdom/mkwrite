@@ -47,7 +47,12 @@ merge, equations, macros, live fields).
    dash and at the start of a paragraph, else closes (an apostrophe is a closing single quote); `--` becomes an em dash. View >
    Smart Quotes and Dashes turns it off (setting `smart`, on by default). Only typing is changed, never pasted or loaded text. Still open: `...` to
    an ellipsis, " - " to an en dash, fractions, a language for the style of quotes (German, French), undoing the change on the first Backspace.
-10. Later: footnotes, paragraph borders and shading and a horizontal line.
+10. Later: footnotes.
+   - Paragraph borders, shading and a horizontal line: done. Style > Borders and Shading... (lines on any of the four sides, a colour for
+     them, a background from a short list); Insert > Horizontal Line (an empty paragraph with a line under it). A paragraph property
+     (`Borders`, `BorderColor`, `Shade`), drawn in the view, PDF and print; ODT `fo:border-*` / `fo:background-color`, DOCX `w:pBdr` / `w:shd`,
+     HTML; not in RTF. Still open: border width and style (always 1 px solid), neighbouring paragraphs with the same border joining into one box,
+     the fields in the Styles dialog, any colour (the lists are short).
    - Templates: done (`gui/uTemplates.pas`). File > New from Template... offers Letter, Resume, Report and Meeting Notes (built from the styles of a new
      document, with words to write over) and your own: File > Save as Template... keeps the document as an ODT file in `templates` in the
      settings folder. A new document from a template is untitled. Still open: previews, deleting or renaming a template from the program
