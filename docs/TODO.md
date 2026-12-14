@@ -36,7 +36,11 @@ merge, equations, macros, live fields).
    text; Special Characters... (`gui/uSymbolDlg.pas`) has 8 groups (punctuation, currency, math, fractions, arrows, symbols, Latin
    letters, Greek) and stays open to insert several. Still open: a "recently used" group, a field that updates (date), searching by
    name, more groups.
-7. **Autosave and crash recovery:** a recovery copy every minute or so, offered at the next start.
+7. **Autosave and crash recovery.** Done (`src/uRecovery.pas`): every minute a tab with unsaved changes (changed since the last copy) gets
+   a recovery copy (ODT, with the name of its file) in `recovery` in the settings folder; saving, closing the tab or a normal exit
+   removes it. At the next start, copies of a process that is gone are offered ("Open it now?"), opened as unsaved tabs under their old
+   names. Several running copies of mkwrite do not touch each other's files (the process id is in the name). Still open: a setting
+   to change the interval or turn it off, keeping the file's own autosave when it was never saved at all with a name suggestion.
 8. **File > Open Recent**, and dropping a file on the window to open it.
 9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
 10. Later: footnotes, paragraph borders and shading and a horizontal line, a word count dialog (characters, pages), templates

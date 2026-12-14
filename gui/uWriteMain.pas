@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -22,6 +22,8 @@ type
     View: TRichView;
     FileName: string;
     Modified: Boolean;
+    RecId: Integer;               { the number of its recovery copy, 0 = none yet }
+    RecDirty: Boolean;            { changed since the recovery copy was written }
   end;
 
   TMainForm = class(TForm)
@@ -43,6 +45,8 @@ type
     FModified: Boolean;
     FFindForm: TFindForm;
     FSpell: Boolean;
+    FAutosave, FRecTimer: TTimer;
+    FRecNext: Integer;
     FPalette: TFlatPalette;
     FPaletteFor: TCommand;
     FWsQ: Boolean;                { ^Q is a prefix too (off by default: Ctrl+Q quits) }
@@ -93,6 +97,10 @@ type
     procedure TabClosed(Sender: TObject; Index: Integer);
     procedure TabMoved(Sender: TObject; From, To_: Integer);
     procedure RestoreTabs;
+    procedure OfferRecovery;
+    procedure RecoveryTimer(Sender: TObject);
+    procedure AutosaveTick(Sender: TObject);
+    procedure RemoveRecovery(t: TDocTab);
     procedure CycleTab(Delta: Integer);
     function SaveFile(const Fn: string): Boolean;
     function DoSave(AsNew: Boolean): Boolean;
@@ -198,7 +206,14 @@ begin
     UpdateTitle;
     RestoreTabs;
     if ParamCount >= 1 then OpenInTab(ParamStr(1));
+    { asked once the window is on screen }
+    FRecTimer := TTimer.Create(Self);
+    FRecTimer.Interval := 500;
+    FRecTimer.OnTimer := @RecoveryTimer;
   end;
+  FAutosave := TTimer.Create(Self);
+  FAutosave.Interval := 60000;
+  FAutosave.OnTimer := @AutosaveTick;
   FModified := False;
   UpdateTitle;
   ViewState(nil);
@@ -837,6 +852,7 @@ end;
 
 procedure TMainForm.ViewModified(Sender: TObject);
 begin
+  if (FCur >= 0) and (FCur < FDocs.Count) then TDocTab(FDocs[FCur]).RecDirty := True;
   if not FModified then begin FModified := True; UpdateTitle; end;
 end;
 
@@ -922,6 +938,67 @@ begin
   end;
 end;
 
+procedure TMainForm.RecoveryTimer(Sender: TObject);
+begin
+  FRecTimer.Enabled := False;
+  OfferRecovery;
+end;
+
+procedure TMainForm.RemoveRecovery(t: TDocTab);
+begin
+  if t.RecId > 0 then RecoveryRemove(t.RecId);
+  t.RecId := 0;
+end;
+
+{ every minute: tabs with unsaved changes get a recovery copy (when they changed since the last one); saved ones lose theirs }
+procedure TMainForm.AutosaveTick(Sender: TObject);
+var
+  i: Integer;
+  t: TDocTab;
+begin
+  for i := 0 to FDocs.Count - 1 do
+  begin
+    t := TDocTab(FDocs[i]);
+    if i = FCur then begin t.FileName := FFileName; t.Modified := FModified; end;
+    if t.Modified then
+    begin
+      if t.RecDirty then
+      begin
+        if t.RecId = 0 then begin Inc(FRecNext); t.RecId := FRecNext; end;
+        if RecoveryWrite(t.View.Doc, t.RecId, t.FileName) then t.RecDirty := False;
+      end;
+    end
+    else RemoveRecovery(t);
+  end;
+end;
+
+{ at the start: work left by a program that did not end normally }
+procedure TMainForm.OfferRecovery;
+var
+  r: TRecoveredArray;
+  i: Integer;
+  msg, what: string;
+  t: TDocTab;
+begin
+  r := RecoveryLeft;
+  if Length(r) = 0 then Exit;
+  if Length(r) = 1 then msg := 'One document' else msg := IntToStr(Length(r)) + ' documents';
+  if Length(r) = 1 then what := 'it' else what := 'them';
+  if MessageDlg('mkwrite', 'mkwrite did not close normally last time. ' + msg + ' with unsaved changes can be recovered. Open ' + what + ' now?',
+     mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+    for i := 0 to High(r) do
+    begin
+      OpenInTab(r[i].FileName);
+      { it is the work of the file it came from, still unsaved }
+      FFileName := r[i].Original;
+      FModified := True;
+      t := TDocTab(FDocs[FCur]);
+      t.RecDirty := True;
+      UpdateTitle;
+    end;
+  for i := 0 to High(r) do RecoveryDelete(r[i]);
+end;
+
 procedure TMainForm.TabSelected(Sender: TObject; Index: Integer);
 begin
   SwitchTo(Index);
@@ -984,6 +1061,7 @@ begin
     Exit;
   end;
   t := TDocTab(FDocs[Index]);
+  RemoveRecovery(t);
   FDocs.Delete(Index);
   FTabBar.Delete(Index);
   FCur := -1;                                   { nothing is current while the neighbour is chosen }
@@ -2065,6 +2143,7 @@ begin
       if not ConfirmDiscard then Exit;
     end;
   CanClose := True;
+  RecoveryRemoveAll;          { a normal exit: everything is saved or given up }
   { remember the open files for the next start }
   names := '';
   n := 0;

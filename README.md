@@ -83,6 +83,11 @@ Copy and paste keep the formatting between documents and tabs, and with other pr
 and a web page, a Word or LibreOffice selection pastes with its bold, italic, colours, links and lists. **Edit > Paste as Plain Text**
 (Ctrl+Shift+V) pastes just the words.
 
+### Autosave and recovery
+
+While you work, mkwrite keeps a recovery copy of every document with unsaved changes (once a minute). If the program or the computer
+stops unexpectedly, the next start offers to open them again. Saving or closing normally removes the copy.
+
 ### Page number, date and special characters
 
 Insert > **Page Number** puts a centered number in the footer (or at the cursor when there already is a footer), **Date** and **Time**
