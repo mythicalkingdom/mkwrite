@@ -8,7 +8,7 @@ interface
 
 uses
   Classes, SysUtils, Graphics, Controls, Forms, StdCtrls, ExtCtrls, Clipbrd, LCLType, LCLIntf, Math,
-  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout, uToc;
+  BGRABitmap, BGRABitmapTypes, uTheme, uRich, uLayout, uToc, uClip;
 
 type
   TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
@@ -241,6 +241,9 @@ const
   PAGE_GAP = 12;
 
 implementation
+
+var
+  GClip: TRichClip;        { the last thing copied in this program, with its formatting (any tab can paste it) }
 
 function RGBToCol(c: Cardinal): TColor;
 begin
@@ -1223,8 +1226,15 @@ begin
 end;
 
 procedure TRichView.CopyToClipboard;
+var
+  a, b: TDocPos;
+  plain: string;
 begin
-  if HasSel then Clipboard.AsText := UTF8Encode(SelectionText);
+  if not HasSel then Exit;
+  SelBounds(a, b);
+  plain := UTF8Encode(SelectionText);
+  Clipboard.AsText := plain;
+  ClipCapture(FDoc, a, b, plain, GClip);
 end;
 
 procedure TRichView.CutToClipboard;
@@ -1240,8 +1250,43 @@ end;
 procedure TRichView.PasteFromClipboard;
 var
   s: UnicodeString;
+  txt: string;
+  paras: TParaArray;
+  a, b: TDocPos;
+  rich: Boolean;
 begin
-  s := UTF8Decode(Clipboard.AsText);
+  txt := Clipboard.AsText;
+  { what we copied ourselves comes back with its formatting; text from anywhere else is plain }
+  rich := ClipMatches(GClip, txt);
+  if rich and (Length(GClip.Paras) > 1) then
+  begin
+    SelBounds(a, b);
+    if FDoc.InTable(a.Para) or FDoc.InTable(b.Para) then rich := False;      { several paragraphs do not go into a table cell }
+  end;
+  if rich then
+  begin
+    FTyping := False;
+    FDoc.BeginGroup;
+    try
+      if HasSel then begin FDoc.Coalesce := False; DeleteSel; end;
+      paras := ClipPrepare(FDoc, GClip);
+      { into an empty paragraph, the first pasted paragraph brings its style }
+      if (Length(paras) > 1) and (FDoc.ParaLength(FCaret.Para) = 0) then
+      begin
+        FDoc.SetParaStyle(FCaret.Para, FCaret.Para, paras[0].StyleName);
+        if paras[0].Direct.Has <> [] then FDoc.ApplyPara(FCaret.Para, FCaret.Para, paras[0].Direct);
+      end;
+      FCaret := FDoc.InsertParas(FCaret, paras);
+    finally
+      FDoc.EndGroup;
+    end;
+    FAnchor := FCaret;
+    FGoalX := -1;
+    FPendingValid := False;
+    CaretMoved;
+    Exit;
+  end;
+  s := UTF8Decode(txt);
   if s <> '' then InsertString(s, False);
 end;
 

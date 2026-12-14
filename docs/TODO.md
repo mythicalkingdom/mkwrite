@@ -1,5 +1,29 @@
 # To do
 
+## Aim: simple, for casual use
+
+mkwrite is meant for everyday writing, so the list below is in the order that serves that best: what an ordinary user
+expects to find first. Keep new features simple to use; leave out what only specialists need (track changes, comments, mail
+merge, equations, macros, live fields).
+
+1. **Copy and paste that keeps formatting.** Done between documents and tabs of mkwrite (`src/uClip.pas`: the formatting, the
+   styles the text used and its pictures come along; a style the other document already has is used as it is there). Still open:
+   putting HTML or RTF on the system clipboard so other programs get the formatting, and taking formatted text in from other
+   programs (HTML, RTF), which pastes as plain text now.
+2. **Printing.** Not started: File > Print (Ctrl+P) with printer, copies and page range, and a print preview if it is cheap; the pages
+   are drawn by the same layout as PDF export. Linux (CUPS) and Windows both need their own plumbing.
+3. **Spell check.** Not started: squiggles under unknown words, right-click suggestions, add to dictionary, a language setting
+   (Hunspell dictionaries; they have to be found or bundled, on Windows too).
+4. **Text color and highlight** on the toolbar and the Format menu (colors can be set in styles now, not on selected text).
+5. **Superscript and subscript** (not in the model yet; needed for footnote marks, "1st", formulas).
+6. **Insert menu: Page Number, Date, Special Characters.** A one-click page number (adding a footer when there is none), the
+   date, and a symbols picker.
+7. **Autosave and crash recovery:** a recovery copy every minute or so, offered at the next start.
+8. **File > Open Recent**, and dropping a file on the window to open it.
+9. **Smart quotes and automatic dashes** (`--` becomes a dash, quotes curl), with a setting to turn them off.
+10. Later: footnotes, paragraph borders and shading and a horizontal line, a word count dialog (characters, pages), templates
+   ("New from template": letter, resume; Save as Startup Defaults is the start of it), columns.
+
 ## Editing
 - WordStar keys (done, on by default, View menu switches them off): the prefixes ^K, ^Q and ^P (second key with or
   without Ctrl, Esc cancels), ^Y delete line, ^T delete word. Still open: the diamond movement keys
