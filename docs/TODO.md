@@ -64,3 +64,6 @@
 - Run `mkwrite.exe` on real Windows (only run under wine so far); PDF export on Windows.
 - qt6, gtk3 and cocoa widgetsets.
 - Cross-compile the non-GUI units (model, layout, ODT) for arm64.
+
+## Helpers
+- Helper programs (done: docs/HELPERS.md, Helpers menu, keys, Edit Helper Text, stored source in ODT). Open: the menu is read at start (restart after Helper Programs...), helpers cannot insert into tables, no superscript/images/tables/footnotes in answers, cross-reference links (Ctrl+click a verse reference), a mkverse helper in the mkbible project (notes in mkbible/docs/MKWRITE-HELPER.md).

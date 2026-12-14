@@ -394,6 +394,7 @@ end;
 function TExporter.IdAttr(i: Integer): string;
 begin
   if Doc.ParaBookmark(i) = '' then Result := '' else Result := ' id="' + Esc(BookmarkId(Doc.ParaBookmark(i))) + '"';
+  if Doc.ParaSource(i) <> '' then Result := Result + ' data-source="' + Esc(Doc.ParaSource(i)) + '"';
 end;
 
 procedure TExporter.OpenBlock(i: Integer; out Tag: string);

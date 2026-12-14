@@ -428,6 +428,20 @@ begin
   e.Free;
   DeleteFile(fn + 'B.odt');
 
+  { the source a helper program left on a paragraph }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('one'#10'two');
+  d.SetParaSource(1, '{"helper":"Bible","data":{"ref":"Mt 6:33 \u00e4 <&>"}}');
+  d.InsertText(DocPos(1, 1), #10, EmptyFormat);
+  Check((d.ParaSource(1) <> '') and (d.ParaSource(2) = '') and (d.ParaSource(0) = ''), 'a split keeps the source on the first part');
+  SaveOdt(d, fn + 'S.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'S.odt', warns);
+  Check((e.ParaSource(1) = d.ParaSource(1)) and (e.ParaSource(0) = '') and (e.ParaSource(2) = ''), 'the source of a paragraph survives a round trip');
+  e.Free;
+  DeleteFile(fn + 'S.odt');
+
   { floating pictures }
   d.Free;
   d := TRichDoc.Create;

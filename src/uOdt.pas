@@ -478,6 +478,7 @@ begin
   Result.SetAttribute('xmlns:text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
   Result.SetAttribute('xmlns:fo', 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0');
   Result.SetAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  Result.SetAttribute('xmlns:mkw', 'urn:mkwrite:extensions:1.0');
   Result.SetAttribute('xmlns:draw', 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0');
   Result.SetAttribute('xmlns:table', 'urn:oasis:names:tc:opendocument:xmlns:table:1.0');
   Result.SetAttribute('xmlns:svg', 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0');
@@ -735,6 +736,7 @@ var
       end
       else pel := NewEl(cd, container, 'text:p');
       pel.SetAttribute('text:style-name', W(pname));
+      if P.Source <> '' then pel.SetAttribute('mkw:source', W(P.Source));
       if P.Bookmark <> '' then NewEl(cd, pel, 'text:bookmark').SetAttribute('text:name', W(P.Bookmark));
       prevSpace := True;
       linkEl := nil;
@@ -1796,6 +1798,7 @@ var
 
   begin
     P := Default(TPara);
+    P.Source := Attr(el, 'mkw:source');
     P.StyleName := 'Normal';
     f0 := EmptyFormat;
     sname := Attr(el, 'text:style-name');

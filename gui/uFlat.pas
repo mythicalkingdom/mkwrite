@@ -194,6 +194,9 @@ type
     property RightText: string read FRight write SetRight;
   end;
 
+{ 'Ctrl+Alt+V', 'Shift+F9' as a key and shift state; a key without Ctrl or Alt (other than F1-F12) is refused, it would be text }
+function ParseShortcut(const Text: string; out VK: Word; out Shift: TShiftState): Boolean;
+
 { dialog helpers in the same style }
 procedure ThemeDialog(F: TCustomForm);
 function FlatMemo(AParent: TWinControl; x, y, w, h: Integer): TMemo;
@@ -239,6 +242,42 @@ begin
     VK_F1..VK_F12: Result := Result + 'F' + IntToStr(VK - VK_F1 + 1);
   else
     Result := Result + '?';
+  end;
+end;
+
+function ParseShortcut(const Text: string; out VK: Word; out Shift: TShiftState): Boolean;
+var
+  parts: TStringList;
+  i: Integer;
+  s: string;
+  n: Integer;
+begin
+  Result := False;
+  VK := 0;
+  Shift := [];
+  parts := TStringList.Create;
+  try
+    parts.Delimiter := '+';
+    parts.StrictDelimiter := True;
+    parts.DelimitedText := Trim(Text);
+    if parts.Count = 0 then Exit;
+    for i := 0 to parts.Count - 2 do
+    begin
+      s := LowerCase(Trim(parts[i]));
+      if (s = 'ctrl') or (s = 'control') then Include(Shift, ssCtrl)
+      else if s = 'alt' then Include(Shift, ssAlt)
+      else if s = 'shift' then Include(Shift, ssShift)
+      else Exit;
+    end;
+    s := UpperCase(Trim(parts[parts.Count - 1]));
+    if (Length(s) = 1) and (s[1] in ['A'..'Z', '0'..'9']) then VK := Ord(s[1])
+    else if (Length(s) >= 2) and (s[1] = 'F') and TryStrToInt(Copy(s, 2, 2), n) and (n >= 1) and (n <= 12) then VK := VK_F1 + n - 1
+    else Exit;
+    { plain letters, and Shift+letters, are text }
+    if (VK < VK_F1) and not ((ssCtrl in Shift) or (ssAlt in Shift)) then Exit;
+    Result := True;
+  finally
+    parts.Free;
   end;
 end;
 

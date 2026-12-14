@@ -64,3 +64,5 @@ test:
 	build/test/md_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/html_test tests/html_test.pas
 	build/test/html_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/helper_test tests/helper_test.pas
+	build/test/helper_test

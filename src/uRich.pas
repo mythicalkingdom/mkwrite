@@ -185,6 +185,7 @@ type
     Cell: TCellRef;
     Tbl: TTableProps;            { only on the first paragraph of the first cell }
     Bookmark: string;            { a name links of the form #name jump to, '' = none (UTF-8) }
+    Source: string;              { where the text came from, for a helper program to refresh it: JSON (UTF-8), '' = typed here }
   end;
   TParaArray = array of TPara;
 
@@ -284,6 +285,7 @@ type
       Dictionary Entry  (paragraph, hanging indent)         parts: Headword (required), Part of Speech (required),
                                                             Pronunciation (optional) -> character styles of the same names }
     procedure DefineSampleStyles;
+    procedure EnsureSampleStyles;                                { the sample styles this document does not have yet }
     function StyleCount: Integer;
     function StyleAt(i: Integer): TStyleDef;
     function StyleSheet: TStyleDefArray;
@@ -392,6 +394,11 @@ type
     procedure SetBookmark(Para: Integer; const Name: string);    { '' takes the paragraph's bookmark away }
     function ParaBookmark(Para: Integer): string;
     function FindBookmark(const Name: string): Integer;          { the paragraph, or -1 }
+    { the source of a paragraph: what a helper program put there (see docs/HELPERS.md); '' takes it away }
+    procedure SetParaSource(Para: Integer; const Src: string);
+    function ParaSource(Para: Integer): string;
+    { whole paragraphs put in the place of OldCount paragraphs from First (one undo step): what a helper program inserts }
+    procedure ReplaceBlock(First, OldCount: Integer; const Paras: TParaArray);
     function BookmarkNames: TNameList;                           { in document order }
     function LinkAt(p: TDocPos): string;                     { the link the caret at p is in or at the edge of }
     function LinkInside(p: TDocPos): Boolean;                { p is between two characters of one link }
@@ -1142,6 +1149,22 @@ begin
   s.Para.V.Align := pgCenter;
   s.Para.V.SpaceAfter := 120;
   DefineStyle(s);
+end;
+
+procedure TRichDoc.EnsureSampleStyles;
+var
+  t: TRichDoc;
+  i, k: Integer;
+begin
+  t := TRichDoc.Create;
+  try
+    t.DefineSampleStyles;
+    for i := 0 to t.StyleCount - 1 do
+      if t.StyleAt(i).Role <> '' then
+        if not FindStyle(t.StyleAt(i).Name, k) then DefineStyle(t.StyleAt(i));
+  finally
+    t.Free;
+  end;
 end;
 
 procedure TRichDoc.DefineSampleStyles;
@@ -2034,7 +2057,7 @@ begin
     Res[i].StyleName := Src.StyleName;
     Res[i].Direct := Src.Direct;
     Res[i].Cell := Src.Cell;
-    if i = 0 then begin Res[i].Tbl := Src.Tbl; Res[i].Bookmark := Src.Bookmark; end;
+    if i = 0 then begin Res[i].Tbl := Src.Tbl; Res[i].Bookmark := Src.Bookmark; Res[i].Source := Src.Source; end;
     if i = 0 then AppendRuns(Res[i].Runs, L);
     AddRun(Res[i].Runs, Segs[i], Fmt);
     if i = n - 1 then AppendRuns(Res[i].Runs, R);
@@ -2669,6 +2692,8 @@ begin
     First.Tbl := FParas[a.Para].Tbl;
     First.Bookmark := FParas[a.Para].Bookmark;
     if First.Bookmark = '' then First.Bookmark := FParas[b.Para].Bookmark;
+    First.Source := FParas[a.Para].Source;
+    if First.Source = '' then First.Source := FParas[b.Para].Source;
     AppendRuns(First.Runs, L);
     AppendRuns(First.Runs, R);
     Normalize(First, EmptyFormat);
@@ -2736,6 +2761,28 @@ begin
   finally
     EndGroup;
   end;
+end;
+
+procedure TRichDoc.ReplaceBlock(First, OldCount: Integer; const Paras: TParaArray);
+begin
+  if (First < 0) or (OldCount < 0) or (First + OldCount > Length(FParas)) then Exit;
+  ReplaceParas(First, OldCount, Paras);
+end;
+
+function TRichDoc.ParaSource(Para: Integer): string;
+begin
+  if (Para < 0) or (Para >= Length(FParas)) then Result := '' else Result := FParas[Para].Source;
+end;
+
+procedure TRichDoc.SetParaSource(Para: Integer; const Src: string);
+var
+  P: TParaArray;
+begin
+  if (Para < 0) or (Para >= Length(FParas)) or (FParas[Para].Source = Src) then Exit;
+  SetLength(P, 1);
+  P[0] := FParas[Para];
+  P[0].Source := Src;
+  ReplaceParas(Para, 1, P);
 end;
 
 function TRichDoc.ParaBookmark(Para: Integer): string;

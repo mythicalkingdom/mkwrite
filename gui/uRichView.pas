@@ -203,6 +203,9 @@ type
     procedure SetPictureSize(WTw, HTw: Integer; const Alt: string; Wrap: TImageWrap);                { of the selected picture }
     function InTable: Boolean;                          { the caret is in a table cell }
     procedure InsertTable(Rows, Cols: Integer);         { after the paragraph of the caret }
+    { paragraphs from a helper program: after the caret's paragraph (in its place when that is empty), or in the place of
+      EditCount paragraphs from EditFirst; '' or the reason it could not be done }
+    function InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
     procedure TableCommand(Op: TTableOp);
     function CurrentTableProps(out Props: TTableProps): Boolean;
     procedure SetCurrentTableProps(const Props: TTableProps);
@@ -1900,6 +1903,35 @@ begin
   FTyping := False;
   p := FDoc.InsertTable(FCaret.Para, Rows, Cols);
   if p >= 0 then MoveToPara(p);
+  StateChanged;
+end;
+
+function TRichView.InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
+var
+  p, first: Integer;
+begin
+  Result := '';
+  if Length(Paras) = 0 then Exit;
+  FTyping := False;
+  if EditCount > 0 then
+  begin
+    first := EditFirst;
+    FDoc.ReplaceBlock(first, EditCount, Paras);
+  end
+  else
+  begin
+    p := FCaret.Para;
+    if FDoc.InTable(p) then Exit('Text from a helper cannot be put in a table: place the caret in an ordinary paragraph.');
+    if (FDoc.ParaLength(p) = 0) and (FDoc.ParaSource(p) = '') then first := p
+    else first := p + 1;
+    if first = p then FDoc.ReplaceBlock(p, 1, Paras) else FDoc.ReplaceBlock(first, 0, Paras);
+  end;
+  FCaret := FDoc.Clamp(DocPos(first + Length(Paras) - 1, FDoc.ParaLength(first + Length(Paras) - 1)));
+  FAnchor := FCaret;
+  FPendingValid := False;
+  FGoalX := -1;
+  FDirty := True;
+  CaretMoved;
   StateChanged;
 end;
 

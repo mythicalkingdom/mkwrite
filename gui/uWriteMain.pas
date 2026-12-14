@@ -6,13 +6,16 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+
+const
+  HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
 
 type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmImportMd, cmExportPdf, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev);
 
   TMainForm = class(TForm)
   private
@@ -33,6 +36,17 @@ type
     FPrefix: Char;                { #0, or the prefix key pressed: K, Q or P }
     FSyncing: Boolean;
     FNotice: string;              { shown in the status bar until the next change }
+    FHelpers: array of THelperInfo;
+    FHelperKeys: TStringList;     { 'combo|helper/action' from the helpers file }
+    FHelperCmds: TStringList;     { the command lines of the helpers file }
+    procedure LoadHelpers;
+    function HelpersPath: string;
+    procedure AddHelperMenu;
+    procedure RunHelperAction(HelperIdx, ActionIdx: Integer; Edit: Boolean);
+    procedure EditHelperText;
+    procedure ManageHelpers;
+    function HelperKeyCheck(const Combo, Who: string): string;
+    procedure HelperWait;
     procedure BuildMenus;
     procedure BuildToolbar;
     function AddButton(const Cap, Tip: string; Cmd: TCommand; x: Integer; Style: TFontStyles = []): TFlatTool;
@@ -123,6 +137,7 @@ begin
   da := FView.Doc.DefaultAttrs;
   da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
   FView.Doc.DefaultAttrs := da;
+  LoadHelpers;
   BuildMenus;
   FMenu.SetChecked(Ord(cmWsKeys), FWs);
   FMenu.SetChecked(Ord(cmWsQ), FWsQ);
@@ -270,12 +285,14 @@ begin
   FMenu.AddSep;
   FMenu.AddCheck('WordStar Keys', Ord(cmWsKeys));
   FMenu.AddCheck('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', Ord(cmWsQ));
+  AddHelperMenu;
   FMenu.AddMenu('Help');
   Item('About mkwrite', cmAbout);
 end;
 
 procedure TMainForm.MenuCommand(Cmd: Integer);
 begin
+  if Cmd >= HelperCmdBase then begin RunHelperAction((Cmd - HelperCmdBase) div 100, (Cmd - HelperCmdBase) mod 100, False); FView.SetFocus; Exit; end;
   Run(TCommand(Cmd));
   FView.SetFocus;
 end;
@@ -316,7 +333,8 @@ begin
   if FMenu.FindShortcut(Key, Shift, cmd) then
   begin
     Key := 0;
-    Run(TCommand(cmd));
+    if cmd >= HelperCmdBase then RunHelperAction((cmd - HelperCmdBase) div 100, (cmd - HelperCmdBase) mod 100, False)
+    else Run(TCommand(cmd));
   end;
 end;
 
@@ -339,6 +357,8 @@ var
 begin
   case Cmd of
     cmDefaultFont: DefaultFont;
+    cmHelperEdit: EditHelperText;
+    cmHelperManage: ManageHelpers;
     cmAbout: begin CloseFlatPopups; AboutDialog(Self, VERSION); end;
     cmSaveDefaults: SaveDefaults;
     cmResetDefaults:
@@ -1077,6 +1097,198 @@ begin
     if not OpenURL(URL) then FNotice := 'Could not open ' + URL;
   end
   else FNotice := 'Only web and mail links can be opened: ' + URL;
+  ViewState(nil);
+end;
+
+{ ----- helper programs (docs/HELPERS.md): they only add menu items; nothing is needed to run without them }
+
+function TMainForm.HelpersPath: string;
+begin
+  Result := GetAppConfigDir(False) + 'helpers.txt';
+end;
+
+procedure TMainForm.HelperWait;
+begin
+  Application.ProcessMessages;
+end;
+
+procedure TMainForm.LoadHelpers;
+var
+  i: Integer;
+  info: THelperInfo;
+  err: string;
+begin
+  FHelperKeys := TStringList.Create;
+  FHelperCmds := TStringList.Create;
+  SetLength(FHelpers, 0);
+  try
+    ReadHelperConfig(HelpersPath, FHelperCmds, FHelperKeys);
+  except
+    Exit;
+  end;
+  for i := 0 to FHelperCmds.Count - 1 do
+    if DescribeHelper(FHelperCmds[i], info, err) and (Length(info.Actions) > 0) and (Length(FHelpers) < 20) then
+    begin
+      SetLength(FHelpers, Length(FHelpers) + 1);
+      FHelpers[High(FHelpers)] := info;
+    end;
+end;
+
+function KeyOwner(const Keys: TStringList; const Owner: string): string;
+var
+  i, k: Integer;
+begin
+  Result := '';
+  for i := 0 to Keys.Count - 1 do
+  begin
+    k := Pos('|', Keys[i]);
+    if (k > 0) and (Copy(Keys[i], k + 1, MaxInt) = Owner) then Exit(Copy(Keys[i], 1, k - 1));
+  end;
+end;
+
+procedure TMainForm.AddHelperMenu;
+var
+  h, a, cmd: Integer;
+  combo: string;
+  vk: Word;
+  sh: TShiftState;
+begin
+  if (Length(FHelpers) = 0) and (FHelperCmds.Count = 0) then
+  begin
+    FMenu.AddMenu('Helpers');
+    FMenu.AddItem('Helper Programs...', Ord(cmHelperManage));
+    Exit;
+  end;
+  FMenu.AddMenu('Helpers');
+  for h := 0 to High(FHelpers) do
+    for a := 0 to Min(99, High(FHelpers[h].Actions)) do
+    begin
+      vk := 0;
+      sh := [];
+      combo := KeyOwner(FHelperKeys, FHelpers[h].Name + '/' + FHelpers[h].Actions[a].Id);
+      if combo = '' then combo := FHelpers[h].Actions[a].Key;
+      { the user's key wins; a suggestion is used only when nothing else has it }
+      if (combo <> '') and ParseShortcut(combo, vk, sh) and FMenu.FindShortcut(vk, sh, cmd) then vk := 0;
+      if (combo <> '') and (vk = 0) then sh := [];
+      FMenu.AddItem(FHelpers[h].Actions[a].Caption, HelperCmdBase + h * 100 + a, vk, sh);
+    end;
+  FMenu.AddSep;
+  FMenu.AddItem('Edit Helper Text...', Ord(cmHelperEdit));
+  FMenu.AddItem('Helper Programs...', Ord(cmHelperManage));
+end;
+
+{ run an action: for new text, or (Edit) again on the text it inserted at the caret }
+procedure TMainForm.RunHelperAction(HelperIdx, ActionIdx: Integer; Edit: Boolean);
+var
+  res: THelperResult;
+  first, last: Integer;
+  mode, src, err: string;
+  info: THelperInfo;
+begin
+  if (HelperIdx < 0) or (HelperIdx > High(FHelpers)) then Exit;
+  info := FHelpers[HelperIdx];
+  if (ActionIdx < 0) or (ActionIdx > High(info.Actions)) then Exit;
+  CloseFlatPopups;
+  mode := 'new';
+  src := '';
+  first := 0;
+  last := -1;
+  if Edit then
+  begin
+    mode := 'edit';
+    SourceRange(FView.Doc, FView.CaretPara, first, last);
+    src := FView.Doc.ParaSource(FView.CaretPara);
+  end;
+  FStatus.Invalidate;
+  Screen.Cursor := crHourGlass;
+  try
+    if not RunHelper(FView.Doc, info, info.Actions[ActionIdx].Id, mode, UTF8Encode(FView.SelectionText), src, @HelperWait, res) then
+    begin
+      if res.Error <> '' then ShowMessage(info.Name + ': ' + res.Error);
+      Exit;
+    end;
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if res.Cancelled then Exit;
+  err := FView.InsertHelperText(res.Paras, first, last - first + 1);
+  if err <> '' then begin ShowMessage(err); Exit; end;
+  FNotice := 'Inserted by ' + info.Name;
+  if res.Notice <> '' then
+  begin
+    FNotice := res.Notice;
+    ShowMessage(res.Notice);
+  end;
+  ViewState(nil);
+end;
+
+procedure TMainForm.EditHelperText;
+var
+  src, h, a, d: string;
+  i, j: Integer;
+begin
+  src := FView.Doc.ParaSource(FView.CaretPara);
+  if not ParseSource(src, h, a, d) then
+  begin
+    FNotice := 'The caret is not in text that a helper inserted';
+    Exit;
+  end;
+  for i := 0 to High(FHelpers) do
+    if FHelpers[i].Name = h then
+      for j := 0 to High(FHelpers[i].Actions) do
+        if FHelpers[i].Actions[j].Id = a then
+        begin
+          if not FHelpers[i].Actions[j].CanEdit then begin FNotice := 'That helper cannot edit its text again'; Exit; end;
+          RunHelperAction(i, j, True);
+          Exit;
+        end;
+  FNotice := 'The helper "' + h + '" is not set up on this computer (Helpers > Helper Programs...)';
+end;
+
+{ '' when the key can be used for the action Owner }
+function TMainForm.HelperKeyCheck(const Combo, Who: string): string;
+var
+  vk: Word;
+  sh: TShiftState;
+  cmd, h, a: Integer;
+begin
+  Result := '';
+  if not ParseShortcut(Combo, vk, sh) then Exit('not a key; use Ctrl, Alt or Shift with a letter, digit or F1-F12');
+  if FMenu.FindShortcut(vk, sh, cmd) then
+  begin
+    { the key the action has now is not a conflict with itself }
+    for h := 0 to High(FHelpers) do
+      for a := 0 to High(FHelpers[h].Actions) do
+        if (cmd = HelperCmdBase + h * 100 + a) and (FHelpers[h].Name + '/' + FHelpers[h].Actions[a].Id = Who) then Exit;
+    Exit('already used by a menu item');
+  end;
+  if FWs and (sh = [ssCtrl]) and (vk in [VK_K, VK_P, VK_Y, VK_T]) then Exit('used by the WordStar keys');
+  if (sh = [ssCtrl]) and (vk in [VK_C, VK_V, VK_X, VK_Z, VK_A, VK_Q]) then Exit('a standard editing key');
+end;
+
+procedure TMainForm.ManageHelpers;
+var
+  cmds, keys: TStringList;
+begin
+  CloseFlatPopups;
+  cmds := TStringList.Create;
+  keys := TStringList.Create;
+  try
+    cmds.Assign(FHelperCmds);
+    keys.Assign(FHelperKeys);
+    if HelperDialog(Self, cmds, keys, @HelperKeyCheck) then
+    begin
+      try
+        WriteHelperConfig(HelpersPath, cmds, keys);
+        FNotice := 'Helpers saved: they appear in the Helpers menu the next time mkwrite starts';
+      except
+        on E: Exception do ShowMessage('Could not save the helpers: ' + E.Message);
+      end;
+    end;
+  finally
+    cmds.Free;
+    keys.Free;
+  end;
   ViewState(nil);
 end;
 
