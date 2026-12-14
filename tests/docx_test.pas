@@ -1,6 +1,6 @@
 program docx_test;
 {$mode objfpc}{$H+}
-uses SysUtils, Classes, uRich, uDocx, uDocxOut, uToc;
+uses SysUtils, Classes, Zipper, uRich, uDocx, uDocxOut, uToc;
 
 type
   TOnePage = class
@@ -15,12 +15,25 @@ end;
 var
   fails: Integer = 0;
   d, e: TRichDoc;
-  w: TStringList;
+  w, w2: TStringList;
   k: Integer;
   pa: TPara;
   tb: TTableProps;
   tpr: TParaProps;
   op: TOnePage;
+
+function LoadPng: RawByteString;
+var
+  fs: TFileStream;
+begin
+  fs := TFileStream.Create('tests/data/test.png', fmOpenRead);
+  try
+    SetLength(Result, fs.Size);
+    fs.ReadBuffer(Result[1], fs.Size);
+  finally
+    fs.Free;
+  end;
+end;
 
 procedure Check(c: Boolean; const msg: string);
 begin
@@ -114,6 +127,34 @@ begin
   Check(d.ParaText(0) = 'Chapter'#9'2', 'table of contents text: ' + string(UTF8Encode(d.ParaText(0))));
   Check((Length(d.ParaStyle(0).Tabs) = 1) and (d.ParaStyle(0).Tabs[0].Leader = tlDots), 'with its dotted tab');
   op.Free;
+
+  { a picture bigger than its table cell is written no bigger than the cell (Word does not shrink it as the layout does) }
+  d := TRichDoc.Create;
+  d.SetPlainText('x');
+  d.InsertTable(0, 1, 2);
+  tb := d.TableProps(1);
+  Check(Length(tb.Cols) >= 2, 'a table with columns');
+  k := d.AddImage(LoadPng, 'big');
+  d.InsertImage(DocPos(1, 0), k, 9000, 6000, EmptyFormat);
+  SaveDocx(d, 'build/test/pic.docx');
+  with TUnZipper.Create do
+  try
+    FileName := 'build/test/pic.docx';
+    OutputPath := 'build/test';
+    Files.Add('word/document.xml');
+    UnZipAllFiles;
+  finally
+    Free;
+  end;
+  w2 := TStringList.Create;
+  w2.LoadFromFile('build/test/word/document.xml');
+  k := Pos('<wp:extent cx="', w2.Text);
+  Check(k > 0, 'the picture is written');
+  if k > 0 then
+    Check(StrToIntDef(Copy(w2.Text, k + 15, Pos('"', Copy(w2.Text, k + 15, 20)) - 1), 0) <= (tb.Cols[0] - 216) * 635,
+      'the picture fits its cell: ' + Copy(w2.Text, k, 40));
+  w2.Free;
+  d.Free;
 
   w.Free;
   if fails = 0 then WriteLn('all docx tests passed') else Halt(1);

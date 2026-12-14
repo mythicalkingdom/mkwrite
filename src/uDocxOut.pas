@@ -69,6 +69,7 @@ type
     FLastKind: TListKind;
     FDocPr: Integer;
     FInStory: Boolean;
+    FCellW: Integer;                     { the width of the table cell being written, twips; 0 = not in a table }
     function Rel(const Typ, Target: string; External: Boolean): string;
     function ImageRel(Id: Integer): string;
     function AbsFor(Numbered: Boolean; Fmt: TListFormat; Bullet: WideChar): Integer;
@@ -78,6 +79,7 @@ type
     procedure WriteRuns(d: TRichDoc; const P: TPara; o: TOut);
     procedure WriteRun(const R: TRun; o: TOut);
     procedure WriteImage(const R: TRun; o: TOut);
+    function MaxPictureWidth: Integer;
     procedure WriteTable(d: TRichDoc; First, Last: Integer; o: TOut);
     function Styles: string;
     function Numbering: string;
@@ -418,10 +420,20 @@ end;
 
 { ---------------------------------------------------------------------- the text }
 
+{ the room a picture has: the text width of the page, or the width of the table cell it is in (Word does not shrink a picture to fit) }
+function TWriter.MaxPictureWidth: Integer;
+var
+  ps: TPageSetup;
+begin
+  if FCellW > 0 then Exit(Max(300, FCellW - 216));
+  ps := FDoc.PageSetup;
+  Result := Max(300, ps.Width - ps.MarginLeft - ps.MarginRight);
+end;
+
 procedure TWriter.WriteImage(const R: TRun; o: TOut);
 var
   d: TDocImage;
-  w, h: Integer;
+  w, h, k: Integer;
   rid, nm: string;
 begin
   if FInStory then Exit;
@@ -430,6 +442,10 @@ begin
   w := R.Fmt.ImgW;
   h := R.Fmt.ImgH;
   if (w <= 0) or (h <= 0) then begin w := d.PxW * 15; h := d.PxH * 15; end;
+  { as the layout does: no wider than the room, no taller than a page, keeping the shape }
+  if w > MaxPictureWidth then begin h := h * MaxPictureWidth div w; w := MaxPictureWidth; end;
+  k := FDoc.PageSetup.Height - FDoc.PageSetup.MarginTop - FDoc.PageSetup.MarginBottom - 240;
+  if (k > 300) and (h > k) then begin w := w * k div h; h := k; end;
   w := w * 635;
   h := h * 635;
   rid := ImageRel(R.Fmt.Image);
@@ -578,11 +594,13 @@ begin
       o.Add('<w:tc><w:tcPr>');
       if c <= High(tp.Cols) then o.Add('<w:tcW w:w="' + IntToStr(tp.Cols[c]) + '" w:type="dxa"/>');
       o.Add('</w:tcPr>');
+      if c <= High(tp.Cols) then FCellW := tp.Cols[c] else FCellW := 1000;
       for i := First to Last do
       begin
         P := d.ParaAt(i);
         if (P.Cell.Row = r) and (P.Cell.Col = c) then WriteOne(d, i, o);
       end;
+      FCellW := 0;
       o.Add('</w:tc>');
     end;
     o.Add('</w:tr>'#10);
