@@ -251,6 +251,14 @@ begin
   Result := '<img src="data:' + im.Mime + ';base64,' + EncodeStringBase64(im.Data) + '" alt="' + Esc(im.Alt) + '"';
   if f.ImgW > 0 then Result := Result + ' width="' + IntToStr(f.ImgW div 15) + '"';
   if f.ImgH > 0 then Result := Result + ' height="' + IntToStr(f.ImgH div 15) + '"';
+  if f.Wrap <> iwInline then
+  begin
+    { floats left or right; its paragraph's text runs beside it }
+    Result := Result + ' data-float="' + IfThen(f.Wrap = iwLeft, 'left', 'right') + '"';
+    if Css then
+      Result := Result + ' style="float:' + IfThen(f.Wrap = iwLeft, 'left', 'right') + ';margin:0 ' +
+        IfThen(f.Wrap = iwLeft, '12px 6px 0', '0 6px 12px') + '"';
+  end;
   Result := Result + '>';
 end;
 
@@ -261,8 +269,10 @@ var
   link, opn, cls, sty, txt, tg: string;
   linkOpen: Boolean;
   c: TCharProps;
+  floats: string;
 begin
   Result := '';
+  floats := '';
   link := '';
   linkOpen := False;
   for j := 0 to Doc.RunCount(i) - 1 do
@@ -279,7 +289,8 @@ begin
     end;
     if r.Fmt.Image <> 0 then
     begin
-      Result := Result + ImageTag(r.Fmt);
+      if r.Fmt.Wrap <> iwInline then floats := floats + ImageTag(r.Fmt)      { a floating picture comes first in its paragraph }
+      else Result := Result + ImageTag(r.Fmt);
       Continue;
     end;
     opn := '';
@@ -316,6 +327,7 @@ begin
     Result := Result + txt;
   end;
   if linkOpen then Result := Result + '</a>';
+  Result := floats + Result;
 end;
 
 { ===================================================================== blocks }

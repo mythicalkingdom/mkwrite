@@ -120,6 +120,8 @@ begin
   da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
   FView.Doc.DefaultAttrs := da;
   BuildMenus;
+  FMenu.SetChecked(Ord(cmWsKeys), FWs);
+  FMenu.SetChecked(Ord(cmWsQ), FWsQ);
   ApplyTheme;
   OnCloseQuery := @DoClose;
   if (ParamCount >= 1) and (ParamStr(1) = '--demo') then LoadDemo
@@ -257,8 +259,8 @@ begin
   Item('Fit Page Width', cmFitWidth);
   Item('Fit Whole Page', cmFitPage);
   FMenu.AddSep;
-  Item('WordStar Keys', cmWsKeys);
-  Item('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', cmWsQ);
+  FMenu.AddCheck('WordStar Keys', Ord(cmWsKeys));
+  FMenu.AddCheck('WordStar ^Q Prefix (replaces Ctrl+Q Quit)', Ord(cmWsQ));
 end;
 
 procedure TMainForm.MenuCommand(Cmd: Integer);
@@ -397,6 +399,7 @@ begin
         FWs := not FWs;
         FPrefix := #0;
         PutSetting('wskeys', IntToStr(Ord(FWs)));
+        FMenu.SetChecked(Ord(cmWsKeys), FWs);
         if FWs then FNotice := 'WordStar keys on: ^K ^Q ^P prefixes, ^Y delete line, ^T delete word'
         else FNotice := 'WordStar keys off: Ctrl+K is Link, Ctrl+Y Redo, Ctrl+Q Quit again';
       end;
@@ -420,6 +423,7 @@ begin
         FWsQ := not FWsQ;
         FPrefix := #0;
         PutSetting('wsq', IntToStr(Ord(FWsQ)));
+        FMenu.SetChecked(Ord(cmWsQ), FWsQ);
         if FWsQ then FNotice := '^Q is now a prefix (^QC end, ^QS ^QD line, ^QY...); quit with ^KQ or the menu'
         else FNotice := '^Q quits again; the ^Q commands are off (^KE is the end of the document)';
       end;
@@ -771,6 +775,7 @@ var
   ps: TPageSetup;
   id, w, h: Integer;
   alt: string;
+  wr: TImageWrap;
 begin
   CloseFlatPopups;
   if not FView.PictureAtSelection(id, w, h) then
@@ -780,7 +785,8 @@ begin
   end;
   alt := FView.Doc.ImageAt(id).Alt;
   ps := FView.Doc.PageSetup;
-  if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight) then FView.SetPictureSize(w, h, alt);
+  wr := FView.PictureWrap;
+  if PictureDialog(Self, w, h, alt, ps.Width - ps.MarginLeft - ps.MarginRight, wr) then FView.SetPictureSize(w, h, alt, wr);
 end;
 
 procedure TMainForm.InsertTable;

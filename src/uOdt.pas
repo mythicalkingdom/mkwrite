@@ -568,6 +568,8 @@ var
   pics: string;
   ims: TMemoryStream;
   imStreams: TList;
+  wr: TImageWrap;
+  usedFloat: array[TImageWrap] of Boolean;   { which kinds of floating picture the text has }
   usedImages: array of Integer;    { the pictures in the text: each goes into Pictures/ once }
   colWidths: array of Integer;     { the table columns widths in use: each gets a style }
   ms, mc, mm, mmime: TMemoryStream;
@@ -671,9 +673,15 @@ var
       end;
       d2 := Doc.ImageAt(Fmt.Image);
       fr := NewEl(cd, host, 'draw:frame');
-      fr.SetAttribute('draw:style-name', 'MkwImage');
+      case Fmt.Wrap of
+        iwLeft: fr.SetAttribute('draw:style-name', 'MkwImageLeft');
+        iwRight: fr.SetAttribute('draw:style-name', 'MkwImageRight');
+      else fr.SetAttribute('draw:style-name', 'MkwImage');
+      end;
+      usedFloat[Fmt.Wrap] := True;
       fr.SetAttribute('draw:name', W('Image' + IntToStr(Fmt.Image)));
-      fr.SetAttribute('text:anchor-type', 'as-char');
+      if Fmt.Wrap = iwInline then fr.SetAttribute('text:anchor-type', 'as-char')
+      else fr.SetAttribute('text:anchor-type', 'paragraph');
       fr.SetAttribute('svg:width', W(FormatFloat('0.####', Fmt.ImgW / 1440, FS) + 'in'));
       fr.SetAttribute('svg:height', W(FormatFloat('0.####', Fmt.ImgH / 1440, FS) + 'in'));
       im := NewEl(cd, fr, 'draw:image');
@@ -853,6 +861,7 @@ var
   end;
 
 begin
+  FillChar(usedFloat, SizeOf(usedFloat), 0);
   { ---- styles.xml }
   sroot := NewDocRoot('office:document-styles', sdoc);
   ms := nil;
@@ -918,6 +927,25 @@ begin
       ds.SetAttribute('fo:margin-left', '0in');
       ds.SetAttribute('fo:margin-right', '0in');
     end;
+    { floating pictures: at the top of the paragraph, at its left or right edge, the text runs around them }
+    for wr := iwLeft to iwRight do
+      if usedFloat[wr] then
+      begin
+        e := NewEl(cdoc, auto, 'style:style');
+        if wr = iwLeft then e.SetAttribute('style:name', 'MkwImageLeft') else e.SetAttribute('style:name', 'MkwImageRight');
+        e.SetAttribute('style:family', 'graphic');
+        ds := NewEl(cdoc, e, 'style:graphic-properties');
+        ds.SetAttribute('style:vertical-pos', 'top');
+        ds.SetAttribute('style:vertical-rel', 'paragraph');
+        if wr = iwLeft then ds.SetAttribute('style:horizontal-pos', 'left') else ds.SetAttribute('style:horizontal-pos', 'right');
+        ds.SetAttribute('style:horizontal-rel', 'paragraph');
+        ds.SetAttribute('style:wrap', 'parallel');
+        ds.SetAttribute('style:number-wrapped-paragraphs', 'no-limit');
+        if wr = iwLeft then begin ds.SetAttribute('fo:margin-left', '0in'); ds.SetAttribute('fo:margin-right', '0.125in'); end
+        else begin ds.SetAttribute('fo:margin-left', '0.125in'); ds.SetAttribute('fo:margin-right', '0in'); end;
+        ds.SetAttribute('fo:margin-top', '0in');
+        ds.SetAttribute('fo:margin-bottom', '0.0625in');
+      end;
     { table styles: the table itself, the cells with and without borders, a style for the width of each column }
     if Length(colWidths) > 0 then
     begin
@@ -1125,6 +1153,7 @@ var
   sdoc, cdoc: TXMLDocument;
   imageIds: TStringList;                     { href of a picture in the file = its number in the document }
   colStyles: TStringList;                    { table-column style name = width in twips }
+  floatStyles: TStringList;                  { graphic style name = 1 (floats left) or 2 (right) }
   borderedCells: TStringList;                { names of cell styles that have a border }
   tableSeq: Integer;                         { tables so far in the body }
   needPara: Boolean;                         { a table was just read: a paragraph has to follow it }
@@ -1362,6 +1391,17 @@ var
       x := ChildEl(el, 'style:table-column-properties');
       if (x <> nil) and ParseLen(Attr(TDOMElement(x), 'style:column-width'), k) then
         colStyles.Values[Attr(el, 'style:name')] := IntToStr(k);
+      Exit;
+    end;
+    if fam = 'graphic' then
+    begin
+      x := ChildEl(el, 'style:graphic-properties');
+      if (x <> nil) and (Attr(TDOMElement(x), 'style:wrap') <> '') and (Attr(TDOMElement(x), 'style:wrap') <> 'none') and
+         (Attr(TDOMElement(x), 'style:wrap') <> 'run-through') then
+      begin
+        if Attr(TDOMElement(x), 'style:horizontal-pos') = 'right' then floatStyles.Values[Attr(el, 'style:name')] := '2'
+        else floatStyles.Values[Attr(el, 'style:name')] := '1';
+      end;
       Exit;
     end;
     if fam = 'table-cell' then
@@ -1634,7 +1674,11 @@ var
       if not (ParseLen(Attr(fr, 'svg:width'), w) and ParseLen(Attr(fr, 'svg:height'), h)) then begin w := 0; h := 0; end;
       ff := f;
       if (Attr(fr, 'text:anchor-type') <> 'as-char') and (Attr(fr, 'text:anchor-type') <> '') then
-        Warn('pictures that float were put in the text');
+      begin
+        k := StrToIntDef(floatStyles.Values[Attr(fr, 'draw:style-name')], 0);
+        if (k > 0) and ((Attr(fr, 'text:anchor-type') = 'paragraph') or (Attr(fr, 'text:anchor-type') = 'char')) then ff.Wrap := TImageWrap(k)
+        else Warn('pictures that float were put in the text');
+      end;
       if w <= 0 then w := Doc.ImageAt(id).PxW * 15;
       if h <= 0 then h := Round(w * Doc.ImageAt(id).PxH / Doc.ImageAt(id).PxW);
       ff.Field := fkNone;
@@ -2034,6 +2078,7 @@ begin
   listStyles := TStringList.Create;
   listLevels := TStringList.Create;
   colStyles := TStringList.Create;
+  floatStyles := TStringList.Create;
   imageIds := TStringList.Create;
   borderedCells := TStringList.Create;
   tableSeq := 0;
@@ -2124,6 +2169,7 @@ begin
     listStyles.Free;
     listLevels.Free;
     colStyles.Free;
+    floatStyles.Free;
     imageIds.Free;
     borderedCells.Free;
     sdoc.Free;

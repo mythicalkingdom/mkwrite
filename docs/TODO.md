@@ -25,9 +25,12 @@
   (they are dropped from copied text); the description is kept in the file but shown only in the
   dialog (and not yet in PDF export as alt text); pictures that are not PNG or JPEG inside ODT files are skipped with a
   warning; pictures no longer in the text are dropped when saving.
-- Floating images with text wrap, later, in the CSS `float: left/right` way: anchored at the top of a specific
-  paragraph (the anchor is shown), never leaving that paragraph's page, no free dragging. Word and ODT files with
-  floating objects are pulled into the flow with a warning.
+- Floating pictures (done: Insert > Picture Size and Description... > Position: floating left or right. The picture sits at the top of
+  its paragraph, the text of that paragraph wraps beside it, the paragraph is at least as tall as the picture, picture and
+  the lines beside it stay on one page; ODT (wrap parallel), HTML (`float`) and PDF carry it; clicking a floating picture selects it).
+  Still open: dragging the corners of a floating picture (use the dialog), text wrapping on into the next paragraphs, more than one
+  float per paragraph (the others stay in the line), floats in table cells and headers (they stay in the line), a float
+  anchored to a bookmark or centred, Word files with floating objects not tied to a paragraph.
 - Lists (done: Style > List Options... sets bullets or numbers, the number format (1. 1) a. a) A. I. i.), the bullet, and restarts at a
   number or goes on from the last list; Restart Numbering at 1; ODT, HTML, Markdown (`3.` start) carry it). Still open: other suffixes
   and prefixes ("(1)", "Article 1."), numbering that includes the

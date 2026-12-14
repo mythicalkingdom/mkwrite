@@ -130,6 +130,7 @@ type
     Cap, KeyText: string;
     Cmd: Integer;
     Sep: Boolean;
+    Check, Checked: Boolean;     { a check box item, and whether it is on }
     VK: Word;
     Shift: TShiftState;
   end;
@@ -159,6 +160,8 @@ type
     procedure AddMenu(const Title: string);
     procedure AddItem(const Cap: string; Cmd: Integer; VK: Word = 0; Shift: TShiftState = []);
     procedure AddSep;
+    procedure AddCheck(const Cap: string; Cmd: Integer);
+    procedure SetChecked(Cmd: Integer; v: Boolean);
     procedure SetCaption(Cmd: Integer; const Cap: string);
     function FindShortcut(Key: Word; Shift: TShiftState; out Cmd: Integer): Boolean;
     procedure CloseDrop;
@@ -732,6 +735,21 @@ begin
   FItems[m][n].Sep := True;
 end;
 
+procedure TFlatMenuBar.AddCheck(const Cap: string; Cmd: Integer);
+begin
+  AddItem(Cap, Cmd);
+  FItems[High(FItems)][High(FItems[High(FItems)])].Check := True;
+end;
+
+procedure TFlatMenuBar.SetChecked(Cmd: Integer; v: Boolean);
+var
+  m, i: Integer;
+begin
+  for m := 0 to High(FItems) do
+    for i := 0 to High(FItems[m]) do
+      if (not FItems[m][i].Sep) and (FItems[m][i].Cmd = Cmd) then FItems[m][i].Checked := v;
+end;
+
 procedure TFlatMenuBar.SetCaption(Cmd: Integer; const Cap: string);
 var
   m, i: Integer;
@@ -838,6 +856,7 @@ begin
     begin
       mz.FontHeight := S_(15);
       k := mz.TextSize(FItems[Idx][i].Cap).cx + S_(36) + S_(30);
+      if FItems[Idx][i].Check then Inc(k, S_(26));
       if FItems[Idx][i].KeyText <> '' then
       begin
         mz.FontHeight := S_(13);
@@ -891,7 +910,16 @@ begin
     end;
     if i = FDropHover then B.FillRoundRectAntialias(S_(6), y, FDrop.Width - S_(6), y + ih, S_(8), S_(8), Pix(Theme.AccentSoft));
     B.FontHeight := S_(15);
-    B.TextOut(S_(18), y + (ih - B.TextSize('Ag').cy) div 2, e.Cap, Pix(Theme.Text));
+    if e.Check then
+    begin
+      { a small box, filled with a tick when on }
+      B.Rectangle(S_(16), y + (ih - S_(14)) div 2, S_(30), y + (ih + S_(14)) div 2, Pix(Theme.Muted), dmSet);
+      if e.Checked then
+        B.FillRect(S_(19), y + (ih - S_(14)) div 2 + S_(3), S_(27), y + (ih + S_(14)) div 2 - S_(3), Pix(Theme.Accent), dmSet);
+      B.FontHeight := S_(15);
+      B.TextOut(S_(42), y + (ih - B.TextSize('Ag').cy) div 2, e.Cap, Pix(Theme.Text));
+    end
+    else B.TextOut(S_(18), y + (ih - B.TextSize('Ag').cy) div 2, e.Cap, Pix(Theme.Text));
     if e.KeyText <> '' then
     begin
       B.FontHeight := S_(13);

@@ -102,6 +102,7 @@ type
     function LineIndexOf(p: TDocPos): Integer;
     function XOfPos(const L: TLine; off: Integer): Integer;
     function PosFromXY(x, y: Integer): TDocPos;
+    function FloatAt(x, y: Integer): Integer;
     function PageAtY(dy: Integer): Integer;
     function LineEndCaret(const L: TLine): Integer;
     procedure SetCaret(p: TDocPos; Extend: Boolean; KeepGoal: Boolean = False);
@@ -198,7 +199,8 @@ type
     function SelectedLine: string;                 { the selection when it is one short line, else '' }
     procedure InsertPlainText(const s: UnicodeString);
     function PictureAtSelection(out Id, WTw, HTw: Integer): Boolean;              { the selection is exactly one picture }
-    procedure SetPictureSize(WTw, HTw: Integer; const Alt: string);                { of the selected picture }
+    function PictureWrap: TImageWrap;                                              { of the selected picture }
+    procedure SetPictureSize(WTw, HTw: Integer; const Alt: string; Wrap: TImageWrap);                { of the selected picture }
     function InTable: Boolean;                          { the caret is in a table cell }
     procedure InsertTable(Rows, Cols: Integer);         { after the paragraph of the caret }
     procedure TableCommand(Op: TTableOp);
@@ -715,6 +717,23 @@ begin
   Result := FLayout.LineEndCaret(L);
 end;
 
+{ the floating picture at a point of the view (layout pixels), or -1 }
+function TRichView.FloatAt(x, y: Integer): Integer;
+var
+  dy, pg, i, rx, ry: Integer;
+begin
+  Result := -1;
+  EnsureLayout;
+  dy := y + FScrollY;
+  pg := PageAtY(dy);
+  rx := x - PageLeft;
+  ry := dy - PageTop(pg);
+  for i := 0 to High(FLayout.Floats) do
+    if (FLayout.Floats[i].Page = pg) and (rx >= FLayout.Floats[i].X) and (rx < FLayout.Floats[i].X + FLayout.Floats[i].W) and
+       (ry >= FLayout.Floats[i].Y) and (ry < FLayout.Floats[i].Y + FLayout.Floats[i].H) then
+      Exit(i);
+end;
+
 function TRichView.PosFromXY(x, y: Integer): TDocPos;
 var
   dy, pg, i: Integer;
@@ -770,6 +789,17 @@ begin
     end;
   sel := HasSel;
   SelBounds(sa, sb);
+  { floating pictures: beside the text of their paragraph }
+  for i := 0 to High(FLayout.Floats) do
+  begin
+    sy := PageTop(FLayout.Floats[i].Page) - FScrollY + FLayout.Floats[i].Y;
+    if (sy + FLayout.Floats[i].H < 0) or (sy > VH) then Continue;
+    x := pl + FLayout.Floats[i].X;
+    DrawPicture(FBmp, FLayout.Floats[i].Image, Zs(x), Zs(sy), Zs(x + FLayout.Floats[i].W) - Zs(x), Zs(sy + FLayout.Floats[i].H) - Zs(sy));
+    if sel and (FDoc.Compare(DocPos(FLayout.Floats[i].Para, FLayout.Floats[i].Offset), sa) >= 0) and
+       (FDoc.Compare(DocPos(FLayout.Floats[i].Para, FLayout.Floats[i].Offset + 1), sb) <= 0) then
+      FBmp.FillRect(Zs(x), Zs(sy), Zs(x + FLayout.Floats[i].W), Zs(sy + FLayout.Floats[i].H), PixA(Theme.Accent, 90), dmDrawWithTransparency);
+  end;
   for i := 0 to High(FLayout.Lines) do
   begin
     L := FLayout.Lines[i];
@@ -1824,7 +1854,23 @@ begin
   end;
 end;
 
-procedure TRichView.SetPictureSize(WTw, HTw: Integer; const Alt: string);
+function TRichView.PictureWrap: TImageWrap;
+var
+  a, b: TDocPos;
+  k, n, off: Integer;
+begin
+  Result := iwInline;
+  SelBounds(a, b);
+  off := 0;
+  for k := 0 to FDoc.RunCount(a.Para) - 1 do
+  begin
+    n := Length(FDoc.Run(a.Para, k).Text);
+    if (off = a.Offset) and (FDoc.Run(a.Para, k).Fmt.Image <> 0) then Exit(FDoc.Run(a.Para, k).Fmt.Wrap);
+    Inc(off, n);
+  end;
+end;
+
+procedure TRichView.SetPictureSize(WTw, HTw: Integer; const Alt: string; Wrap: TImageWrap);
 var
   id, w, h: Integer;
   a, b: TDocPos;
@@ -1833,7 +1879,13 @@ begin
   SelBounds(a, b);
   FTyping := False;
   FDoc.SetImageAlt(id, Alt);
-  FDoc.ResizeImage(a, WTw, HTw);
+  FDoc.BeginGroup;
+  try
+    FDoc.ResizeImage(a, WTw, HTw);
+    FDoc.SetImageWrap(a, Wrap);
+  finally
+    FDoc.EndGroup;
+  end;
 end;
 
 function TRichView.InTable: Boolean;
@@ -2153,6 +2205,14 @@ begin
       FOnLink(Self, FDoc.LinkAt(pos));
       Exit;
     end;
+  end;
+  k := FloatAt(X, Y);
+  if k >= 0 then
+  begin
+    { a click on a floating picture selects it: the character that anchors it }
+    SetCaret(DocPos(FLayout.Floats[k].Para, FLayout.Floats[k].Offset), False);
+    SetCaret(DocPos(FLayout.Floats[k].Para, FLayout.Floats[k].Offset + 1), True);
+    Exit;
   end;
   SetCaret(PosFromXY(X, Y), ssShift in Shift);
   FDragging := True;

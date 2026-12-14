@@ -150,6 +150,7 @@ type
     procedure Begin_(Width, Height: Integer);
     procedure Lines(const Arr: TLineArray; ox, oy: Integer);
     procedure Box(const B: TBox);
+    procedure FloatPic(const F: TFloatBox);
   end;
 
 { the address stands in for a jump to 'page:y' until the file is written; its length is fixed so the file can be patched in place }
@@ -334,6 +335,14 @@ begin
   Move(s[1], PChar(ms.Memory)^, Length(s));
 end;
 
+procedure TPageWriter.FloatPic(const F: TFloatBox);
+var
+  k: Integer;
+begin
+  k := PdfImage(F.Image);
+  if k >= 0 then FPage.DrawImage(F.X * PxToPt, (F.Y + F.H) * PxToPt, F.W * PxToPt, F.H * PxToPt, k);
+end;
+
 procedure ExportPdf(Doc: TRichDoc; const FileName: string);
 var
   Pdf: TPDFDocument;
@@ -386,6 +395,8 @@ begin
         end;
       for i := 0 to High(Lay.Boxes) do
         if Lay.Boxes[i].Page = pg then W.Box(Lay.Boxes[i]);
+      for i := 0 to High(Lay.Floats) do
+        if Lay.Floats[i].Page = pg then W.FloatPic(Lay.Floats[i]);
       W.Lines(PageLines, 0, 0);
       if Doc.HasHeader then
       begin

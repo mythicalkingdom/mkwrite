@@ -57,6 +57,8 @@ var
   ps: TPageSetup;
   i, k, onp, nl: Integer;
   e: TDocPos;
+  fmt0: TRunFormat;
+  longTxt: UnicodeString;
   pr: TParaProps;
   fl: TLineArray;
   fh: Integer;
@@ -473,6 +475,53 @@ begin
     end;
   Check(e.Offset = d.ParaLength(0), 'and cover the paragraph');
   d.ApplyPara(0, 0, ParaAlign(pgLeft));
+
+  { ---- floating pictures ---- }
+  d.SetPlainText(Words(150) + #10 + 'next paragraph');
+  d.PageSetup := LetterPage;
+  im := d.AddImage(LoadFile('tests/data/test.png'), 'x');
+  e := DocPos(0, 0);
+  fmt0 := EmptyFormat;
+  fmt0.Wrap := iwLeft;
+  d.InsertImage(e, im, 2400, 1200, fmt0);                      { 160 x 80 px, to the left }
+  L.Run;
+  Check(Length(L.Floats) = 1, 'one floating picture');
+  Check((L.Floats[0].X = L.MarginL) and (L.Floats[0].Y = L.Lines[0].Y) and (L.Floats[0].W = 160) and (L.Floats[0].H = 80), 'it sits at the top left of its paragraph');
+  Check(L.Lines[0].X0 >= L.MarginL + 160, 'the first line starts beside it: ' + IntToStr(L.Lines[0].X0));
+  Check(L.Lines[0].Segs[0].Image = 0, 'the anchor takes no room in the line');
+  k := 0;
+  while (k < L.ParaFirst[1]) and (L.Lines[k].Y < L.Floats[0].Y + 80) do Inc(k);
+  Check((k > 1) and (k < L.ParaFirst[1]), 'the text goes on beside it for several lines');
+  Check(L.Lines[k + 2].X0 = L.MarginL, 'and goes under it after: ' + IntToStr(L.Lines[k + 2].X0));
+  Check(L.Lines[L.ParaFirst[1]].Y >= L.Floats[0].Y + 80, 'the next paragraph starts below the picture');
+  fmt0.Wrap := iwRight;
+  d.SetImageWrap(DocPos(0, 0), iwRight);
+  L.Run;
+  Check((L.Floats[0].Side = iwRight) and (L.Floats[0].X + L.Floats[0].W = L.MarginL + (L.PageW - L.MarginL - L.MarginR)), 'to the right it ends at the margin');
+  Check(L.Lines[0].X0 = L.MarginL, 'the text starts at the margin, and stops short of the picture');
+  d.SetImageWrap(DocPos(0, 0), iwInline);
+  L.Run;
+  Check(Length(L.Floats) = 0, 'in the line again it is no float');
+  Check(L.Lines[0].Segs[0].Image = im, 'and a segment of the line');
+  { a short paragraph is made as tall as the picture, and stays on one page with it }
+  d.SetPlainText('short'#10'next');
+  d.InsertImage(DocPos(0, 0), im, 2400, 1200, fmt0);
+  d.SetImageWrap(DocPos(0, 0), iwLeft);
+  L.Run;
+  Check(L.Lines[L.ParaFirst[1]].Y >= L.Lines[0].Y + 80, 'a short paragraph is as tall as its picture');
+  d.Free;
+  d := TRichDoc.Create;
+  L.Free;
+  L := TLayout.Create(d, m);
+  longTxt := '';
+  for i := 1 to 46 do longTxt := longTxt + 'line'#10;
+  d.SetPlainText(longTxt + 'anchor text');
+  im := d.AddImage(LoadFile('tests/data/test.png'), 'x');
+  d.InsertImage(DocPos(d.ParaCount - 1, 0), im, 3000, 3000, fmt0);
+  d.SetImageWrap(DocPos(d.ParaCount - 1, 0), iwLeft);
+  L.Run;
+  Check((Length(L.Floats) = 1) and (L.Floats[0].Page = L.Lines[L.ParaFirst[d.ParaCount - 1]].Page) and
+        (L.Floats[0].Y + L.Floats[0].H <= L.PageH - L.MarginB), 'a picture that does not fit the rest of a page moves with its paragraph to the next');
 
   L.Free; m.Free; d.Free;
   if fails = 0 then WriteLn('all layout tests passed') else begin WriteLn(fails, ' failed'); Halt(1); end;

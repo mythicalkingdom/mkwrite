@@ -9,7 +9,11 @@ unit uLayout;
 
 interface
 
-uses SysUtils, uRich;
+uses SysUtils, Math, uRich;
+
+const
+  FloatGap = 12;         { the room between a floating picture and the text beside it }
+  FloatGapV = 6;         { and below it }
 
 type
   TTextMeasurer = class
@@ -54,8 +58,22 @@ type
     First: Integer;          { the first paragraph of its table }
   end;
 
+  { a floating picture as placed on a page: its top-left corner and size, from the page's top-left }
+  TFloatBox = record
+    Page, X, Y, W, H: Integer;
+    Image: Integer;
+    Para, Offset: Integer;       { the character that anchors it }
+    Side: TImageWrap;
+  end;
+
   TLayout = class
   private
+    FFloat: record               { the floating picture of the paragraph just laid out }
+      Active: Boolean;
+      Side: TImageWrap;
+      W, H, Image, Offset: Integer;
+      Zone: Integer;             { the height the text wraps for: the picture and a little room below it }
+    end;
     FDoc: TRichDoc;
     FMeasure: TTextMeasurer;
     FPage, FCurY: Integer;      { pagination state while running }
@@ -74,6 +92,7 @@ type
   public
     Lines: TLineArray;
     Boxes: array of TBox;         { the cells of tables }
+    Floats: array of TFloatBox;   { floating pictures: each sits at the top of its paragraph, text of that paragraph wraps beside it }
     ParaFirst: array of Integer;  { index of each paragraph's first line }
     PageCount: Integer;
     PageW, PageH: Integer;
@@ -137,6 +156,19 @@ var
   marker: UnicodeString;
   markerX, lvl: Integer;
   mAttrs: TCharAttrs;
+  flSide: TImageWrap;
+  flW, flH, flImg, flOff, ins, yAcc: Integer;
+  floatOk: Boolean;
+
+  { how far the lines of the paragraph are pushed in from the floating picture: while they are beside it }
+  function Inset: Integer;
+  begin
+    Result := 0;
+    if (flSide = iwInline) or (yAcc >= flH + FloatGapV) then Exit;
+    if flSide = iwLeft then Result := flW + FloatGap - indentL
+    else Result := flW + FloatGap - TwipsToPx(st.RightIndent);
+    if Result < 0 then Result := 0;
+  end;
 
   { justified text: the room left on a line is shared out among its gaps between words. The segments are cut after
     each run of spaces, so every piece is placed on its own and drawing needs no change. }
@@ -302,15 +334,18 @@ var
     if firstLine then L.X0 := FOrgX + indentL + firstL else L.X0 := FOrgX + indentL;
     if (st.Align = pgJustify) and not IsLast and (Length(L.Segs) > 0) then
     begin
-      if firstLine then k := avail - firstL else k := avail;
+      if firstLine then k := avail - ins - firstL else k := avail - ins;
       Justify(L, k - contentW);
     end;
     case st.Align of
-      pgCenter: Inc(L.X0, (avail - contentW) div 2);
-      pgRight: Inc(L.X0, avail - contentW);
+      pgCenter: Inc(L.X0, (avail - ins - contentW) div 2);
+      pgRight: Inc(L.X0, avail - ins - contentW);
     end;
+    if flSide = iwLeft then begin Inc(L.X0, ins); if L.Marker <> '' then Inc(L.MarkerX, ins); end;
     SetLength(Lines, Length(Lines) + 1);
     Lines[High(Lines)] := L;
+    Inc(yAcc, L.H);
+    ins := Inset;
     firstLine := False;
     cur := nil;
     curW := 0;
@@ -318,6 +353,9 @@ var
 
 begin
   Lines := nil;
+  FFloat.Active := False;
+  flSide := iwInline;
+  flW := 0; flH := 0; flImg := 0; flOff := 0; ins := 0; yAcc := 0;
   st := FDoc.ParaStyle(i);
   pct := st.LinePercent;
   if pct < 50 then pct := 100;
@@ -366,11 +404,42 @@ begin
   cur := nil;
   curW := 0;
   atoms := nil;
+  floatOk := (not Flat) and not FDoc.InTable(i);
   { atoms: a word plus the spaces after it, never crossing a run }
   base := 0;
   for j := 0 to FDoc.RunCount(i) - 1 do
   begin
     R := FDoc.Run(i, j);
+    if (R.Fmt.Image <> 0) and (R.Fmt.Wrap <> iwInline) and floatOk and (flSide = iwInline) then
+    begin
+      { the first floating picture of the paragraph: no room in the line, it is placed at the top of the paragraph }
+      flSide := R.Fmt.Wrap;
+      flImg := R.Fmt.Image;
+      flOff := base;
+      flW := TwipsToPx(R.Fmt.ImgW);
+      flH := TwipsToPx(R.Fmt.ImgH);
+      if flW < 4 then flW := 4;
+      if flH < 4 then flH := 4;
+      { at most half the width of the text, and not taller than the room on a page }
+      if flW > avail div 2 then begin flH := flH * (avail div 2) div flW; flW := avail div 2; end;
+      k := PageH - MarginT - MarginB - 2 * FloatGapV;
+      if (k > 0) and (flH > k) then begin flW := flW * k div flH; flH := k; end;
+      if flW < 4 then flW := 4;
+      if flH < 4 then flH := 4;
+      SetLength(atoms, Length(atoms) + 1);
+      with atoms[High(atoms)] do
+      begin
+        Text := '';
+        Start := base;
+        SrcLen := Length(R.Text);
+        IsField := True;
+        Image := 0;
+        Link := R.Fmt.Link;
+        Attrs := FDoc.ResolveRun(i, j);
+      end;
+      Inc(base, Length(R.Text));
+      Continue;
+    end;
     if R.Fmt.Image <> 0 then
     begin
       SetLength(atoms, Length(atoms) + 1);
@@ -441,6 +510,7 @@ begin
   end;
   ai := 0;
   nAtoms := Length(atoms);
+  ins := Inset;
   while ai < nAtoms do
   begin
     a := atoms[ai];
@@ -456,7 +526,7 @@ begin
       while (k > 0) and (a.Text[k] = ' ') do Dec(k);
       wTrim := FMeasure.Width(a.Attrs, Copy(a.Text, 1, k));
     end;
-    if firstLine then we := avail - firstL else we := avail;
+    if firstLine then we := avail - ins - firstL else we := avail - ins;
     if (curW + wTrim > we) and (Length(cur) > 0) then
     begin
       Flush(False);
@@ -486,6 +556,18 @@ begin
     Inc(ai);
   end;
   Flush(True);
+  if flSide <> iwInline then
+  begin
+    { the paragraph is at least as tall as the picture, so the next paragraph starts below it }
+    if yAcc < flH + FloatGapV then Inc(Lines[High(Lines)].H, flH + FloatGapV - yAcc);
+    FFloat.Active := True;
+    FFloat.Side := flSide;
+    FFloat.W := flW;
+    FFloat.H := flH;
+    FFloat.Image := flImg;
+    FFloat.Offset := flOff;
+    FFloat.Zone := flH + FloatGapV;
+  end;
 end;
 
 function TLayout.FieldText(k: TFieldKind): UnicodeString;
@@ -544,7 +626,7 @@ end;
 
 procedure TLayout.Run;
 var
-  i, j, k, n, tf, tl, attempt, sLines, sBoxes, sPage, sY: Integer;
+  i, j, k, n, tf, tl, attempt, sLines, sBoxes, sFloats, sPage, sY: Integer;
   starts: array of Integer;
   more, broken, sHas: Boolean;
   sCount: array[0..MaxListLevel] of Integer;
@@ -583,6 +665,7 @@ begin
     end;
   end;
   Lines := nil;
+  Floats := nil;
   FillChar(FCount, SizeOf(FCount), 0);
   FillChar(FKind, SizeOf(FKind), 0);
   FillChar(FPrev, SizeOf(FPrev), 0);
@@ -609,6 +692,7 @@ begin
     until not more;
     sLines := Length(Lines);
     sBoxes := Length(Boxes);
+    sFloats := Length(Floats);
     sPage := FPage;
     sY := FCurY;
     sHas := FHasContent;
@@ -628,6 +712,7 @@ begin
       { undo the placing and go to a fresh page }
       SetLength(Lines, sLines);
       SetLength(Boxes, sBoxes);
+      SetLength(Floats, sFloats);
       FPage := sPage;
       FCurY := sY;
       FHasContent := sHas;
@@ -638,6 +723,7 @@ begin
       sHas := False;
       sLines := Length(Lines);
       sBoxes := Length(Boxes);
+      sFloats := Length(Floats);
       sPage := FPage;
       sY := FCurY;
       sCount := FCount;
@@ -665,13 +751,21 @@ end;
 procedure TLayout.Place(i: Integer; var Lines: TLineArray);
 var
   st: TParaStyle;
-  n, idx, f, bottom, y, k: Integer;
+  n, idx, f, bottom, y, k, zn, zoneH: Integer;
 begin
   st := FDoc.ParaStyle(i);
   n := Length(Lines);
   bottom := PageH - MarginB;
   if st.BreakBefore and FHasContent then NewPage;
   Inc(FCurY, TwipsToPx(st.SpaceBefore));
+  { the lines beside a floating picture stay on one page with it }
+  zn := 0;
+  if FFloat.Active then
+  begin
+    zoneH := 0;
+    while (zn < n) and (zoneH < FFloat.Zone) do begin Inc(zoneH, Lines[zn].H); Inc(zn); end;
+    if FHasContent and (FCurY + zoneH > bottom) then begin NewPage; end;
+  end;
   ParaFirst[i] := Length(Self.Lines);
   idx := 0;
   while idx < n do
@@ -693,16 +787,33 @@ begin
         if f >= 3 then Dec(f)
         else if (f = 2) and (idx = 0) and FHasContent then f := 0;
       end;
+      if (idx = 0) and (f < zn) and (f > 0) then f := 0;
       if f = 0 then
       begin
         if FHasContent then begin NewPage; Continue; end;
-        f := 1;        { at the top of a page at least one line goes, however tall }
+        f := Max(1, zn);        { at the top of a page at least one line goes, however tall }
       end;
     end;
     for k := idx to idx + f - 1 do
     begin
       Lines[k].Page := FPage;
       Lines[k].Y := FCurY;
+      if (k = 0) and FFloat.Active then
+      begin
+        SetLength(Floats, Length(Floats) + 1);
+        with Floats[High(Floats)] do
+        begin
+          Page := FPage;
+          Y := FCurY;
+          W := FFloat.W;
+          H := FFloat.H;
+          if FFloat.Side = iwLeft then X := FOrgX else X := FOrgX + FColW - FFloat.W;
+          Image := FFloat.Image;
+          Para := i;
+          Offset := FFloat.Offset;
+          Side := FFloat.Side;
+        end;
+      end;
       Inc(FCurY, Lines[k].H);
       FHasContent := True;
       SetLength(Self.Lines, Length(Self.Lines) + 1);

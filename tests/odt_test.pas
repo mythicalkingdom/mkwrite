@@ -114,6 +114,7 @@ end;
 
 var
   d, e: TRichDoc;
+  fm: TRunFormat;
   f, fmt: TRunFormat;
   s: TStyleDef;
   at: TDocPos;
@@ -419,13 +420,28 @@ begin
   Check(Length(d.BookmarkNames) = 3, 'three bookmarks');
   d.InsertText(DocPos(1, 2), #10, EmptyFormat);
   Check((d.ParaBookmark(1) = 'mid') and (d.ParaBookmark(2) = ''), 'a split keeps the bookmark on the first part');
-  fn := fn + 'B.odt';
-  SaveOdt(d, fn);
+  SaveOdt(d, fn + 'B.odt');
   e := TRichDoc.Create;
-  LoadOdt(e, fn, warns);
+  LoadOdt(e, fn + 'B.odt', warns);
   Check((e.ParaBookmark(0) = 'top') and (e.ParaBookmark(1) = 'mid') and (e.FindBookmark('Part ä') = 3) and (e.LinkAt(DocPos(0, 2)) = '#Part ä'), 'bookmarks and links to them survive a round trip');
   e.Free;
-  DeleteFile(fn);
+  DeleteFile(fn + 'B.odt');
+
+  { floating pictures }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('one two three'#10'second');
+  fm := EmptyFormat;
+  fm.Wrap := iwRight;
+  d.InsertImage(DocPos(0, 4), d.AddImage(LoadFile('tests/data/test.png'), 'pic'), 1500, 750, fm);
+  SaveOdt(d, fn + 'F.odt');
+  e := TRichDoc.Create;
+  warns.Clear;
+  LoadOdt(e, fn + 'F.odt', warns);
+  Check((e.Run(0, 1).Fmt.Image <> 0) and (e.Run(0, 1).Fmt.Wrap = iwRight) and (e.Run(0, 1).Fmt.ImgW = 1500), 'a floating picture comes back floating at its place');
+  Check(warns.Count = 0, 'without a warning: ' + warns.Text);
+  e.Free;
+  DeleteFile(fn + 'F.odt');
 
   d.Free; warns.Free;
 

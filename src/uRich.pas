@@ -132,12 +132,17 @@ type
     or the page count, in headers and footers }
   TFieldKind = (fkNone, fkPage, fkPages);
 
+  { how a picture sits: in the line like a letter, or floating to the left or right with the text of its paragraph wrapped
+    around it (it is anchored at the top of that paragraph, the way CSS float works) }
+  TImageWrap = (iwInline, iwLeft, iwRight);
+
   TRunFormat = record
     Style: string;           { character style name, '' = none }
     Props: TCharProps;
     Field: TFieldKind;       { fkNone for ordinary text; a field run is always exactly one character, FieldChar }
     Image: Integer;          { 0 = text; else the number of a picture of the document (AddImage): a run is then exactly one character, ImageChar }
     ImgW, ImgH: Integer;     { the size the picture is shown at, in twips }
+    Wrap: TImageWrap;        { iwInline unless the picture floats }
     Link: string;            { target of a hyperlink (an address, UTF-8), '' = not a link; looks come from the character style Hyperlink }
   end;
 
@@ -343,6 +348,7 @@ type
     function InsertImage(p: TDocPos; Id, WTw, HTw: Integer; const Fmt: TRunFormat): TDocPos;
     { a different size for the picture at p (a run of one character) }
     procedure ResizeImage(p: TDocPos; WTw, HTw: Integer);
+    procedure SetImageWrap(p: TDocPos; Wrap: TImageWrap);      { the picture at p floats or sits in the line }
     function InsertField(p: TDocPos; Kind: TFieldKind; const Fmt: TRunFormat): TDocPos;
     procedure DeleteRange(a, b: TDocPos);
     { a copy of the text from a to b with its formats and the style of its paragraphs (not the table it was in), and
@@ -538,7 +544,7 @@ end;
 
 function FormatEqual(const a, b: TRunFormat): Boolean;
 begin
-  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Image = b.Image) and (a.ImgW = b.ImgW) and (a.ImgH = b.ImgH) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
+  Result := (a.Style = b.Style) and (a.Field = b.Field) and (a.Image = b.Image) and (a.ImgW = b.ImgW) and (a.ImgH = b.ImgH) and (a.Wrap = b.Wrap) and (a.Link = b.Link) and PropsEqual(a.Props, b.Props);
 end;
 
 function EmptyFormat: TRunFormat;
@@ -1787,6 +1793,7 @@ begin
   f.Image := 0;
   f.ImgW := 0;
   f.ImgH := 0;
+  f.Wrap := iwInline;
   { a picture's place holder is no text: it is dropped from what is typed or pasted }
   txt := s;
   k := Pos(ImageChar, txt);
@@ -1853,6 +1860,29 @@ begin
   f.ImgW := WTw;
   f.ImgH := HTw;
   Result := InsertRaw(p, UnicodeString(ImageChar), f);
+end;
+
+procedure TRichDoc.SetImageWrap(p: TDocPos; Wrap: TImageWrap);
+var
+  Res: TParaArray;
+  k, n, off: Integer;
+begin
+  if (p.Para < 0) or (p.Para >= Length(FParas)) then Exit;
+  Res := Copy(FParas, p.Para, 1);
+  Res[0].Runs := Copy(Res[0].Runs, 0, Length(Res[0].Runs));
+  off := 0;
+  for k := 0 to High(Res[0].Runs) do
+  begin
+    n := Length(Res[0].Runs[k].Text);
+    if (off = p.Offset) and (Res[0].Runs[k].Fmt.Image <> 0) then
+    begin
+      if Res[0].Runs[k].Fmt.Wrap = Wrap then Exit;
+      Res[0].Runs[k].Fmt.Wrap := Wrap;
+      ReplaceParas(p.Para, 1, Res);
+      Exit;
+    end;
+    Inc(off, n);
+  end;
 end;
 
 procedure TRichDoc.ResizeImage(p: TDocPos; WTw, HTw: Integer);
