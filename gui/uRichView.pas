@@ -413,12 +413,12 @@ var
   ps: TPageSetup;
 begin
   ps := FDoc.PageSetup;
-  if FDoc.HasHeader then
+  if FDoc.HeaderFor(pg + 1) <> nil then
   begin
     FLayout.HeaderLines(pg + 1, FLayout.PageCount, ls, h);
     DrawLines(B, ls, pl + FLayout.MarginL, sy + TwipsToPx(ps.HeaderDistance));
   end;
-  if FDoc.HasFooter then
+  if FDoc.FooterFor(pg + 1) <> nil then
   begin
     FLayout.FooterLines(pg + 1, FLayout.PageCount, ls, h);
     DrawLines(B, ls, pl + FLayout.MarginL, sy + FLayout.PageH - TwipsToPx(ps.FooterDistance) - h);

@@ -197,6 +197,29 @@ begin
   { fields are laid out per page: a long number is wider }
   L.FooterLines(100, 100, fl, fh);
   Check(fl[0].Segs[1].W = 15, 'three digits are three characters wide: ' + IntToStr(fl[0].Segs[1].W));
+  { a different first page and even pages: their own headers, the same room on every page }
+  ps := d.PageSetup;
+  ps.DifferentFirst := True;
+  ps.OddEven := True;
+  d.PageSetup := ps;
+  d.HeaderFirst.InsertText(DocPos(0, 0), 'First', EmptyFormat);
+  d.HeaderEven.InsertText(DocPos(0, 0), 'Even', EmptyFormat);
+  L.Run;
+  Check(L.HeaderH = 72, 'the room of the tallest header: ' + IntToStr(L.HeaderH));
+  L.HeaderLines(1, 4, fl, fh);
+  Check(fl[0].Segs[0].Text = 'First', 'page 1 has its own header');
+  L.HeaderLines(2, 4, fl, fh);
+  Check(fl[0].Segs[0].Text = 'Even', 'even pages have theirs');
+  L.HeaderLines(3, 4, fl, fh);
+  Check(fl[0].Segs[0].Text = 'Title', 'odd pages have the usual one');
+  L.FooterLines(1, 4, fl, fh);
+  Check(Length(fl) = 0, 'a first page without a footer of its own has none');
+  Check(d.FooterFor(2) = nil, 'and so do the even pages');
+  ps.DifferentFirst := False;
+  ps.OddEven := False;
+  d.PageSetup := ps;
+  Check((d.HeaderFor(1) = d.Header) and (d.FooterFor(2) = d.Footer), 'with both off every page has the same');
+
   { the header and footer do not change the pages of a long body, except through the margins }
   d.SetPlainText('');
   for i := 1 to 70 do d.InsertText(d.DocEnd, 'line ' + IntToStr(i) + #10, EmptyFormat);

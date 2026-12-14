@@ -115,6 +115,7 @@ end;
 var
   d, e: TRichDoc;
   fm: TRunFormat;
+  pgs: TPageSetup;
   f, fmt: TRunFormat;
   s: TStyleDef;
   at: TDocPos;
@@ -442,6 +443,27 @@ begin
   Check(warns.Count = 0, 'without a warning: ' + warns.Text);
   e.Free;
   DeleteFile(fn + 'F.odt');
+
+  { first page and even page headers }
+  d.Free;
+  d := TRichDoc.Create;
+  d.SetPlainText('body');
+  pgs := d.PageSetup;
+  pgs.DifferentFirst := True;
+  pgs.OddEven := True;
+  d.PageSetup := pgs;
+  d.Header.InsertText(DocPos(0, 0), 'every', EmptyFormat);
+  d.HeaderFirst.InsertText(DocPos(0, 0), 'one', EmptyFormat);
+  d.HeaderEven.InsertText(DocPos(0, 0), 'two', EmptyFormat);
+  d.FooterEven.InsertText(DocPos(0, 0), 'foot two', EmptyFormat);
+  SaveOdt(d, fn + 'H.odt');
+  e := TRichDoc.Create;
+  LoadOdt(e, fn + 'H.odt', warns);
+  Check(e.PageSetup.DifferentFirst and e.PageSetup.OddEven, 'the page kinds come back');
+  Check((e.HeaderFor(1).PlainText = 'one') and (e.HeaderFor(2).PlainText = 'two') and (e.HeaderFor(3).PlainText = 'every'), 'the headers come back');
+  Check((e.FooterFor(2) <> nil) and (e.FooterFor(2).PlainText = 'foot two') and (e.FooterFor(1) = nil), 'and the footers');
+  e.Free;
+  DeleteFile(fn + 'H.odt');
 
   d.Free; warns.Free;
 

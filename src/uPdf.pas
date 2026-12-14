@@ -398,12 +398,12 @@ begin
       for i := 0 to High(Lay.Floats) do
         if Lay.Floats[i].Page = pg then W.FloatPic(Lay.Floats[i]);
       W.Lines(PageLines, 0, 0);
-      if Doc.HasHeader then
+      if Doc.HeaderFor(pg + 1) <> nil then
       begin
         Lay.HeaderLines(pg + 1, Lay.PageCount, ls, h);
         W.Lines(ls, Lay.MarginL, TwipsToPx(ps.HeaderDistance));
       end;
-      if Doc.HasFooter then
+      if Doc.FooterFor(pg + 1) <> nil then
       begin
         Lay.FooterLines(pg + 1, Lay.PageCount, ls, h);
         W.Lines(ls, Lay.MarginL, Lay.PageH - TwipsToPx(ps.FooterDistance) - h);

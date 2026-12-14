@@ -882,7 +882,7 @@ begin
     WriteCharProps(sdoc, ds, da);
     WriteListStyles(sdoc, styles, Doc);
     for i := 0 to Doc.StyleCount - 1 do WriteStyleDef(sdoc, styles, Doc.StyleAt(i));
-    WritePageSetup(sdoc, sroot, Doc.PageSetup, Doc.HasHeader, Doc.HasFooter, sauto, smaster);
+    WritePageSetup(sdoc, sroot, Doc.PageSetup, Length(Doc.HeaderStories) > 0, Length(Doc.FooterStories) > 0, sauto, smaster);
   end;
 
   { ---- content.xml }
@@ -894,8 +894,18 @@ begin
     text := NewEl(cdoc, body, 'office:text');
     WriteParas(Doc, cdoc, text);
     { headers and footers live in the master page of styles.xml, with their own automatic styles }
-    if Doc.HasHeader then WriteParas(Doc.Header, sdoc, NewEl(sdoc, smaster, 'style:header'));
-    if Doc.HasFooter then WriteParas(Doc.Footer, sdoc, NewEl(sdoc, smaster, 'style:footer'));
+    if Length(Doc.HeaderStories) > 0 then
+    begin
+      WriteParas(Doc.Header, sdoc, NewEl(sdoc, smaster, 'style:header'));
+      if Doc.PageSetup.OddEven then WriteParas(Doc.HeaderEven, sdoc, NewEl(sdoc, smaster, 'style:header-left'));
+      if Doc.PageSetup.DifferentFirst then WriteParas(Doc.HeaderFirst, sdoc, NewEl(sdoc, smaster, 'style:header-first'));
+    end;
+    if Length(Doc.FooterStories) > 0 then
+    begin
+      WriteParas(Doc.Footer, sdoc, NewEl(sdoc, smaster, 'style:footer'));
+      if Doc.PageSetup.OddEven then WriteParas(Doc.FooterEven, sdoc, NewEl(sdoc, smaster, 'style:footer-left'));
+      if Doc.PageSetup.DifferentFirst then WriteParas(Doc.FooterFirst, sdoc, NewEl(sdoc, smaster, 'style:footer-first'));
+    end;
     for k := 0 to High(autoP) do
     begin
       e := NewEl(cdoc, auto, 'style:style');
@@ -1169,6 +1179,7 @@ var
   haveDef: Boolean;
   paras, mainParas: TParaArray;
   mp, sm: TDOMNode;
+  pgs: TPageSetup;
   k: Integer;
   saved: TNotifyEvent;
   root: TDOMNode;
@@ -2155,6 +2166,29 @@ begin
           WalkBlocks(sm);
           if Length(paras) > 0 then
             if k = 1 then Doc.Header.ReplaceAll(paras) else Doc.Footer.ReplaceAll(paras);
+        end;
+        { the headers and footers of the first page and of the even pages }
+        for k := 0 to 3 do
+        begin
+          case k of
+            0: sm := ChildEl(mp, 'style:header-first');
+            1: sm := ChildEl(mp, 'style:footer-first');
+            2: sm := ChildEl(mp, 'style:header-left');
+          else sm := ChildEl(mp, 'style:footer-left');
+          end;
+          if sm = nil then Continue;
+          pgs := Doc.PageSetup;
+          if k < 2 then pgs.DifferentFirst := True else pgs.OddEven := True;
+          Doc.PageSetup := pgs;
+          paras := nil;
+          WalkBlocks(sm);
+          if Length(paras) > 0 then
+            case k of
+              0: Doc.HeaderFirst.ReplaceAll(paras);
+              1: Doc.FooterFirst.ReplaceAll(paras);
+              2: Doc.HeaderEven.ReplaceAll(paras);
+            else Doc.FooterEven.ReplaceAll(paras);
+            end;
         end;
         paras := mainParas;
       end;

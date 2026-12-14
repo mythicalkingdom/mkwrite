@@ -628,12 +628,12 @@ end;
 
 procedure TLayout.HeaderLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
 begin
-  StoryLayout(FDoc.Header, ANo, ATotal, ALines, H);
+  StoryLayout(FDoc.HeaderFor(ANo), ANo, ATotal, ALines, H);
 end;
 
 procedure TLayout.FooterLines(ANo, ATotal: Integer; out ALines: TLineArray; out H: Integer);
 begin
-  StoryLayout(FDoc.Footer, ANo, ATotal, ALines, H);
+  StoryLayout(FDoc.FooterFor(ANo), ANo, ATotal, ALines, H);
 end;
 
 { is a floating picture anchored in this paragraph (and are floats possible here) }
@@ -726,16 +726,21 @@ begin
   else
   begin
     { a header or footer pushes the text away from the page edge; sized with a wide sample number }
-    if FDoc.HasHeader then
+    { the room is the same on every page: that of the tallest header (or footer) of any of the page kinds }
+    for k := 0 to High(FDoc.HeaderStories) do
     begin
-      StoryLayout(FDoc.Header, 888, 888, tmp, HeaderH);
+      StoryLayout(FDoc.HeaderStories[k], 888, 888, tmp, n);
+      if n > HeaderH then HeaderH := n;
+    end;
+    if HeaderH > 0 then
       if TwipsToPx(ps.HeaderDistance) + HeaderH > MarginT then MarginT := TwipsToPx(ps.HeaderDistance) + HeaderH;
-    end;
-    if FDoc.HasFooter then
+    for k := 0 to High(FDoc.FooterStories) do
     begin
-      StoryLayout(FDoc.Footer, 888, 888, tmp, FooterH);
-      if TwipsToPx(ps.FooterDistance) + FooterH > MarginB then MarginB := TwipsToPx(ps.FooterDistance) + FooterH;
+      StoryLayout(FDoc.FooterStories[k], 888, 888, tmp, n);
+      if n > FooterH then FooterH := n;
     end;
+    if FooterH > 0 then
+      if TwipsToPx(ps.FooterDistance) + FooterH > MarginB then MarginB := TwipsToPx(ps.FooterDistance) + FooterH;
   end;
   Lines := nil;
   Floats := nil;

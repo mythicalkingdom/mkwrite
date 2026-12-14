@@ -38,7 +38,7 @@
   that go on from an earlier one (the page numbers them from 1).
 - Justified text (done: Ctrl+J, J button, Format menu; the room is shared out among the gaps on every line but the last).
   Still open: hyphenation, a gap only after a space (no widening inside a link or underline: its underline has gaps).
-- Headers and footers: different first page, odd/even.
+- Headers and footers: different first page and odd/even are done (File > Header and Footer...; ODT carries them). Still open: starting the page numbers at another number, different headers per section.
 
 ## Styles
 - Style parts: the Styles dialog has a parts editor now; still to do: insert a part from the editor, jump to a missing part.

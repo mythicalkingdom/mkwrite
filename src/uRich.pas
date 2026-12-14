@@ -91,9 +91,13 @@ type
     Width, Height: Integer;
     MarginTop, MarginBottom, MarginLeft, MarginRight: Integer;
     HeaderDistance, FooterDistance: Integer;     { from the page edge to the header / footer }
+    DifferentFirst: Boolean;     { page 1 has a header and footer of its own }
+    OddEven: Boolean;            { even pages have a header and footer of their own }
   end;
 
   TStyleKind = (skParagraph, skCharacter);
+  TRichDoc = class;
+  TDocArray = array of TRichDoc;
 
   TExtra = record
     Key, Value: string;
@@ -220,8 +224,10 @@ type
     FPage: TPageSetup;
     FRoot: TRichDoc;             { nil for the document; the document for its header and footer }
     FHeader, FFooter: TRichDoc;
+    FExtra: array[0..3] of TRichDoc;     { header and footer of the first page, then of the even pages }
     FStoryStyle: string;
     FImages: array of TDocImage;     { only on the document: headers and footers use its pictures }
+    function GetExtra(k: Integer): TRichDoc;
     function Root: TRichDoc;
     function GetDefault: TCharAttrs;
     procedure SetDefault(const v: TCharAttrs);
@@ -257,6 +263,16 @@ type
     property PageSetup: TPageSetup read GetPage write SetPage;
     property Header: TRichDoc read GetHeader;       { created on first use; paragraphs of its own, same styles }
     property Footer: TRichDoc read GetFooter;
+    { headers and footers for page 1 (with PageSetup.DifferentFirst) and for even pages (with PageSetup.OddEven); the
+      Header and Footer above are for all the other pages }
+    property HeaderFirst: TRichDoc index 0 read GetExtra;
+    property FooterFirst: TRichDoc index 1 read GetExtra;
+    property HeaderEven: TRichDoc index 2 read GetExtra;
+    property FooterEven: TRichDoc index 3 read GetExtra;
+    function HeaderFor(Page: Integer): TRichDoc;    { the header of a page (1 = first), nil when it has none }
+    function FooterFor(Page: Integer): TRichDoc;
+    function HeaderStories: TDocArray;              { all the non-empty headers that can show on some page }
+    function FooterStories: TDocArray;
     function HasHeader: Boolean;                    { has any text }
     function HasFooter: Boolean;
     function IsEmpty: Boolean;                      { one empty paragraph }
@@ -585,6 +601,7 @@ begin
   Result.Width := 12240; Result.Height := 15840;
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
   Result.HeaderDistance := 720; Result.FooterDistance := 720;
+  Result.DifferentFirst := False; Result.OddEven := False;
 end;
 
 function A4Page: TPageSetup;
@@ -592,6 +609,7 @@ begin
   Result.Width := 11906; Result.Height := 16838;
   Result.MarginTop := 1440; Result.MarginBottom := 1440; Result.MarginLeft := 1440; Result.MarginRight := 1440;
   Result.HeaderDistance := 720; Result.FooterDistance := 720;
+  Result.DifferentFirst := False; Result.OddEven := False;
 end;
 
 function ParaAlign(a: TParaAlign): TParaProps;
@@ -820,9 +838,12 @@ begin
 end;
 
 destructor TRichDoc.Destroy;
+var
+  k: Integer;
 begin
   FHeader.Free;
   FFooter.Free;
+  for k := 0 to 3 do FExtra[k].Free;
   inherited Destroy;
 end;
 
@@ -875,6 +896,64 @@ begin
   Result := (Length(FParas) = 1) and (ParaLength(0) = 0);
 end;
 
+function TRichDoc.GetExtra(k: Integer): TRichDoc;
+begin
+  if FRoot <> nil then Exit(nil);
+  if FExtra[k] = nil then
+    if k mod 2 = 0 then FExtra[k] := TRichDoc.CreateStory(Self, 'Header') else FExtra[k] := TRichDoc.CreateStory(Self, 'Footer');
+  Result := FExtra[k];
+end;
+
+function TRichDoc.HeaderFor(Page: Integer): TRichDoc;
+begin
+  Result := FHeader;
+  if FPage.DifferentFirst and (Page = 1) then Result := FExtra[0]
+  else if FPage.OddEven and (Page mod 2 = 0) then Result := FExtra[2];
+  if (Result <> nil) and Result.IsEmpty then Result := nil;
+end;
+
+function TRichDoc.FooterFor(Page: Integer): TRichDoc;
+begin
+  Result := FFooter;
+  if FPage.DifferentFirst and (Page = 1) then Result := FExtra[1]
+  else if FPage.OddEven and (Page mod 2 = 0) then Result := FExtra[3];
+  if (Result <> nil) and Result.IsEmpty then Result := nil;
+end;
+
+function TRichDoc.HeaderStories: TDocArray;
+var
+  cand: array[0..2] of TRichDoc;
+  k: Integer;
+begin
+  Result := nil;
+  cand[0] := FHeader;
+  if FPage.DifferentFirst then cand[1] := FExtra[0] else cand[1] := nil;
+  if FPage.OddEven then cand[2] := FExtra[2] else cand[2] := nil;
+  for k := 0 to 2 do
+    if (cand[k] <> nil) and not cand[k].IsEmpty then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := cand[k];
+    end;
+end;
+
+function TRichDoc.FooterStories: TDocArray;
+var
+  cand: array[0..2] of TRichDoc;
+  k: Integer;
+begin
+  Result := nil;
+  cand[0] := FFooter;
+  if FPage.DifferentFirst then cand[1] := FExtra[1] else cand[1] := nil;
+  if FPage.OddEven then cand[2] := FExtra[3] else cand[2] := nil;
+  for k := 0 to 2 do
+    if (cand[k] <> nil) and not cand[k].IsEmpty then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := cand[k];
+    end;
+end;
+
 function TRichDoc.HasHeader: Boolean;
 begin
   Result := (FHeader <> nil) and not FHeader.IsEmpty;
@@ -893,12 +972,15 @@ begin
 end;
 
 procedure TRichDoc.Clear;
+var
+  k: Integer;
 begin
   if FRoot = nil then
   begin
     FPage := LetterPage;
     FreeAndNil(FHeader);
     FreeAndNil(FFooter);
+    for k := 0 to 3 do FreeAndNil(FExtra[k]);
     ResetStyles;
   end;
   SetLength(FParas, 1);
@@ -1361,6 +1443,9 @@ begin
     for i := 0 to High(r.FHeader.FParas) do r.FixStyleRefs(r.FHeader.FParas[i], Renames);
   if r.FFooter <> nil then
     for i := 0 to High(r.FFooter.FParas) do r.FixStyleRefs(r.FFooter.FParas[i], Renames);
+  for k := 0 to 3 do
+    if r.FExtra[k] <> nil then
+      for i := 0 to High(r.FExtra[k].FParas) do r.FixStyleRefs(r.FExtra[k].FParas[i], Renames);
   r.Changed;
 end;
 
