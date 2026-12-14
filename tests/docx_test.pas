@@ -1,0 +1,65 @@
+program docx_test;
+{$mode objfpc}{$H+}
+uses SysUtils, Classes, uRich, uDocx;
+
+var
+  fails: Integer = 0;
+  d: TRichDoc;
+  w: TStringList;
+  k: Integer;
+  pa: TPara;
+  tb: TTableProps;
+
+procedure Check(c: Boolean; const msg: string);
+begin
+  if not c then begin Inc(fails); WriteLn('FAIL: ', msg); end;
+end;
+
+begin
+  w := TStringList.Create;
+  d := TRichDoc.Create;
+  ImportDocx(d, 'tests/data/sample.docx', w);
+
+  Check(d.ParaCount = 20, 'paragraphs: ' + IntToStr(d.ParaCount));
+  { defaults and page }
+  d.FindStyle('Normal', k);
+  Check((d.StyleAt(k).Char.FontName = 'Calibri') and (d.StyleAt(k).Char.SizeHalfPt = 22), 'Normal gets the default font and size');
+  Check((d.PageSetup.Width = 11906) and (d.PageSetup.Height = 16838) and (d.PageSetup.MarginLeft = 1200) and d.PageSetup.DifferentFirst, 'page setup');
+  { styles }
+  Check(d.ParaStyleName(0) = 'Heading 1', 'heading maps to Heading 1');
+  Check(not (cfSize in d.ParaAt(0).Runs[0].Fmt.Props.Has), 'a mapped style brings no direct size');
+  pa := d.ParaAt(1);
+  Check((pa.Runs[0].Text = 'Plain ') and (cfBold in pa.Runs[1].Fmt.Props.Has) and (ffBold in pa.Runs[3].Fmt.Props.Flags), 'bold direct, and from a character style');
+  Check((pa.Runs[5].Fmt.Props.SizeHalfPt = 40) and (pa.Runs[5].Fmt.Props.Color = $FF0000), 'size and colour');
+  Check(Pos(#9, d.ParaAt(1).Runs[High(d.ParaAt(1).Runs)].Text) > 0, 'a tab');
+  { links and bookmarks }
+  pa := d.ParaAt(2);
+  Check((pa.Runs[1].Fmt.Link = 'http://example.org/') and (pa.Runs[3].Fmt.Link = '#target'), 'links');
+  Check(d.ParaAt(3).Bookmark = 'target', 'bookmark');
+  { an unknown style is kept as direct formatting }
+  Check((d.ParaStyle(4).Align = pgCenter) and (ffItalic in d.ParaAt(4).Runs[0].Fmt.Props.Flags) and (d.ParaAt(4).Runs[0].Fmt.Props.SizeHalfPt = 30), 'unknown style as direct formatting');
+  { lists }
+  Check((d.ParaStyle(5).ListKind = lkBullet) and (d.ParaStyle(6).ListLevel = 1) and (d.ParaStyle(7).ListKind = lkNumber), 'lists');
+  Check(d.ParaStyle(9).ListStart = 1, 'a new list restarts');
+  { tracked changes }
+  Check(d.PlainText <> '', 'text');
+  Check((Length(d.ParaAt(10).Runs) = 1) and (d.ParaAt(10).Runs[0].Text = 'kept inserted'), 'deleted text is gone, inserted text stays');
+  { the table: 3 columns, the header cell spans two }
+  Check((d.ParaAt(11).Cell.Table > 0) and (d.ParaAt(16).Cell.Col = 2) and (d.ParaAt(17).Cell.Table = 0), 'table cells');
+  tb := d.TableProps(11);
+  Check((Length(tb.Cols) = 3) and (tb.HeaderRows = 1) and (tb.Cols[0] = 3000), 'widths and header row');
+  Check(d.ParaAt(14).Runs[0].Text = 'a a2', 'paragraphs of a cell are joined');
+  { page break, picture, field link }
+  Check(d.ParaStyle(17).BreakBefore, 'page break');
+  Check(d.ImageCount = 1, 'picture');
+  Check(d.ParaAt(19).Runs[0].Fmt.Link = 'http://field.example/', 'link made by a field');
+  { header and footer }
+  Check(d.Header.PlainText = 'Running head', 'header');
+  Check((d.HeaderFirst <> nil) and (d.HeaderFirst.PlainText = 'First page head'), 'header of the first page');
+  Check(d.Footer.ParaAt(0).Runs[1].Fmt.Field = fkPage, 'page number field');
+  Check(d.Footer.PlainText = 'Page # of #', 'footer text: ' + string(UTF8Encode(d.Footer.PlainText)));
+  Check(w.Count = 0, 'no warnings: ' + w.CommaText);
+  d.Free;
+  w.Free;
+  if fails = 0 then WriteLn('all docx tests passed') else Halt(1);
+end.

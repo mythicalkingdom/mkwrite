@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -371,7 +371,7 @@ begin
       if ConfirmDiscard then
         with TOpenDialog.Create(Self) do
         try
-          Filter := 'OpenDocument text|*.odt|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
+          Filter := 'OpenDocument text|*.odt|Word document (imported)|*.docx|Rich Text Format (imported)|*.rtf|Markdown (imported)|*.md;*.markdown|Text files|*.txt;*.text|All files|*';
           if Execute then OpenFile(FileName);
         finally
           Free;
@@ -732,6 +732,18 @@ begin
       begin
         LoadOdt(FView.Doc, Fn, warns);
         FView.DocumentReplaced;
+      end
+      else if (LowerCase(ExtractFileExt(Fn)) = '.docx') then
+      begin
+        ImportDocx(FView.Doc, Fn, warns);
+        FView.DocumentReplaced;
+        { an import is a new, unsaved document: Save must not overwrite the Word file }
+        FFileName := '';
+        FModified := True;
+        UpdateTitle;
+        FNotice := 'Imported ' + ExtractFileName(Fn) + ' (not saved yet)';
+        for k := 0 to warns.Count - 1 do FNotice := FNotice + '   ' + warns[k];
+        Exit;
       end
       else if (LowerCase(ExtractFileExt(Fn)) = '.rtf') then
       begin
