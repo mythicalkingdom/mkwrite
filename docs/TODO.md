@@ -21,8 +21,7 @@ merge, equations, macros, live fields).
    CAPITALS and one-letter words are skipped), right-click gives suggestions, Add to Dictionary (`dictionary.txt` in the settings
    folder) and Ignore All; View > Check Spelling and Spelling Language.... Windows: an optional download, `build/mkwrite-spell-win64.zip` from `tools/make-spell-pack.sh` (MSYS2's Hunspell 1.7.6 and the en_US
    dictionary, 1.5 MB; attach it to each release), unzipped next to mkwrite.exe; View > Check Spelling offers the download page when it is
-   missing. Tested under Wine, not on a real Windows. Still open: a Next
-   Misspelling key (F7), several languages in one document (a language per style or run), checking headers and footers.
+   missing. Tested under Wine, not on a real Windows. F7 and Shift+F7 (View > Next / Previous Misspelling) select the next or previous misspelled word, round the end of the document. Still open: several languages in one document (a language per style or run), checking headers and footers.
 4. **Text color and highlight.** Done: toolbar buttons (A, ab) and Format > Text Color..., Highlight... open a palette (28 colors,
    Automatic / No Highlight, More Colors...). Highlight is a character property of its own (`cfHighlight`; ODT `fo:background-color`,
    DOCX `w:shd` and Word's named `w:highlight`, RTF `\highlight`, HTML background-color in and out, PDF and print). The Styles dialog has Color and Highlight
@@ -121,7 +120,7 @@ merge, equations, macros, live fields).
 - A flat colour picker (the Styles dialog uses the native colour dialog).
 
 ## View
-- Line spacing: a toolbar control and "before / after paragraph" spacing commands (Format has 1.0, 1.15, 1.5 and 2.0).
+- Line spacing: done (Format > Line and Paragraph Spacing...: any multiple from 0.5 to 5, space above and below in points; Format also has 1.0, 1.15, 1.5 and 2.0). Still open: a toolbar control, a "remove space before/after" shortcut.
 - Zoom (done: View menu, Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+wheel; fit width / whole page; remembered; scaled for HiDPI screens).
   Still open: a zoom box in the status bar, pinch / touch, keeping the caret's place on screen while zooming, text
   laid out at the zoomed size (it is laid out at 100% and scaled, so glyph widths differ by a pixel or so).

@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable, cmNextSpell, cmPrevSpell, cmSpacing);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -138,6 +138,8 @@ type
     procedure ParaBorders;
     procedure Footnote;
     procedure ColumnWidth;
+    procedure NextSpell(Forward: Boolean);
+    procedure ParaSpacingDialog;
     procedure CellShading;
     procedure SaveAsTemplate;
     procedure InsertPageNumber;
@@ -336,6 +338,7 @@ begin
   Item('Line Spacing 1.15', cmSpace115);
   Item('Line Spacing 1.5', cmSpace150);
   Item('Double Line Spacing', cmSpace200);
+  Item('Line and Paragraph Spacing...', cmSpacing);
   FMenu.AddSep;
   Item('Link...', cmLink, VK_K, [ssCtrl, ssShift]);
   Item('Remove Link', cmUnlink);
@@ -409,6 +412,8 @@ begin
   FMenu.AddCheck('Ruler', Ord(cmRuler));
   FMenu.AddCheck('Check Spelling', Ord(cmSpell));
   FMenu.AddCheck('Smart Quotes and Dashes', Ord(cmSmart));
+  Item('Next Misspelling', cmNextSpell, VK_F7, []);
+  Item('Previous Misspelling', cmPrevSpell, VK_F7, [ssShift]);
   Item('Spelling Language...', cmSpellLang);
   Item('Word Count...', cmWordCount);
   Item('Next Tab', cmNextTab, VK_TAB, [ssCtrl]);
@@ -509,6 +514,8 @@ begin
       end;
     cmHLine: FView.InsertHorizontalLine;
     cmFootnote: Footnote;
+    cmNextSpell, cmPrevSpell: NextSpell(cmd = cmNextSpell);
+    cmSpacing: ParaSpacingDialog;
     cmSelRow: FView.SelectRow;
     cmSelTable: FView.SelectTable;
     cmColWidth: ColumnWidth;
@@ -1606,6 +1613,23 @@ end;
 { File > New from Template: a new tab that starts as a copy of a built-in or saved template, and is not saved under the template's name }
 { a new footnote at the caret; with the caret by a marker, change that one (no text takes it away) }
 { the width of the column the caret is in, in inches }
+procedure TMainForm.NextSpell(Forward: Boolean);
+begin
+  case FView.NextMisspelling(Forward) of
+    1: FNotice := 'No misspelled words';
+    2: FNotice := 'Spell checking is off (View > Check Spelling) or there is no dictionary';
+  end;
+end;
+
+procedure TMainForm.ParaSpacingDialog;
+var
+  l, b, a: Integer;
+begin
+  CloseFlatPopups;
+  FView.ParaSpacing(l, b, a);
+  if SpacingDialog(Self, l, b, a) then FView.SetParaSpacing(l, b, a);
+end;
+
 procedure TMainForm.ColumnWidth;
 var
   t: string;

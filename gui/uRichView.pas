@@ -204,6 +204,11 @@ type
     procedure SetCharStyleName(const StyleName: string);
     procedure ChangeIndent(Delta: Integer);        { list items change their level instead }
     procedure SetLineSpacing(Percent: Integer);     { of the paragraphs of the selection }
+    procedure ParaSpacing(out Percent, BeforeTw, AfterTw: Integer);    { of the first paragraph of the selection }
+    procedure SetParaSpacing(Percent, BeforeTw, AfterTw: Integer);
+    { F7: the next (previous) misspelled word is selected, from the caret and round the end of the document;
+      0 found, 1 none, 2 checking is off or there is no dictionary }
+    function NextMisspelling(Forward: Boolean): Integer;
     function CurrentListOptions(out Kind: TListKind; out Fmt: TListFormat; out Bullet: WideChar; out Start: Integer): Boolean;
     { the paragraphs of the selection get this kind of list, with this look; the first of them starts numbering at Start }
     procedure SetListOptions(Kind: TListKind; Fmt: TListFormat; Bullet: WideChar; Start: Integer);
@@ -1932,6 +1937,84 @@ begin
   m.V.KeepNext := on;
   FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
   StateChanged;
+end;
+
+procedure TRichView.ParaSpacing(out Percent, BeforeTw, AfterTw: Integer);
+var
+  st: TParaStyle;
+begin
+  st := FDoc.ParaStyle(Min(FAnchor.Para, FCaret.Para));
+  Percent := st.LinePercent;
+  if Percent <= 0 then Percent := 100;
+  BeforeTw := st.SpaceBefore;
+  AfterTw := st.SpaceAfter;
+end;
+
+procedure TRichView.SetParaSpacing(Percent, BeforeTw, AfterTw: Integer);
+var
+  m: TParaProps;
+begin
+  FTyping := False;
+  m := Default(TParaProps);
+  m.Has := [pfLine, pfBefore, pfAfter];
+  m.V.LinePercent := Percent;
+  m.V.SpaceBefore := BeforeTw;
+  m.V.SpaceAfter := AfterTw;
+  FDoc.ApplyPara(Min(FAnchor.Para, FCaret.Para), Max(FAnchor.Para, FCaret.Para), m);
+  StateChanged;
+end;
+
+function TRichView.NextMisspelling(Forward: Boolean): Integer;
+var
+  a, b: TDocPos;
+  n, k, p, i, fa, fb: Integer;
+  r: TSpellRanges;
+  found, ok: Boolean;
+begin
+  Result := 2;
+  if (not FSpellOn) or (SpellLanguage = '') then Exit;
+  Result := 1;
+  SelBounds(a, b);
+  n := FDoc.ParaCount;
+  found := False;
+  fa := 0;
+  fb := 0;
+  p := 0;
+  { n + 1 paragraphs from the caret's: the last is the first again, for the words on the other side of the caret }
+  for k := 0 to n do
+  begin
+    if Forward then p := (b.Para + k) mod n else p := ((a.Para - k) mod n + n) mod n;
+    r := SpellFor(p);
+    for i := 0 to High(r) do
+    begin
+      if Forward then
+      begin
+        if k = 0 then ok := r[i].First - 1 >= b.Offset
+        else if k = n then ok := r[i].First - 1 < b.Offset
+        else ok := True;
+      end
+      else
+      begin
+        if k = 0 then ok := r[i].First - 1 < a.Offset
+        else if k = n then ok := r[i].First - 1 >= a.Offset
+        else ok := True;
+      end;
+      if not ok then Continue;
+      fa := r[i].First - 1;
+      fb := r[i].Last;
+      found := True;
+      if Forward then Break;
+    end;
+    if found then Break;
+  end;
+  if not found then Exit;
+  FAnchor := DocPos(p, fa);
+  FCaret := DocPos(p, fb);
+  FPendingValid := False;
+  FGoalX := -1;
+  FTyping := False;
+  CaretMoved;
+  Result := 0;
 end;
 
 procedure TRichView.SetLineSpacing(Percent: Integer);

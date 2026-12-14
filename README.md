@@ -62,6 +62,11 @@ a link to the heading. Choose how many levels to show and whether to show page n
 Update Table of Contents) to bring it up to date. The entries use the styles *TOC 1* to *TOC 9*, which you can change like any
 other style.
 
+### Spelling and spacing
+
+F7 jumps to the next misspelled word, Shift+F7 to the previous one. Format > Line and Paragraph Spacing... sets the line spacing and
+the space above and below paragraphs.
+
 ### Tables, pictures and links
 
 - **Tables:** insert a table, add and remove rows and columns, give it a header row and borders.
