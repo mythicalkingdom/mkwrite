@@ -9,7 +9,7 @@ unit uSpell;
 interface
 
 uses
-  Classes, SysUtils, dynlibs;
+  Classes, SysUtils, dynlibs, uSpellPack;
 
 type
   TSpellRange = record
@@ -18,6 +18,8 @@ type
   TSpellRanges = array of TSpellRange;
 
 function SpellAvailable: Boolean;                 { the library was found }
+{ look for the library again (after the pack was installed) }
+procedure SpellRetry;
 procedure ListDictionaries(Langs: TStrings);      { the names of the dictionaries that are installed: en_US, de_DE, ... }
 function SpellLoad(const ALang: string): Boolean;  { False: no such dictionary }
 function SpellLanguage: string;                   { the dictionary in use, '' = none }
@@ -33,6 +35,10 @@ procedure SpellIgnore(const Word: UnicodeString);      { until the program ends 
 procedure SpellRanges(const Text: UnicodeString; out R: TSpellRanges);
 
 implementation
+
+{$IFDEF WINDOWS}
+function SetDllDirectoryW(Path: PWideChar): LongBool; stdcall; external 'kernel32' name 'SetDllDirectoryW';
+{$ENDIF}
 
 type
   THunCreate = function(Aff, Dic: PChar): Pointer; cdecl;
@@ -71,6 +77,14 @@ begin
   for i := 0 to High(Names) do
   begin
     Lib := LoadLibrary(ExtractFilePath(ParamStr(0)) + Names[i]);
+    {$IFDEF WINDOWS}
+    { the pack of one user (uSpellPack): the libraries it needs are looked for beside it }
+    if Lib = NilHandle then
+    begin
+      SetDllDirectoryW(PWideChar(UnicodeString(SpellPackDir)));
+      Lib := LoadLibrary(SpellPackDir + Names[i]);
+    end;
+    {$ENDIF}
     if Lib = NilHandle then Lib := LoadLibrary(Names[i]);
     if Lib <> NilHandle then Break;
   end;
@@ -88,6 +102,11 @@ begin
   end;
 end;
 
+procedure SpellRetry;
+begin
+  if Lib = NilHandle then Tried := False;
+end;
+
 function SpellAvailable: Boolean;
 begin
   LoadLib;
@@ -100,6 +119,7 @@ begin
   Result.Add(ExtractFilePath(ParamStr(0)) + 'dict');
   Result.Add(ExtractFilePath(ParamStr(0)) + 'dict' + DirectorySeparator + 'hunspell');
   Result.Add(GetAppConfigDir(False) + 'dict');          { dictionaries of one user, no administrator needed }
+  Result.Add(SpellPackDir + 'dict');                     { the pack that the program fetched itself }
   {$IFNDEF WINDOWS}
   Result.Add('/usr/share/hunspell');
   Result.Add('/usr/share/myspell');

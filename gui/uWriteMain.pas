@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uSpellDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -138,6 +138,7 @@ type
     procedure ParaBorders;
     procedure Footnote;
     procedure ColumnWidth;
+    procedure InstallAndEnableSpell;
     procedure SectionBreak;
     procedure NextSpell(Forward: Boolean);
     procedure ParaSpacingDialog;
@@ -1498,6 +1499,26 @@ begin
   else FView.InsertField(fkPage);
 end;
 
+{ Windows: fetch the spell checking pack, and when it is in, use it at once }
+procedure TMainForm.InstallAndEnableSpell;
+var
+  cancelled: Boolean;
+  i: Integer;
+begin
+  if not InstallSpellPack(Self, cancelled) then Exit;
+  SpellRetry;
+  if (not SpellAvailable) or (not SpellLoad(SpellDefaultLanguage(GetSetting('spelllang', '')))) then
+  begin
+    MessageDlg('Spell checking', 'The spell checking files were installed, but they could not be used. Please start mkwrite again.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  FSpell := True;
+  PutSetting('spell', '1');
+  FMenu.SetChecked(Ord(cmSpell), True);
+  for i := 0 to FDocs.Count - 1 do TDocTab(FDocs[i]).View.SpellCheck := True;
+  FNotice := 'Spell checking is installed and on';
+end;
+
 procedure TMainForm.ToggleSpell;
 var
   i: Integer;
@@ -1507,9 +1528,8 @@ begin
     FMenu.SetChecked(Ord(cmSpell), False);
     {$IFDEF WINDOWS}
     if MessageDlg('Spell checking', 'Spell checking is not installed.' + LineEnding + LineEnding +
-      'Download mkwrite-spell-win64.zip (about 2 MB) from the releases page, unzip it into the folder where mkwrite.exe is, ' +
-      'and start mkwrite again. Open the download page now?', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
-      OpenURL('https://github.com/mythicalkingdom/mkwrite/releases/latest');
+      'Download and install it now? (About 2 MB, from the mkwrite releases page on GitHub.)', mtConfirmation, [mbYes, mbNo], 0) = mrYes then
+      InstallAndEnableSpell;
     {$ELSE}
     ShowMessage('Spell checking is not installed. It needs the Hunspell library and a dictionary for your language. ' +
       'On Debian and Ubuntu: sudo apt install libhunspell-1.7-0 hunspell-en-us (or the dictionary of your language), then start mkwrite again.');

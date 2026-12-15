@@ -156,9 +156,9 @@ or a marker-pen background. *Automatic* and *No Highlight* take it away again. B
 
 Unknown words get a red wavy underline; right-click one for suggestions, **Add to Dictionary** or **Ignore All**. View > Check
 Spelling turns it off, View > Spelling Language... picks the dictionary. It uses Hunspell and its dictionaries when they are
-installed (on Debian and Ubuntu: `libhunspell-1.7-0` and e.g. `hunspell-en-us`). On Windows download `mkwrite-spell-win64.zip` from the
-[releases page](https://github.com/mythicalkingdom/mkwrite/releases/latest) and unzip it into the folder of `mkwrite.exe`. Without them the
-program simply doesn't check, and View > Check Spelling tells you how to get it. More languages: copy Hunspell `.dic` and `.aff` files into
+installed (on Debian and Ubuntu: `libhunspell-1.7-0` and e.g. `hunspell-en-us`). On Windows, View > Check Spelling offers to download and install
+them for you (about 2 MB; no administrator needed, they go into the settings folder) and turns spelling on when it is done. Without them the
+program simply doesn't check. More languages: copy Hunspell `.dic` and `.aff` files into
 `dict` next to the program (or into `dict` in the settings folder).
 
 ### Printing
