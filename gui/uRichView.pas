@@ -87,6 +87,11 @@ type
     procedure RenderBitmap;
     procedure BmpFont(B: TBGRABitmap; const a: TCharAttrs; Scale: Double = 1.0);
     function Zs(v: Integer): Integer;           { a layout length on the screen }
+    function WordMode(const a: TCharAttrs): Boolean;
+    function SegScale(const a: TCharAttrs): Double;
+    function SegX0(const L: TLine; n, pl: Integer): Integer;
+    function SegZX(const S: TSeg; x0, k: Integer): Integer;
+    procedure DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
     function ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;   { screen x of a position, measured as the text is drawn }
     function VW: Integer;                       { the view's size in layout pixels }
     function VH: Integer;
@@ -499,7 +504,7 @@ begin
           BGRA((Arr[i].Segs[n].Attrs.Highlight shr 16) and $FF, (Arr[i].Segs[n].Attrs.Highlight shr 8) and $FF, Arr[i].Segs[n].Attrs.Highlight and $FF), dmSet);
       BmpFont(B, Arr[i].Segs[n].Attrs, FZ);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
-      B.TextOut(Zs(ox + Arr[i].X0 + Arr[i].Segs[n].X), Zs(oy + Arr[i].Y + Arr[i].Asc - asc - Arr[i].Segs[n].Attrs.Rise), UTF8Encode(Arr[i].Segs[n].Text),
+      DrawSegText(B, Arr[i].Segs[n], SegX0(Arr[i], n, ox), Zs(oy + Arr[i].Y + Arr[i].Asc - asc - Arr[i].Segs[n].Attrs.Rise),
         BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
   end;
@@ -925,6 +930,78 @@ begin
 end;
 
 { the text is drawn in the zoomed font, whose width is not exactly the layout width times the zoom: the selection follows the drawing }
+{ When zoomed, a font of another size has widths that are not those of the layout (the pixel size is rounded, the glyphs hinted):
+  a long text would drift from the places the layout gave the other segments, and the blanks between segments would be eaten.
+  So every word starts where the layout puts it (scaled) and is drawn in the font of the zoom. Underlined and struck text keeps one piece. }
+function TRichView.WordMode(const a: TCharAttrs): Boolean;
+begin
+  Result := (FZ <> 1.0) and not ((ffUnderline in a.Flags) or (ffStrike in a.Flags));
+end;
+
+{ the factor the font's width really gets: its pixel height is a whole number, so it is not scaled by exactly the zoom }
+function TRichView.SegScale(const a: TCharAttrs): Double;
+var
+  h: Integer;
+begin
+  h := Max(1, Round(a.SizeHalfPt / 2 * 96 / 72));
+  Result := Max(1, Round(h * FZ)) / h;
+end;
+
+{ the screen x where segment N of a line is drawn: after the segment before it, which is as wide as its font makes it }
+function TRichView.SegX0(const L: TLine; n, pl: Integer): Integer;
+var
+  m: Integer;
+begin
+  Result := Zs(pl + L.X0 + L.Segs[n].X);
+  if FZ = 1.0 then Exit;
+  m := n - 1;
+  if (m >= 0) and (L.Segs[m].Image = 0) and (not L.Segs[m].IsTab) and (not L.Segs[m].IsField) and WordMode(L.Segs[m].Attrs) and
+     (L.Segs[m].X + L.Segs[m].W = L.Segs[n].X) then
+    Result := SegX0(L, m, pl) + Round(L.Segs[m].W * SegScale(L.Segs[m].Attrs));
+end;
+
+{ the screen x of the character before which K characters of the segment text stand; x0 is the screen x of the segment }
+function TRichView.SegZX(const S: TSeg; x0, k: Integer): Integer;
+var
+  ws: Integer;
+begin
+  if not WordMode(S.Attrs) then
+  begin
+    BmpFont(FBmp, S.Attrs, FZ);
+    Exit(x0 + FBmp.TextSize(UTF8Encode(Copy(S.Text, 1, k))).cx);
+  end;
+  ws := k;
+  while (ws > 0) and (S.Text[ws] <> ' ') do Dec(ws);
+  Result := x0;
+  { a mark behind the blank: the width of a text ending in blanks is measured without them }
+  if ws > 0 then Inc(Result, Round((TextW(S.Attrs, Copy(S.Text, 1, ws) + '|') - TextW(S.Attrs, '|')) * SegScale(S.Attrs)));
+  if k > ws then
+  begin
+    BmpFont(FBmp, S.Attrs, FZ);
+    Inc(Result, FBmp.TextSize(UTF8Encode(Copy(S.Text, ws + 1, k - ws))).cx);
+  end;
+end;
+
+procedure TRichView.DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
+var
+  i, j: Integer;
+begin
+  if not WordMode(S.Attrs) then
+  begin
+    B.TextOut(x0, y, UTF8Encode(S.Text), Col);
+    Exit;
+  end;
+  i := 1;
+  while i <= Length(S.Text) do
+  begin
+    if S.Text[i] = ' ' then begin Inc(i); Continue; end;
+    j := i;
+    while (j <= Length(S.Text)) and (S.Text[j] <> ' ') do Inc(j);
+    B.TextOut(SegZX(S, x0, i - 1), y, UTF8Encode(Copy(S.Text, i, j - i)), Col);
+    i := j;
+  end;
+end;
+
 function TRichView.ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;
 var
   n: Integer;
@@ -936,8 +1013,7 @@ begin
       Result := Zs(pl + L.X0 + L.Segs[n].X);
       if off <= L.Segs[n].StartOff then Exit;
       if L.Segs[n].IsField then Exit(Zs(pl + L.X0 + L.Segs[n].X + L.Segs[n].W));
-      BmpFont(FBmp, L.Segs[n].Attrs, FZ);
-      Exit(Result + FBmp.TextSize(UTF8Encode(Copy(L.Segs[n].Text, 1, off - L.Segs[n].StartOff))).cx);
+      Exit(SegZX(L.Segs[n], SegX0(L, n, pl), off - L.Segs[n].StartOff));
     end;
   if Length(L.Segs) > 0 then
     Result := Zs(pl + L.X0 + L.Segs[High(L.Segs)].X + L.Segs[High(L.Segs)].W);
@@ -1101,8 +1177,7 @@ begin
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
       c := L.Segs[n].Attrs.Color;
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
-      FBmp.TextOut(Zs(x), Zs(ly + L.Asc - asc - L.Segs[n].Attrs.Rise), UTF8Encode(L.Segs[n].Text),
-        BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+      DrawSegText(FBmp, L.Segs[n], SegX0(L, n, pl), Zs(ly + L.Asc - asc - L.Segs[n].Attrs.Rise), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     if FSpellOn and not L.Repeated then
     begin
@@ -1160,7 +1235,7 @@ begin
   if Focused and FCaretOn and (not HasSel) and (not FReadOnly) then
   begin
     cl := CaretLine;
-    cx := Zs(PageLeft + cl.X0 + XOfPos(cl, FCaret.Offset));
+    cx := ZXOfPos(cl, FCaret.Offset, PageLeft);          { measured as the text is drawn, which differs from the layout when zoomed }
     sy := Zs(LineTop(cl) - FScrollY);
     Canvas.Pen.Color := clBlack;
     Canvas.Pen.Width := 1;
