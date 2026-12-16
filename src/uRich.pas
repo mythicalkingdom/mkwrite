@@ -320,8 +320,8 @@ type
     procedure ResetStyles;                { the built-in styles: Normal, Title, Heading 1..6, Quote, Emphasis, Strong, List Bullet, List Number }
     { example styles that show how a paragraph style can contain parts:
       Bible Quote       (paragraph, indented italic quote)  part: Reference -> Bible Reference (required)
-      Dictionary Entry  (paragraph, hanging indent)         parts: Headword (required), Part of Speech (required),
-                                                            Pronunciation (optional) -> character styles of the same names }
+      Dictionary Entry  (paragraph, hanging indent)         parts: Headword (required), Strong's Number, Part of Speech,
+                                                            Pronunciation (all optional) -> character styles of the same names }
     procedure DefineSampleStyles;
     procedure EnsureSampleStyles;                                { the sample styles this document does not have yet }
     function StyleCount: Integer;
@@ -1342,6 +1342,10 @@ begin
   s.Char.Has := [cfItalic, cfColor]; s.Char.Flags := [ffItalic]; s.Char.Color := $6B6B6B;
   DefineStyle(s);
   s := Default(TStyleDef);
+  s.Name := 'Strong''s Number'; s.Kind := skCharacter; s.Role := 'strongs-number';   { a plain ' in the name: the helper sends it }
+  s.Char.Has := [cfColor]; s.Char.Color := $9F3F1F;
+  DefineStyle(s);
+  s := Default(TStyleDef);
   s.Name := 'Pronunciation'; s.Kind := skCharacter; s.Role := 'pronunciation';
   s.Char.Has := [cfColor]; s.Char.Color := $6B6B6B;
   DefineStyle(s);
@@ -1355,9 +1359,10 @@ begin
   s.Para.Has := [pfLeft, pfFirst, pfAfter];
   s.Para.V.LeftIndent := 360; s.Para.V.FirstIndent := -360; s.Para.V.SpaceAfter := 120;
   Part(s, 'Headword', 'Headword', True);
+  Part(s, 'Strong''s number', 'Strong''s Number', False);
   Part(s, 'Pronunciation', 'Pronunciation', False);
-  Part(s, 'Part of speech', 'Part of Speech', True);
-  s.BodyIndex := 3;                 { the entry's text after its parts, when a style arranges them }
+  Part(s, 'Part of speech', 'Part of Speech', False);     { a Strong's entry has none }
+  s.BodyIndex := 4;                 { the entry's text after its parts, when a style arranges them }
   DefineStyle(s);
 end;
 

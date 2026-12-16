@@ -443,12 +443,12 @@ begin
   d.Clear;
   d.DefineSampleStyles;
   Check(d.FindStyle('Bible Quote', i) and (Length(d.StyleAt(i).Parts) = 1) and d.StyleAt(i).Parts[0].Required, 'Bible Quote has a required Reference part');
-  Check(d.FindStyle('Dictionary Entry', i) and (Length(d.StyleAt(i).Parts) = 3), 'Dictionary Entry has three parts');
+  Check(d.FindStyle('Dictionary Entry', i) and (Length(d.StyleAt(i).Parts) = 4) and (d.StyleAt(i).Parts[1].CharStyle = 'Strong''s Number') and not d.StyleAt(i).Parts[1].Required, 'Dictionary Entry has four parts, the Strong''s number among them');
   Check(d.StyleRole('Bible Reference') = 'bible-reference', 'roles of the part styles');
   d.SetPlainText('serendipity noun'#10'a quote');
   d.SetParaStyle(0, 0, 'Dictionary Entry');
   d.SetParaStyle(1, 1, 'Bible Quote');
-  Check(Length(d.ParaMissingParts(0)) = 2, 'headword and part of speech are missing');
+  Check((Length(d.ParaMissingParts(0)) = 1) and (d.ParaMissingParts(0)[0] = 'Headword'), 'only the headword is missing (a Strong''s entry has no part of speech)');
   Check(Length(d.ParaMissingParts(1)) = 1, 'the reference is missing');
   d.SetCharStyle(DocPos(0, 0), DocPos(0, 11), 'Headword');
   d.SetCharStyle(DocPos(0, 12), DocPos(0, 16), 'Part of Speech');
@@ -691,10 +691,11 @@ begin
     d.FindStyle('Dictionary Entry', i);
     sd := d.StyleAt(i);
     sd.Arrange := True;
-    sd.BodyIndex := 3;      { Headword, Pronunciation, Part of speech, text }
+    sd.BodyIndex := 4;      { Headword, Strong's number, Pronunciation, Part of speech, text }
     sd.Parts[0].Separator := ' ';
     sd.Parts[1].Separator := ' ';
-    sd.Parts[2].Separator := ': ';
+    sd.Parts[2].Separator := ' ';
+    sd.Parts[3].Separator := ': ';
     d.DefineStyle(sd);
     SetLength(qs, 1);
     qs[0] := Default(TPara);

@@ -13,10 +13,10 @@ output, with JSON (UTF-8). Version of the protocol: **1**.
 
 ```
 # one command per line; arguments are allowed, quote a path with spaces
-command = /usr/bin/mkverse
-command = "C:\Program Files\mkbible\mkverse.exe"
+command = /usr/bin/mkbiblehelper
+command = "C:\Program Files\mkbible\mkbiblehelper.exe"
 # a key for an action: <combo> : <helper name>/<action id>
-key = Ctrl+Alt+V : MKBible verses/insert-verse
+key = Ctrl+Alt+V : MKBible Helper/insert-verse
 ```
 
 The helpers and their actions appear in the **Helpers** menu the next time mkwrite starts. A key is Ctrl, Alt and/or
@@ -34,7 +34,7 @@ No input. Prints one JSON object and exits 0 within a few seconds:
 
 ```json
 { "protocol": 1,
-  "name": "MKBible verses",
+  "name": "MKBible Helper",
   "actions": [
     { "id": "insert-verse", "label": "Bible Verse...", "edit": true, "key": "Ctrl+Alt+V" }
   ] }
