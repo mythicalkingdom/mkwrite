@@ -123,6 +123,7 @@ type
     function LineIndexOf(p: TDocPos): Integer;
     function XOfPos(const L: TLine; off: Integer): Integer;
     function PosFromXY(x, y: Integer): TDocPos;
+    function OffsetAtZoomed(const L: TLine; lx: Integer): Integer;
     function FloatAt(x, y: Integer): Integer;
     function PageAtY(dy: Integer): Integer;
     function LineEndCaret(const L: TLine): Integer;
@@ -1049,7 +1050,27 @@ begin
   dy := y + FScrollY;
   pg := PageAtY(dy);
   i := FLayout.LineAtXY(pg, x - PageLeft, dy - PageTop(pg));
-  Result := DocPos(FLayout.Lines[i].Para, FLayout.OffsetAtX(FLayout.Lines[i], x - PageLeft - FLayout.Lines[i].X0));
+  Result := DocPos(FLayout.Lines[i].Para, OffsetAtZoomed(FLayout.Lines[i], x - PageLeft - FLayout.Lines[i].X0));
+end;
+
+{ the offset of a line nearest to a layout x (from the line's left edge). Zoomed, the text is drawn a little wider or narrower than
+  the layout, so the places are those of the screen (ZXOfPos), not the layout's }
+function TRichView.OffsetAtZoomed(const L: TLine; lx: Integer): Integer;
+var
+  off, last, d, best, bd: Integer;
+  sx: Integer;
+begin
+  if FZ = 1.0 then Exit(FLayout.OffsetAtX(L, lx));
+  sx := Zs(PageLeft + L.X0 + lx);
+  last := FLayout.LineEndCaret(L);
+  Result := L.StartOff;
+  bd := Abs(ZXOfPos(L, L.StartOff, PageLeft) - sx);
+  for off := L.StartOff + 1 to last do
+  begin
+    d := Abs(ZXOfPos(L, off, PageLeft) - sx);
+    if d <= bd then begin bd := d; Result := off; end
+    else if ZXOfPos(L, off, PageLeft) > sx then Break;
+  end;
 end;
 
 { ===================================================================== painting }
@@ -1441,7 +1462,7 @@ begin
   if ni > High(FLayout.Lines) then begin SetCaret(FDoc.DocEnd, Extend, True); Exit; end;
   L := FLayout.Lines[ni];
   { aim at the middle of that line, wherever it is on the page }
-  SetCaret(DocPos(L.Para, FLayout.OffsetAtX(L, FGoalX - L.X0)), Extend, True);
+  SetCaret(DocPos(L.Para, OffsetAtZoomed(L, FGoalX - L.X0)), Extend, True);
 end;
 
 { ===================================================================== editing }
