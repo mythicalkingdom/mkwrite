@@ -183,6 +183,11 @@ type
     FDropHover: Integer;
     FDropEntered: Boolean;
     FOnCommand: TFlatCommandEvent;
+    FSaveShown, FSaveAlert, FSaveHover: Boolean;     { the disk icon at the right end: shown, and drawn in the accent when there is something to save }
+    FSaveRect: TRect;
+    FOnSave: TNotifyEvent;
+    procedure SetSaveAlert(v: Boolean);
+    procedure SetSaveShown(v: Boolean);
     procedure DoRedraw(Sender: TObject; B: TBGRABitmap);
     procedure DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure DoLeave(Sender: TObject);
@@ -207,6 +212,9 @@ type
     procedure CloseDrop;
     procedure ApplyTheme;
     property OnCommand: TFlatCommandEvent read FOnCommand write FOnCommand;
+    property SaveShown: Boolean read FSaveShown write SetSaveShown;
+    property SaveAlert: Boolean read FSaveAlert write SetSaveAlert;      { there are changes that are not saved }
+    property OnSave: TNotifyEvent read FOnSave write FOnSave;
   end;
 
   { ---- status strip ---- }
@@ -1061,6 +1069,28 @@ begin
     end;
     Inc(x, w + S_(2));
   end;
+  if FSaveShown then
+  begin
+    { a disk: in the accent colour, filled, when there are changes to save; else an outline in the muted colour }
+    FSaveRect := Rect(Width - S_(44), S_(3), Width - S_(10), Height - S_(1));
+    if FSaveHover then
+      B.FillRoundRectAntialias(FSaveRect.Left, FSaveRect.Top, FSaveRect.Right, FSaveRect.Bottom, S_(8), S_(8), Pix(Theme.Hover));
+    w := S_(18);
+    x := (FSaveRect.Left + FSaveRect.Right - w) div 2;
+    k := (FSaveRect.Top + FSaveRect.Bottom - w) div 2;
+    if FSaveAlert then
+    begin
+      B.FillRoundRectAntialias(x, k, x + w, k + w, S_(3), S_(3), Pix(Theme.Accent));
+      B.FillRect(x + S_(4), k, x + w - S_(4), k + S_(6), BGRA(255, 255, 255), dmSet);               { the shutter }
+      B.FillRect(x + S_(4), k + w - S_(8), x + w - S_(4), k + w, BGRA(255, 255, 255), dmSet);        { the label }
+    end
+    else
+    begin
+      B.RectangleAntialias(x + 0.5, k + 0.5, x + w - 0.5, k + w - 0.5, Pix(Theme.Muted), Max(1.3, S_(2) * 0.8));
+      B.FillRect(x + S_(5), k + S_(1), x + w - S_(5), k + S_(6), Pix(Theme.Muted), dmSet);
+      B.RectangleAntialias(x + S_(4) + 0.5, k + w - S_(8) + 0.5, x + w - S_(4) - 0.5, k + w - 0.5, Pix(Theme.Muted), Max(1.2, S_(2) * 0.7));
+    end;
+  end;
 end;
 
 procedure TFlatMenuBar.DoMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -1070,6 +1100,12 @@ begin
   h := -1;
   for i := 0 to High(FRects) do
     if PtInRect(FRects[i], Point(X, Y)) then h := i;
+  if FSaveShown and (PtInRect(FSaveRect, Point(X, Y)) <> FSaveHover) then
+  begin
+    FSaveHover := not FSaveHover;
+    if FSaveHover then Hint := 'Save (Ctrl+S)' else Hint := '';
+    DiscardBitmap;
+  end;
   if h <> FHover then begin FHover := h; DiscardBitmap; end;
   if (h >= 0) and (FOpen >= 0) and (h <> FOpen) then OpenMenu(h);
 end;
@@ -1077,12 +1113,34 @@ end;
 procedure TFlatMenuBar.DoLeave(Sender: TObject);
 begin
   if FHover <> -1 then begin FHover := -1; DiscardBitmap; end;
+  if FSaveHover then begin FSaveHover := False; Hint := ''; DiscardBitmap; end;
+end;
+
+procedure TFlatMenuBar.SetSaveAlert(v: Boolean);
+begin
+  if v = FSaveAlert then Exit;
+  FSaveAlert := v;
+  DiscardBitmap;
+end;
+
+procedure TFlatMenuBar.SetSaveShown(v: Boolean);
+begin
+  if v = FSaveShown then Exit;
+  FSaveShown := v;
+  ShowHint := v;
+  DiscardBitmap;
 end;
 
 procedure TFlatMenuBar.DoUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   i: Integer;
 begin
+  if FSaveShown and PtInRect(FSaveRect, Point(X, Y)) then
+  begin
+    CloseDrop;
+    if Assigned(FOnSave) then FOnSave(Self);
+    Exit;
+  end;
   for i := 0 to High(FRects) do
     if PtInRect(FRects[i], Point(X, Y)) then
     begin

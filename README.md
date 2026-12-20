@@ -114,6 +114,8 @@ line across the page.
 ### Templates
 
 File > New from Template... starts a new document from a Letter, Resume, Report or Meeting Notes, or from a template of your own:
+The disk icon at the right end of the menu bar saves (the same as Ctrl+S); it is a grey outline when there is nothing to save and blue and filled when there are unsaved changes.
+
 File > Save as Template... keeps the current document (its text, styles, page setup, header and footer) under a name. Your templates are
 ODT files in the `templates` folder of the settings; delete the file to remove one.
 

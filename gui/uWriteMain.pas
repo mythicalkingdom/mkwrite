@@ -140,6 +140,7 @@ type
     procedure ParaBorders;
     procedure Footnote;
     procedure ColumnWidth;
+    procedure SaveClicked(Sender: TObject);
     function Fmt: TRichView;
     procedure FocusFmt;
     procedure SyncToolbar(V: TRichView);
@@ -286,6 +287,8 @@ procedure TMainForm.BuildMenus;
 
 begin
   FMenu.OnCommand := @MenuCommand;
+  FMenu.OnSave := @SaveClicked;
+  FMenu.SaveShown := True;
   FMenu.AddMenu('File');
   Item('New', cmNew, VK_N, [ssCtrl]);
   Item('New from Template...', cmNewTemplate);
@@ -992,10 +995,16 @@ begin
   if not FModified then begin FModified := True; UpdateTitle; end;
 end;
 
+procedure TMainForm.SaveClicked(Sender: TObject);
+begin
+  Run(cmSave);
+end;
+
 procedure TMainForm.UpdateTitle;
 var
   n: string;
 begin
+  FMenu.SaveAlert := FModified;
   if FFileName = '' then n := 'Untitled' else n := ExtractFileName(FFileName);
   if FModified then n := n + ' *';
   Caption := n + ' - mkwrite';
