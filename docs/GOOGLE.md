@@ -28,6 +28,9 @@ back to a small web server that mkwrite runs on your computer only (127.0.0.1) f
   Windows), readable by you only. Google Docs Settings... > Sign out removes the sign-in.
 - Web requests are made by the `curl` program (part of Windows 10 and 11; a package named curl on Linux). Secrets go to it in a
   temporary file, not on the command line.
+- New documents go into a folder named **mkwrite** in the top level of your Drive, which mkwrite makes itself on the first send
+  (and finds again, or makes again, if it is deleted). You can move a document to another folder in Google Drive: later sends
+  still update it, wherever it is.
 - If you delete the document in Google Docs, the next send makes a new one.
 
 ## Notes

@@ -87,7 +87,7 @@ The font box shows a tooltip saying when the text is using the document's defaul
 
 ### Google Docs
 
-File > Send to Google Docs... uploads the document to your Google Drive and has Google convert it to a native Google Docs document; sending it again updates the same one. You sign in to Google in your browser, and mkwrite can only touch the files it made itself. It needs a client id and secret of your own, once: see [docs/GOOGLE.md](docs/GOOGLE.md).
+File > Send to Google Docs... uploads the document to your Google Drive and has Google convert it to a native Google Docs document; it goes into a folder called mkwrite that the program makes in your Drive, and sending it again updates the same one. You sign in to Google in your browser, and mkwrite can only touch the files it made itself. It needs a client id and secret of your own, once: see [docs/GOOGLE.md](docs/GOOGLE.md).
 
 ### Copy and paste
 

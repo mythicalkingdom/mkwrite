@@ -20,6 +20,7 @@ uses
 type
   TGoogleSettings = record
     ClientId, ClientSecret, RefreshToken: string;
+    FolderId: string;          { the folder "mkwrite" in the Drive, made by this program }
   end;
 
 var
@@ -27,6 +28,8 @@ var
   GoogleAuthURL: string = 'https://accounts.google.com/o/oauth2/v2/auth';
   GoogleTokenURL: string = 'https://oauth2.googleapis.com/token';
   GoogleUploadURL: string = 'https://www.googleapis.com/upload/drive/v3/files';
+  GoogleFilesURL: string = 'https://www.googleapis.com/drive/v3/files';
+  GoogleFolderName: string = 'mkwrite';
   GoogleScope: string = 'https://www.googleapis.com/auth/drive.file';
   GoogleAuthTimeoutMs: Integer = 300000;
 
@@ -65,6 +68,8 @@ type
     function SignIn(var Verifier: string; out AccessToken, Err: string): Boolean;
     function Refresh(out AccessToken, Err: string): Boolean;
     function Upload(const Token: string; out Err: string): Boolean;
+    function EnsureFolder(const Token: string; out Err: string): Boolean;
+    function Api(const Token, Method, Url, Json: string; out Body: string; out St: Integer; out Err: string): Boolean;
   protected
     procedure Execute; override;
   public
@@ -131,7 +136,7 @@ var
   o: TJSONObject;
   fn: string;
 begin
-  S.ClientId := ''; S.ClientSecret := ''; S.RefreshToken := '';
+  S.ClientId := ''; S.ClientSecret := ''; S.RefreshToken := ''; S.FolderId := '';
   if FileName = '' then fn := GoogleSettingsFile else fn := FileName;
   o := ReadJson(fn);
   Result := o <> nil;
@@ -140,6 +145,7 @@ begin
     S.ClientId := o.Get('client_id', '');
     S.ClientSecret := o.Get('client_secret', '');
     S.RefreshToken := o.Get('refresh_token', '');
+    S.FolderId := o.Get('folder_id', '');
   finally
     o.Free;
   end;
@@ -157,6 +163,7 @@ begin
     o.Strings['client_id'] := S.ClientId;
     o.Strings['client_secret'] := S.ClientSecret;
     o.Strings['refresh_token'] := S.RefreshToken;
+    o.Strings['folder_id'] := S.FolderId;
     WriteJson(fn, o);
   finally
     o.Free;
@@ -751,6 +758,99 @@ begin
   if not Result then Err := 'Google did not give an access token.';
 end;
 
+{ one call of the Drive API with a JSON body (or none) }
+function TGoogleJob.Api(const Token, Method, Url, Json: string; out Body: string; out St: Integer; out Err: string): Boolean;
+var
+  cfg: TStringList;
+  tmp: string;
+  fs: TFileStream;
+begin
+  cfg := TStringList.Create;
+  tmp := '';
+  try
+    cfg.Add('url = ' + CurlQuote(Url));
+    if Method <> 'GET' then cfg.Add('request = ' + CurlQuote(Method));
+    cfg.Add('header = ' + CurlQuote('Authorization: Bearer ' + Token));
+    if Json <> '' then
+    begin
+      tmp := IncludeTrailingPathDelimiter(GetTempDir) + 'mkwrite-api-' + IntToStr(GetProcessID) + '.json';
+      fs := TFileStream.Create(tmp, fmCreate);
+      try
+        fs.WriteBuffer(Json[1], Length(Json));
+      finally
+        fs.Free;
+      end;
+      cfg.Add('header = "Content-Type: application/json; charset=UTF-8"');
+      cfg.Add('data-binary = ' + CurlQuote('@' + tmp));
+    end;
+    Result := RunCurl(cfg, Body, St, Err);
+  finally
+    cfg.Free;
+    if tmp <> '' then SysUtils.DeleteFile(tmp);
+  end;
+end;
+
+{ the folder for the documents: the one this program made before, else one with the name that it finds (drive.file shows it
+  only the folders it made), else a new one }
+function TGoogleJob.EnsureFolder(const Token: string; out Err: string): Boolean;
+var
+  body: string;
+  st: Integer;
+  o: TJSONObject;
+  arr: TJSONArray;
+  m: TJSONObject;
+begin
+  Result := False;
+  if FSettings.FolderId <> '' then
+  begin
+    if not Api(Token, 'GET', GoogleFilesURL + '/' + UrlEncode(FSettings.FolderId) + '?fields=id,trashed', '', body, st, Err) then Exit;
+    if st = 200 then
+    begin
+      o := JsonObject(body);
+      if o <> nil then
+      try
+        if not o.Get('trashed', False) then Exit(True);
+      finally
+        o.Free;
+      end;
+    end
+    else if st <> 404 then begin Err := ErrorText(body, st); Exit; end;
+    FSettings.FolderId := '';
+  end;
+  SetStatus('Looking for the folder ' + GoogleFolderName + ' in Google Drive...');
+  if not Api(Token, 'GET', GoogleFilesURL + '?fields=files(id)&q=' + UrlEncode('name = ''' + GoogleFolderName +
+    ''' and mimeType = ''application/vnd.google-apps.folder'' and trashed = false'), '', body, st, Err) then Exit;
+  if st <> 200 then begin Err := ErrorText(body, st); Exit; end;
+  o := JsonObject(body);
+  if o <> nil then
+  try
+    arr := o.Find('files') as TJSONArray;
+    if (arr <> nil) and (arr.Count > 0) then FSettings.FolderId := (arr[0] as TJSONObject).Get('id', '');
+  finally
+    o.Free;
+  end;
+  if FSettings.FolderId <> '' then Exit(True);
+  SetStatus('Making the folder ' + GoogleFolderName + ' in Google Drive...');
+  m := TJSONObject.Create;
+  try
+    m.Strings['name'] := GoogleFolderName;
+    m.Strings['mimeType'] := 'application/vnd.google-apps.folder';
+    if not Api(Token, 'POST', GoogleFilesURL + '?fields=id', m.AsJSON, body, st, Err) then Exit;
+  finally
+    m.Free;
+  end;
+  if st <> 200 then begin Err := ErrorText(body, st); Exit; end;
+  o := JsonObject(body);
+  if o = nil then begin Err := 'Google''s answer could not be read.'; Exit; end;
+  try
+    FSettings.FolderId := o.Get('id', '');
+  finally
+    o.Free;
+  end;
+  Result := FSettings.FolderId <> '';
+  if not Result then Err := 'Google did not say where the folder is.';
+end;
+
 function TGoogleJob.Upload(const Token: string; out Err: string): Boolean;
 var
   cfg: TStringList;
@@ -765,7 +865,11 @@ begin
   m := TJSONObject.Create;
   try
     m.Strings['name'] := FName;
-    if FDriveId = '' then m.Strings['mimeType'] := 'application/vnd.google-apps.document';
+    if FDriveId = '' then
+    begin
+      m.Strings['mimeType'] := 'application/vnd.google-apps.document';
+      if FSettings.FolderId <> '' then m.Arrays['parents'] := TJSONArray.Create([FSettings.FolderId]);
+    end;
     meta := m.AsJSON;
   finally
     m.Free;
@@ -792,6 +896,13 @@ begin
   finally
     cfg.Free;
     SysUtils.DeleteFile(tmp);
+  end;
+  if (httpst = 404) and (FDriveId = '') and (FSettings.FolderId <> '') then
+  begin
+    { the folder is gone: make it again, once }
+    FSettings.FolderId := '';
+    if EnsureFolder(Token, Err) then Result := Upload(Token, Err);
+    Exit;
   end;
   if (httpst = 404) and (FDriveId <> '') then
   begin
@@ -833,6 +944,8 @@ begin
       if not haveToken then begin Error := err; Exit; end;
     end;
     if Cancelled then begin Error := 'Cancelled.'; Exit; end;
+    if FDriveId = '' then
+      if not EnsureFolder(token, err) then begin Error := err; Exit; end;
     if not Upload(token, err) then Error := err;
    except
     on E: Exception do Error := E.Message;

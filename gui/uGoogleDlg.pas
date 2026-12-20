@@ -74,7 +74,7 @@ begin
     begin
       CloseFlatPopups;
       if h.SignOut then s.RefreshToken := '';
-      if (Trim(eId.Text) <> s.ClientId) or (Trim(eSecret.Text) <> s.ClientSecret) then s.RefreshToken := '';   { another client: sign in again }
+      if (Trim(eId.Text) <> s.ClientId) or (Trim(eSecret.Text) <> s.ClientSecret) then begin s.RefreshToken := ''; s.FolderId := ''; end;   { another client: sign in again }
       s.ClientId := Trim(eId.Text);
       s.ClientSecret := Trim(eSecret.Text);
       GoogleSave(s);

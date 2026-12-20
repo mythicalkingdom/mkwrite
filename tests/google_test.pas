@@ -57,12 +57,12 @@ begin
     { the settings file: the sign in and the documents that were sent }
     f := tmp + '/google.json';
     Check(not GoogleLoad(s2, f), 'no file yet');
-    s.ClientId := 'cid'; s.ClientSecret := 'sec'; s.RefreshToken := '';
+    s.ClientId := 'cid'; s.ClientSecret := 'sec'; s.RefreshToken := ''; s.FolderId := 'FOLD';
     GoogleSave(s, f);
     GoogleRememberFile('/home/x/Lesson 9.odt', 'DRIVE1', f);
     s.RefreshToken := 'refresh';
     GoogleSave(s, f);                       { saving the sign in keeps the list of files }
-    Check(GoogleLoad(s2, f) and (s2.ClientId = 'cid') and (s2.ClientSecret = 'sec') and (s2.RefreshToken = 'refresh'), 'settings round trip');
+    Check(GoogleLoad(s2, f) and (s2.ClientId = 'cid') and (s2.ClientSecret = 'sec') and (s2.RefreshToken = 'refresh') and (s2.FolderId = 'FOLD'), 'settings round trip');
     Check(GoogleFileId('/home/x/Lesson 9.odt', f) = 'DRIVE1', 'the sent file is remembered');
     Check(GoogleFileId('/home/x/other.odt', f) = '', 'an unknown file');
   finally
