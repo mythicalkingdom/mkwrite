@@ -23,7 +23,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 mkwrite is drawn with BGRABitmap / BGRAControls on Lazarus (LCL), in the same flat style as mkbible. Lazarus 4 and the
 two packages are needed. The document layer is the project mkdoc and the flat widgets are the project mkgui, git submodules in `mkdoc/` and `mkgui/`: clone with
 `git clone --recurse-submodules https://github.com/mythicalkingdom/mkwrite` (or `git submodule update --init` after a plain clone). To build
-against another checkout, such as a sibling `../mkdoc`, give `MKDOC=../mkdoc` to make (the Lazarus project looks in `mkdoc/src`).
+against another checkout, such as a sibling `../mkdoc`, give `MKDOC=../mkdoc` (or `MKGUI=../mkgui`) to make; the Lazarus project itself looks in `mkdoc/src` and `mkgui/src`.
 
     git clone https://github.com/bgrabitmap/bgrabitmap ~/lazarus-packages/bgrabitmap
     git clone https://github.com/bgrabitmap/bgracontrols ~/lazarus-packages/bgracontrols
