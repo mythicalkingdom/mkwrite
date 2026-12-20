@@ -85,6 +85,10 @@ where pages end, and widows and orphans are looked after for you.
 
 The font box shows a tooltip saying when the text is using the document's default font (Style > Default Font...). Text a helper inserts takes the font of the text around it, unless its style sets a font.
 
+### Google Docs
+
+File > Send to Google Docs... uploads the document to your Google Drive and has Google convert it to a native Google Docs document; sending it again updates the same one. You sign in to Google in your browser, and mkwrite can only touch the files it made itself. It needs a client id and secret of your own, once: see [docs/GOOGLE.md](docs/GOOGLE.md).
+
 ### Copy and paste
 
 Copy and paste keep the formatting between documents and tabs, and with other programs: what you copy also goes out as HTML and RTF,

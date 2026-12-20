@@ -82,6 +82,8 @@ test:
 	build/test/recovery_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/spellpack_test tests/spellpack_test.pas
 	build/test/spellpack_test
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/google_test tests/google_test.pas
+	build/test/google_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/count_test tests/count_test.pas
 	build/test/count_test
 	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/smart_test tests/smart_test.pas

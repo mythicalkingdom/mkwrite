@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uSpellDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uSpellDlg, uGoogleDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
@@ -15,7 +15,7 @@ type
   TCommand = (cmNew, cmOpen, cmSave, cmSaveAs, cmClose, cmImportMd, cmExportPdf, cmExportDocx, cmExportHtml, cmExportHtmlBare, cmPageSetup, cmHeaderFooter, cmQuit, cmUndo, cmRedo, cmCut, cmCopy, cmPaste, cmSelectAll,
     cmBold, cmItalic, cmUnderline, cmStrike, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3, cmPageBreak,
     cmDark, cmStyles, cmUpdateStyle, cmLink, cmUnlink, cmSpace100, cmSpace115, cmSpace150, cmSpace200,
-    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable, cmNextSpell, cmPrevSpell, cmSpacing, cmMerge, cmSplit, cmSection);
+    cmInsertTable, cmRowAbove, cmRowBelow, cmColLeft, cmColRight, cmDelRow, cmDelCol, cmDelTable, cmTableHeader, cmTableBorders, cmInsertPicture, cmPictureProps, cmKeepNext, cmFigure, cmCaption, cmWsKeys, cmWsQ, cmRuler, cmListOptions, cmRestartNumbering, cmBookmarks, cmDefaultFont, cmAbout, cmHelperEdit, cmHelperManage, cmSaveDefaults, cmResetDefaults, cmZoomIn, cmZoomOut, cmZoom100, cmFitWidth, cmFitPage, cmFind, cmReplace, cmFindNext, cmFindPrev, cmNextTab, cmPrevTab, cmInsertToc, cmUpdateToc, cmPrint, cmPasteText, cmSpell, cmSpellLang, cmTextColor, cmHighlight, cmHighlightToggle, cmSuper, cmSub, cmPageNumber, cmDate, cmTime, cmSymbols, cmRecent, cmWordCount, cmColBreak, cmSmart, cmPreview, cmNewTemplate, cmSaveTemplate, cmBorders, cmHLine, cmFootnote, cmCellShade, cmColWidth, cmSelRow, cmSelTable, cmNextSpell, cmPrevSpell, cmSpacing, cmMerge, cmSplit, cmSection, cmSendGoogle, cmGoogleSettings);
 
   { one open document: its view, and its file name and whether it has unsaved changes while it is not the current one }
   TDocTab = class
@@ -154,6 +154,7 @@ type
     procedure ParaSpacingDialog;
     procedure CellShading;
     procedure SaveAsTemplate;
+    procedure DoSendGoogle;
     procedure InsertPageNumber;
     procedure SymbolInserted(const S: UnicodeString);
     procedure ShowPalette(Cmd: TCommand);
@@ -304,6 +305,9 @@ begin
   Item('Export as Word (.docx)...', cmExportDocx);
   Item('Export as HTML...', cmExportHtml);
   Item('Export as HTML, Classes Only...', cmExportHtmlBare);
+  FMenu.AddSep;
+  Item('Send to Google Docs...', cmSendGoogle);
+  Item('Google Docs Settings...', cmGoogleSettings);
   Item('Page Setup...', cmPageSetup);
   Item('Header and Footer...', cmHeaderFooter);
   FMenu.AddSep;
@@ -571,6 +575,8 @@ begin
       end;
     cmExportPdf: DoExportPdf;
     cmExportDocx: DoExportDocx;
+    cmSendGoogle: DoSendGoogle;
+    cmGoogleSettings: GoogleSettingsDialog(Self);
     cmExportHtml: DoExportHtml(True);
     cmExportHtmlBare: DoExportHtml(False);
     cmPageSetup:
@@ -2455,6 +2461,26 @@ begin
     Screen.Cursor := crDefault;
   finally
     Free;
+  end;
+end;
+
+procedure TMainForm.DoSendGoogle;
+var
+  link, err, nm: string;
+begin
+  if FFileName = '' then nm := 'Untitled' else nm := ChangeFileExt(ExtractFileName(FFileName), '');
+  Screen.Cursor := crHourGlass;
+  try
+    if SendToGoogleDocs(Self, FView.Doc, FFileName, nm, link, err) then
+    begin
+      FNotice := 'Sent to Google Docs';
+      if (link <> '') and (MessageDlg('Google Docs', 'The document is in Google Docs now.' + LineEnding + LineEnding + 'Open it in the browser?', mtInformation, [mbYes, mbNo], 0) = mrYes) then
+        OpenURL(link);
+    end
+    else if err <> '' then
+      MessageDlg('Google Docs', 'The document could not be sent.' + LineEnding + LineEnding + err, mtError, [mbOK], 0);
+  finally
+    Screen.Cursor := crDefault;
   end;
 end;
 
