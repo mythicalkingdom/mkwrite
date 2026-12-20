@@ -13,7 +13,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 - `mkdoc/src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, links, tables, code blocks; one way)
 - `mkdoc/src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
 - `tests/`          the tests of the units above are in mkdoc (`make test` there, and mkwrite's `make test` runs them first): the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
-- `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
+- `mkgui/src/uTheme.pas`, `uFlat.pas`, `uTabs.pas`  the flat look (the submodule mkgui, shared with mkpresent): palettes, menu bar, tool buttons, combo boxes, tabs, dialog helpers, the settings file (named after the executable)
 - `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
 - `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
 - `gui/uWriteMain.pas` main window (`mkwrite --demo` loads a formatted sample)
@@ -21,7 +21,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 ## Building
 
 mkwrite is drawn with BGRABitmap / BGRAControls on Lazarus (LCL), in the same flat style as mkbible. Lazarus 4 and the
-two packages are needed. The document layer is the project mkdoc, a git submodule in `mkdoc/`: clone with
+two packages are needed. The document layer is the project mkdoc and the flat widgets are the project mkgui, git submodules in `mkdoc/` and `mkgui/`: clone with
 `git clone --recurse-submodules https://github.com/mythicalkingdom/mkwrite` (or `git submodule update --init` after a plain clone). To build
 against another checkout, such as a sibling `../mkdoc`, give `MKDOC=../mkdoc` to make (the Lazarus project looks in `mkdoc/src`).
 
