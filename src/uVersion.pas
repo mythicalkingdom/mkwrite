@@ -5,7 +5,7 @@ unit uVersion;
 interface
 
 const
-  VERSION = '0.3.9';
+  VERSION = '0.3.10';
 
 implementation
 
