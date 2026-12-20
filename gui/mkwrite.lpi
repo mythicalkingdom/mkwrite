@@ -54,8 +54,8 @@
       <Filename Value="../build/mkwrite"/>
     </Target>
     <SearchPaths>
-      <IncludeFiles Value="../src"/>
-      <OtherUnitFiles Value="../src"/>
+      <IncludeFiles Value="../src;../mkdoc/src"/>
+      <OtherUnitFiles Value="../src;../mkdoc/src"/>
       <UnitOutputDirectory Value="../build/gui-units"/>
     </SearchPaths>
     <Parsing>

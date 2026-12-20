@@ -231,12 +231,13 @@ mkwrite is written in Free Pascal with Lazarus (LCL) and drawn with
 The document model, layout, and the file readers and writers are plain Free Pascal with no GUI code, and have their own
 tests.
 
+    git clone --recurse-submodules https://github.com/mythicalkingdom/mkwrite   # mkdoc, the document layer, is a submodule
     git clone https://github.com/bgrabitmap/bgrabitmap ~/lazarus-packages/bgrabitmap
     git clone https://github.com/bgrabitmap/bgracontrols ~/lazarus-packages/bgracontrols
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
     make              # build/mkwrite
-    make test         # model, ODT, layout, PDF, Markdown, HTML, RTF, Word and helper tests
+    make test         # mkdoc's tests (model, ODT, layout, PDF, Markdown, HTML, RTF, Word, helpers), then mkwrite's own
     make deb          # Debian package
     make win          # Windows build, cross-compiled on Linux
     make installer    # Windows installer

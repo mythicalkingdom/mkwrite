@@ -126,6 +126,6 @@ paragraph keeps it; splitting a paragraph keeps it on the first part. HTML expor
 - Print only the JSON on stdout (logs to stderr). Read all of stdin.
 - A helper that opens a window must exit when the window closes; mkwrite stays responsive while it waits.
 - Test without mkwrite: `echo '{"protocol":1,"action":"x","mode":"new"}' | ./helper run x`. `tests/data/fakehelper.sh`
-  is a complete example, and `tests/helper_test.pas` shows how mkwrite uses it.
+  in mkdoc (the `mkdoc` submodule, where the helper code `uHelper` lives) is a complete example, and its `tests/helper_test.pas` shows how mkwrite uses it.
 - Not in version 1: inline images, tables, footnotes, superscript. A cross-reference link scheme (Ctrl+click on a verse
   reference opening the Bible program) is planned.

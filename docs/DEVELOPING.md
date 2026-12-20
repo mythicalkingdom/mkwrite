@@ -5,14 +5,14 @@ The user guide is in the [README](../README.md); this file is about how the prog
 A word processor in Free Pascal / Lazarus, drawn with BGRABitmap in the same flat style as mkbible. Documents are
 stored as OpenDocument text (.odt); styles (including custom ones with required parts) are part of the model.
 
-- `src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
+- `mkdoc/src/uRich.pas`   rich text model: style sheet (with roles, parts, extras), paragraphs of styled runs, headers and
                     footers, fields, edits, undo (no GUI)
-- `src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
-- `src/uImage.pas`  what is needed to know of a PNG or JPEG file (kind, size) without decoding it
-- `src/uOdt.pas`    ODT load/save of the model (no GUI)
-- `src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, links, tables, code blocks; one way)
-- `src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
-- `tests/`          `make test` runs the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
+- `mkdoc/src/uLayout.pas` line breaking and pagination through a text-measurer interface (no GUI); orphan/widow control, page breaks
+- `mkdoc/src/uImage.pas`  what is needed to know of a PNG or JPEG file (kind, size) without decoding it
+- `mkdoc/src/uOdt.pas`    ODT load/save of the model (no GUI)
+- `mkdoc/src/uMarkdown.pas`  Markdown import onto styles (headings, Quote, Strong/Emphasis/Code, real lists, links, tables, code blocks; one way)
+- `mkdoc/src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
+- `tests/`          the tests of the units above are in mkdoc (`make test` there, and mkwrite's `make test` runs them first): the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
 - `gui/uTheme.pas`, `gui/uFlat.pas`  the flat look: palettes, menu bar, tool buttons, combo boxes, dialog helpers
 - `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
 - `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
@@ -21,14 +21,16 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 ## Building
 
 mkwrite is drawn with BGRABitmap / BGRAControls on Lazarus (LCL), in the same flat style as mkbible. Lazarus 4 and the
-two packages are needed:
+two packages are needed. The document layer is the project mkdoc, a git submodule in `mkdoc/`: clone with
+`git clone --recurse-submodules https://github.com/mythicalkingdom/mkwrite` (or `git submodule update --init` after a plain clone). To build
+against another checkout, such as a sibling `../mkdoc`, give `MKDOC=../mkdoc` to make (the Lazarus project looks in `mkdoc/src`).
 
     git clone https://github.com/bgrabitmap/bgrabitmap ~/lazarus-packages/bgrabitmap
     git clone https://github.com/bgrabitmap/bgracontrols ~/lazarus-packages/bgracontrols
     lazbuild --add-package-link ~/lazarus-packages/bgrabitmap/bgrabitmap/bgrabitmappack.lpk
     lazbuild --add-package-link ~/lazarus-packages/bgracontrols/bgracontrols.lpk
     make              # build/mkwrite   (the LCL widgetset is gtk2 on Linux; WS=qt6 or WS=gtk3 to change it)
-    make test         # model, ODT, layout, PDF and Markdown tests
+    make test         # mkdoc's tests (model, ODT, layout, PDF, Markdown ...), then spelling, Google, templates, printing
 
 Windows: `make win` cross-compiles `build/mkwrite.exe` on Linux with `tools/cross-win64.sh` (the cross compiler from
 fpcupdeluxe, mingw-w64 binutils and the Lazarus sources; see `tools/lazbuild-win64.sh`, shared with mkbible). It has

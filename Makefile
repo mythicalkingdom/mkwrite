@@ -4,9 +4,11 @@
 #   make install    install into PREFIX (/usr/local; DESTDIR for packaging) with menu entry and icons
 #   make deb        Debian package build/mkwrite_<version>_<arch>.deb (tools/mkdeb.sh)
 #   make installer  cross-compile, then the Inno Setup installer under wine: installer/Output/mkwrite-<version>-setup.exe
-#   make test   unit tests of the model, ODT, layout, PDF export, Markdown import and HTML export (plain fpc, no GUI)
+#   make test   mkdoc's unit tests (model, ODT, layout, PDF, Markdown, HTML ...) and mkwrite's own (spelling, Google, templates, printing)
 #   make clean
 .DEFAULT_GOAL := all
+# the document layer (text model, layout, file formats, PDF, helpers) is the project mkdoc, a git submodule (MKDOC=../mkdoc for a sibling checkout)
+MKDOC ?= mkdoc
 # the LCL widgetset: only the native layer under the window (windows, keyboard, clipboard); the look is drawn by BGRA
 ifeq ($(OS),Windows_NT)
 WS ?= win32
@@ -51,46 +53,15 @@ clean:
 
 # unit tests of the rich text model and the ODT round trip (no GUI needed)
 test:
+	$(MAKE) -C $(MKDOC) test
 	mkdir -p build/test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/rich_test tests/rich_test.pas
-	build/test/rich_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/odt_test tests/odt_test.pas
-	build/test/odt_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/layout_test tests/layout_test.pas
-	build/test/layout_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/pdf_test tests/pdf_test.pas
-	build/test/pdf_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/md_test tests/md_test.pas
-	build/test/md_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/html_test tests/html_test.pas
-	build/test/html_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/helper_test tests/helper_test.pas
-	build/test/helper_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/rtf_test tests/rtf_test.pas
-	build/test/rtf_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/docx_test tests/docx_test.pas
-	build/test/docx_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/toc_test tests/toc_test.pas
-	build/test/toc_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/clip_test tests/clip_test.pas
-	build/test/clip_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/htmlin_test tests/htmlin_test.pas
-	build/test/htmlin_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/spell_test tests/spell_test.pas
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fu$(MKDOC)/src -obuild/test/spell_test tests/spell_test.pas
 	build/test/spell_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/recovery_test tests/recovery_test.pas
-	build/test/recovery_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/spellpack_test tests/spellpack_test.pas
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fu$(MKDOC)/src -obuild/test/spellpack_test tests/spellpack_test.pas
 	build/test/spellpack_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/google_test tests/google_test.pas
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fu$(MKDOC)/src -obuild/test/google_test tests/google_test.pas
 	build/test/google_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/count_test tests/count_test.pas
-	build/test/count_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/smart_test tests/smart_test.pas
-	build/test/smart_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/template_test tests/template_test.pas
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fu$(MKDOC)/src -Fugui -obuild/test/template_test tests/template_test.pas
 	XDG_CONFIG_HOME=build/test/xdg build/test/template_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -obuild/test/color_test tests/color_test.pas
-	build/test/color_test
-	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fugui -obuild/test/print_test tests/print_test.pas
+	fpc -Mobjfpc -Sh -FUbuild/test -Fusrc -Fu$(MKDOC)/src -Fugui -obuild/test/print_test tests/print_test.pas
 	build/test/print_test
