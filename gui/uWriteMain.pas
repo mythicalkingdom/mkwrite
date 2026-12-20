@@ -147,7 +147,6 @@ type
     procedure HeaderPaneState(Sender: TObject);
     procedure HeaderChanged(Sender: TObject);
     procedure HeaderClosed(Sender: TObject);
-    procedure ViewEntered(Sender: TObject);
     procedure InstallAndEnableSpell;
     procedure SectionBreak;
     procedure NextSpell(Forward: Boolean);
@@ -473,6 +472,7 @@ procedure TMainForm.FormKey(Sender: TObject; var Key: Word; Shift: TShiftState);
 var
   cmd: Integer;
 begin
+  if (FFmtTarget <> nil) and FView.Focused then FFmtTarget := nil;      { typing in the document }
   if (Key = VK_ESCAPE) and FlatPopupOpen then begin CloseFlatPopups; Key := 0; Exit; end;
   if FMenu.HandleKey(Key, Shift) then begin Key := 0; Exit; end;
   if (ActiveControl is TEdit) then Exit;           { typing in the size or font box: leave the keys to it }
@@ -494,6 +494,7 @@ end;
 procedure TMainForm.ViewMouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   CloseFlatPopups;
+  if FFmtTarget <> nil then begin FFmtTarget := nil; ViewState(nil); end;       { a click in the document: the buttons are for it again }
 end;
 
 procedure TMainForm.ButtonClick(Sender: TObject);
@@ -586,8 +587,8 @@ begin
         FHeaderForm.OnPaneEnter := @HeaderPaneEnter;
         FHeaderForm.OnPaneState := @HeaderPaneState;
         FHeaderForm.OnChanged := @HeaderChanged;
-        FHeaderForm.OnClose := nil;
         FHeaderForm.OnDestroy := @HeaderClosed;
+        HeaderPaneEnter(nil);
       end;
     cmQuit: Close;
     cmUndo: FView.Undo;
@@ -942,16 +943,6 @@ begin
   if not (csDestroying in ComponentState) then ViewState(nil);
 end;
 
-{ the caret is in the document again }
-procedure TMainForm.ViewEntered(Sender: TObject);
-begin
-  if FFmtTarget <> nil then
-  begin
-    FFmtTarget := nil;
-    ViewState(nil);
-  end;
-end;
-
 procedure TMainForm.ViewState(Sender: TObject);
 var
   c: TDocPos;
@@ -1038,7 +1029,6 @@ begin
   Result.SpellCheck := FSpell;
   Result.SmartText := FSmartText;
   Result.OnMouseDown := @ViewMouse;
-  Result.OnEnter := @ViewEntered;
   { the default font of a new document: a serif face that this system has }
   da := Result.Doc.DefaultAttrs;
   da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);

@@ -55,12 +55,12 @@ var
     Inc(y, S_(26));
     Result := TRichView.Create(Self);
     Result.Parent := Self;
-    Result.SetBounds(S_(20), y, w, S_(110));
+    Result.SetBounds(S_(20), y, w, S_(60));
     Result.AttachDoc(story, True);
     Result.OnEnter := @Enter;
     Result.OnState := @PaneState;
     Result.OnModified := @PaneModified;
-    Inc(y, S_(124));
+    Inc(y, S_(74));
   end;
 
 begin
@@ -102,7 +102,7 @@ begin
   Inc(y, S_(46));
   FHead := Pane('Header', Doc.Header, FHeadCap);
   FFoot := Pane('Footer', Doc.Footer, FFootCap);
-  FActive := FFoot;
+  FActive := FHead;
   FlatButton(Self, 'Page number', S_(20), y, S_(120), False).OnClick := @PageClick;
   FlatButton(Self, 'Page count', S_(148), y, S_(110), False).OnClick := @CountClick;
   FlatButton(Self, 'Left', S_(276), y, S_(60), False).OnClick := @AlignClick;
@@ -111,9 +111,8 @@ begin
   Controls[ControlCount - 3].Tag := 0;
   Controls[ControlCount - 2].Tag := 1;
   Controls[ControlCount - 1].Tag := 2;
-  Inc(y, S_(52));
   FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True).OnClick := @CloseClick;
-  ClientHeight := y + S_(54);
+  ClientHeight := y + S_(50);
 end;
 
 procedure THeaderForm.SetFlags;
@@ -220,9 +219,20 @@ begin
 end;
 
 function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc): THeaderForm;
+var
+  ow: TCustomForm;
 begin
   Result := THeaderForm.Build(Owner, Doc);
+  { at the foot of the main window, so that the lists that drop down from its toolbar (fonts, sizes) are not hidden by it }
+  if Owner is TCustomForm then
+  begin
+    ow := TCustomForm(Owner);
+    Result.Position := poDesigned;
+    Result.Left := ow.Left + Max(0, (ow.Width - Result.Width) div 2);
+    Result.Top := Max(0, ow.Top + ow.Height - Result.Height - S_(36));
+  end;
   Result.Show;
+  Result.FHead.SetFocus;
 end;
 
 end.
