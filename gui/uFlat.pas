@@ -1080,7 +1080,7 @@ begin
     k := (FSaveRect.Top + FSaveRect.Bottom - w) div 2;
     if FSaveAlert then
     begin
-      B.FillRoundRectAntialias(x, k, x + w, k + w, S_(3), S_(3), Pix(Theme.Accent));
+      B.FillRoundRectAntialias(x, k, x + w, k + w, S_(3), S_(3), BGRA($72, $8B, $B5));      { a soft slate blue }
       B.FillRect(x + S_(4), k, x + w - S_(4), k + S_(6), BGRA(255, 255, 255), dmSet);               { the shutter }
       B.FillRect(x + S_(4), k + w - S_(8), x + w - S_(4), k + w, BGRA(255, 255, 255), dmSet);        { the label }
     end
