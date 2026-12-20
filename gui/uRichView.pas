@@ -94,7 +94,7 @@ type
     procedure SegWords(const S: TSeg; x0: Integer; out Starts, Ends, Xs: TIntArray; out XEnd: Integer; out SpW: Integer);
     function SegX0(const L: TLine; n, pl: Integer): Integer;
     function SegZX(const S: TSeg; x0, k: Integer): Integer;
-    procedure DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
+    procedure DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y, Base: Integer; Col: TBGRAPixel);
     function ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;   { screen x of a position, measured as the text is drawn }
     function VW: Integer;                       { the view's size in layout pixels }
     function VH: Integer;
@@ -508,7 +508,7 @@ begin
           BGRA((Arr[i].Segs[n].Attrs.Highlight shr 16) and $FF, (Arr[i].Segs[n].Attrs.Highlight shr 8) and $FF, Arr[i].Segs[n].Attrs.Highlight and $FF), dmSet);
       BmpFont(B, Arr[i].Segs[n].Attrs, FZ);
       FMeasure.Metrics(Arr[i].Segs[n].Attrs, asc, dsc);
-      DrawSegText(B, Arr[i].Segs[n], SegX0(Arr[i], n, ox), Zs(oy + Arr[i].Y + Arr[i].Asc - asc - Arr[i].Segs[n].Attrs.Rise),
+      DrawSegText(B, Arr[i].Segs[n], SegX0(Arr[i], n, ox), Zs(oy + Arr[i].Y + Arr[i].Asc - asc - Arr[i].Segs[n].Attrs.Rise), Zs(oy + Arr[i].Y + Arr[i].Asc - Arr[i].Segs[n].Attrs.Rise),
         BGRA((Arr[i].Segs[n].Attrs.Color shr 16) and $FF, (Arr[i].Segs[n].Attrs.Color shr 8) and $FF, Arr[i].Segs[n].Attrs.Color and $FF));
     end;
   end;
@@ -936,10 +936,10 @@ end;
 { the text is drawn in the zoomed font, whose width is not exactly the layout width times the zoom: the selection follows the drawing }
 { When zoomed, a font of another size has widths that are not those of the layout (the pixel size is rounded, the glyphs hinted):
   a long text would drift from the places the layout gave the other segments, and the blanks between segments would be eaten.
-  So every word starts where the layout puts it (scaled) and is drawn in the font of the zoom. Underlined and struck text keeps one piece. }
+  So every word starts where the layout puts it (scaled) and is drawn in the font of the zoom; underlining and striking out are drawn as lines. }
 function TRichView.WordMode(const a: TCharAttrs): Boolean;
 begin
-  Result := (FZ <> 1.0) and not ((ffUnderline in a.Flags) or (ffStrike in a.Flags));
+  Result := FZ <> 1.0;
 end;
 
 { the factor the font's width really gets: its pixel height is a whole number, so it is not scaled by exactly the zoom }
@@ -1041,20 +1041,27 @@ begin
   Result := Min(e + (k - (en[w] - 1)) * spw, xe);
 end;
 
-procedure TRichView.DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
+procedure TRichView.DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y, Base: Integer; Col: TBGRAPixel);
 var
   st, en, xs: TIntArray;
-  xe, spw, w: Integer;
+  xe, spw, w, h, th: Integer;
 begin
   if not WordMode(S.Attrs) then
   begin
+    BmpFont(B, S.Attrs, FZ);      { the font may have been changed to place the segment }
     B.TextOut(x0, y, UTF8Encode(S.Text), Col);
     Exit;
   end;
   SegWords(S, x0, st, en, xs, xe, spw);
   BmpFont(B, S.Attrs, FZ);
+  B.FontStyle := B.FontStyle - [fsUnderline, fsStrikeOut];
   for w := 0 to High(st) do
     B.TextOut(xs[w], y, UTF8Encode(Copy(S.Text, st[w], en[w] - st[w])), Col);
+  { the lines run through the blanks as well, as one piece }
+  h := Max(1, Round(S.Attrs.SizeHalfPt / 2 * 96 / 72 * FZ));
+  th := Max(1, Round(h / 16));
+  if ffUnderline in S.Attrs.Flags then B.FillRect(x0, Base + Max(1, Round(h / 10)), xe, Base + Max(1, Round(h / 10)) + th, Col, dmDrawWithTransparency);
+  if ffStrike in S.Attrs.Flags then B.FillRect(x0, Base - Round(h * 0.3), xe, Base - Round(h * 0.3) + th, Col, dmDrawWithTransparency);
 end;
 
 function TRichView.ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;
@@ -1252,7 +1259,7 @@ begin
       BmpFont(FBmp, L.Segs[n].Attrs, FZ);
       c := L.Segs[n].Attrs.Color;
       FMeasure.Metrics(L.Segs[n].Attrs, asc, dsc);
-      DrawSegText(FBmp, L.Segs[n], SegX0(L, n, pl), Zs(ly + L.Asc - asc - L.Segs[n].Attrs.Rise), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
+      DrawSegText(FBmp, L.Segs[n], SegX0(L, n, pl), Zs(ly + L.Asc - asc - L.Segs[n].Attrs.Rise), Zs(ly + L.Asc - L.Segs[n].Attrs.Rise), BGRA((c shr 16) and $FF, (c shr 8) and $FF, c and $FF));
     end;
     if FSpellOn and not L.Repeated then
     begin
