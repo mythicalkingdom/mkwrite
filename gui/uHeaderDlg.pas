@@ -1,15 +1,13 @@
 unit uHeaderDlg;
 {$mode objfpc}{$H+}
-{ Edit the header and footer: two small editors, with buttons for the page number and page count fields. }
+{ Edit the header and footer: two small editors, with buttons for the page number and page count fields. The window stays open beside
+  the document (it is not modal): the formatting buttons and lists of the main window act on the editor that has the caret, which the
+  main window learns of by OnPaneEnter and OnPaneState. }
 
 interface
 
 uses
   Classes, Math, StrUtils, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Graphics, uRich, uRichView, uTheme, uFlat;
-
-procedure EditHeaderFooter(Owner: TComponent; Doc: TRichDoc);
-
-implementation
 
 type
   THeaderForm = class(TForm)
@@ -19,18 +17,33 @@ type
     FWhich: TFlatCombo;
     FFirst, FEven: TFlatTool;
     FHeadCap, FFootCap: TLabel;
+    FOnPaneEnter, FOnPaneState, FOnChanged: TNotifyEvent;
     procedure Enter(Sender: TObject);
+    procedure PaneState(Sender: TObject);
+    procedure PaneModified(Sender: TObject);
     procedure PageClick(Sender: TObject);
     procedure CountClick(Sender: TObject);
     procedure AlignClick(Sender: TObject);
     procedure FirstClick(Sender: TObject);
     procedure EvenClick(Sender: TObject);
+    procedure CloseClick(Sender: TObject);
     procedure WhichSelect(Sender: TObject);
     procedure ShowKind(k: Integer);
     procedure SetFlags;
+  protected
+    procedure DoClose(var CloseAction: TCloseAction); override;
   public
     constructor Build(AOwner: TComponent; Doc: TRichDoc);
+    property ActiveView: TRichView read FActive;     { the header or footer editor that has the caret }
+    property OnPaneEnter: TNotifyEvent read FOnPaneEnter write FOnPaneEnter;
+    property OnPaneState: TNotifyEvent read FOnPaneState write FOnPaneState;
+    property OnChanged: TNotifyEvent read FOnChanged write FOnChanged;   { the text of a header or footer changed }
   end;
+
+{ the window, shown; it frees itself when closed (the owner is told by its OnClose) }
+function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc): THeaderForm;
+
+implementation
 
 constructor THeaderForm.Build(AOwner: TComponent; Doc: TRichDoc);
 var
@@ -45,6 +58,8 @@ var
     Result.SetBounds(S_(20), y, w, S_(110));
     Result.AttachDoc(story, True);
     Result.OnEnter := @Enter;
+    Result.OnState := @PaneState;
+    Result.OnModified := @PaneModified;
     Inc(y, S_(124));
   end;
 
@@ -55,6 +70,7 @@ begin
   Caption := 'Header and Footer';
   BorderStyle := bsDialog;
   Position := poOwnerFormCenter;
+  FormStyle := fsStayOnTop;
   w := Doc.PageSetup.Width * 96 div 1440 - (Doc.PageSetup.MarginLeft + Doc.PageSetup.MarginRight) * 96 div 1440 + 40;
   w := Max(S_(700), Min(S_(760), w));
   ClientWidth := w + S_(40);
@@ -96,7 +112,7 @@ begin
   Controls[ControlCount - 2].Tag := 1;
   Controls[ControlCount - 1].Tag := 2;
   Inc(y, S_(52));
-  FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True, mrOk);
+  FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True).OnClick := @CloseClick;
   ClientHeight := y + S_(54);
 end;
 
@@ -156,6 +172,29 @@ end;
 procedure THeaderForm.Enter(Sender: TObject);
 begin
   FActive := Sender as TRichView;
+  if Assigned(FOnPaneEnter) then FOnPaneEnter(Self);
+end;
+
+procedure THeaderForm.PaneState(Sender: TObject);
+begin
+  if Assigned(FOnPaneState) and (Sender = FActive) then FOnPaneState(Self);
+end;
+
+procedure THeaderForm.PaneModified(Sender: TObject);
+begin
+  if Assigned(FOnChanged) then FOnChanged(Self);
+end;
+
+procedure THeaderForm.CloseClick(Sender: TObject);
+begin
+  Close;
+end;
+
+procedure THeaderForm.DoClose(var CloseAction: TCloseAction);
+begin
+  CloseFlatPopups;
+  CloseAction := caFree;
+  inherited DoClose(CloseAction);
 end;
 
 procedure THeaderForm.PageClick(Sender: TObject);
@@ -180,16 +219,10 @@ begin
   FActive.SetFocus;
 end;
 
-procedure EditHeaderFooter(Owner: TComponent; Doc: TRichDoc);
-var
-  f: THeaderForm;
+function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc): THeaderForm;
 begin
-  f := THeaderForm.Build(Owner, Doc);
-  try
-    f.ShowModal;
-  finally
-    f.Free;
-  end;
+  Result := THeaderForm.Build(Owner, Doc);
+  Result.Show;
 end;
 
 end.

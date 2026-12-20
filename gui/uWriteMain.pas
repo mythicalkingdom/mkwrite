@@ -35,6 +35,8 @@ type
     FTabBar: TFlatTabs;
     FBar: TPanel;
     FFont: TFlatCombo;
+    FHeaderForm: THeaderForm;      { the header and footer window, while it is open }
+    FFmtTarget: TRichView;         { the header or footer editor the formatting buttons act on, or nil: the document }
     FSize: TFlatCombo;
     FStyle: TFlatCombo;
     FCharStyle: TFlatCombo;
@@ -82,7 +84,7 @@ type
     procedure SizeSelect(Sender: TObject);
     procedure StyleSelect(Sender: TObject);
     procedure CharStyleSelect(Sender: TObject);
-    procedure RefreshStyles;
+    procedure RefreshStyles(d: TRichDoc);
     procedure ViewState(Sender: TObject);
     procedure UpdateRuler(Sender: TObject);
     procedure RulerIndents(Sender: TObject; ALeft, AFirst, ARight: Integer);
@@ -138,6 +140,14 @@ type
     procedure ParaBorders;
     procedure Footnote;
     procedure ColumnWidth;
+    function Fmt: TRichView;
+    procedure FocusFmt;
+    procedure SyncToolbar(V: TRichView);
+    procedure HeaderPaneEnter(Sender: TObject);
+    procedure HeaderPaneState(Sender: TObject);
+    procedure HeaderChanged(Sender: TObject);
+    procedure HeaderClosed(Sender: TObject);
+    procedure ViewEntered(Sender: TObject);
     procedure InstallAndEnableSpell;
     procedure SectionBreak;
     procedure NextSpell(Forward: Boolean);
@@ -490,7 +500,8 @@ procedure TMainForm.ButtonClick(Sender: TObject);
 begin
   CloseFlatPopups;
   Run(TCommand((Sender as TFlatTool).Tag));
-  FView.SetFocus;
+  if (FFmtTarget <> nil) and (TCommand((Sender as TFlatTool).Tag) in [cmBold, cmItalic, cmUnderline, cmStrike, cmSuper, cmSub, cmHighlightToggle, cmLeft, cmCenter, cmRight, cmJustify, cmIndent, cmOutdent, cmBullets, cmNumbers, cmNormal, cmH1, cmH2, cmH3]) then FFmtTarget.SetFocus
+  else if FFmtTarget = nil then FView.SetFocus;
 end;
 
 procedure TMainForm.Run(Cmd: TCommand);
@@ -567,7 +578,17 @@ begin
           FView.PageSetupChanged;
         end;
       end;
-    cmHeaderFooter: EditHeaderFooter(Self, FView.Doc);
+    cmHeaderFooter:
+      if FHeaderForm <> nil then FHeaderForm.BringToFront
+      else
+      begin
+        FHeaderForm := OpenHeaderFooter(Self, FView.Doc);
+        FHeaderForm.OnPaneEnter := @HeaderPaneEnter;
+        FHeaderForm.OnPaneState := @HeaderPaneState;
+        FHeaderForm.OnChanged := @HeaderChanged;
+        FHeaderForm.OnClose := nil;
+        FHeaderForm.OnDestroy := @HeaderClosed;
+      end;
     cmQuit: Close;
     cmUndo: FView.Undo;
     cmRedo: FView.Redo;
@@ -581,10 +602,10 @@ begin
     cmSpellLang: ChooseSpellLanguage;
     cmWordCount: ShowWordCount;
     cmSelectAll: FView.SelectAll;
-    cmBold: FView.ToggleFlag(ffBold);
-    cmItalic: FView.ToggleFlag(ffItalic);
-    cmUnderline: FView.ToggleFlag(ffUnderline);
-    cmStrike: FView.ToggleFlag(ffStrike);
+    cmBold: Fmt.ToggleFlag(ffBold);
+    cmItalic: Fmt.ToggleFlag(ffItalic);
+    cmUnderline: Fmt.ToggleFlag(ffUnderline);
+    cmStrike: Fmt.ToggleFlag(ffStrike);
     cmPageNumber: InsertPageNumber;
     cmDate: FView.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.LongDateFormat, Now)));
     cmTime: FView.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.ShortTimeFormat, Now)));
@@ -593,24 +614,24 @@ begin
         CloseFlatPopups;
         SymbolDialog(Self, @SymbolInserted);
       end;
-    cmSuper: FView.ToggleScript(ffSuper);
-    cmSub: FView.ToggleScript(ffSub);
+    cmSuper: Fmt.ToggleScript(ffSuper);
+    cmSub: Fmt.ToggleScript(ffSub);
     cmTextColor, cmHighlight: ShowPalette(Cmd);
     cmHighlightToggle:
-      if FView.CurrentAttrs.Highlight <> 0 then FView.SetHighlight(-1)
-      else FView.SetHighlight(FBtn[cmHighlight].Bar);
-    cmLeft: FView.SetAlign(pgLeft);
-    cmCenter: FView.SetAlign(pgCenter);
-    cmRight: FView.SetAlign(pgRight);
-    cmJustify: FView.SetAlign(pgJustify);
-    cmIndent: FView.ChangeIndent(720);
-    cmOutdent: FView.ChangeIndent(-720);
-    cmBullets: FView.ToggleList(lkBullet);
-    cmNumbers: FView.ToggleList(lkNumber);
-    cmNormal: FView.SetParaStyleName('Normal');
-    cmH1: FView.SetParaStyleName('Heading 1');
-    cmH2: FView.SetParaStyleName('Heading 2');
-    cmH3: FView.SetParaStyleName('Heading 3');
+      if Fmt.CurrentAttrs.Highlight <> 0 then Fmt.SetHighlight(-1)
+      else Fmt.SetHighlight(FBtn[cmHighlight].Bar);
+    cmLeft: Fmt.SetAlign(pgLeft);
+    cmCenter: Fmt.SetAlign(pgCenter);
+    cmRight: Fmt.SetAlign(pgRight);
+    cmJustify: Fmt.SetAlign(pgJustify);
+    cmIndent: Fmt.ChangeIndent(720);
+    cmOutdent: Fmt.ChangeIndent(-720);
+    cmBullets: Fmt.ToggleList(lkBullet);
+    cmNumbers: Fmt.ToggleList(lkNumber);
+    cmNormal: Fmt.SetParaStyleName('Normal');
+    cmH1: Fmt.SetParaStyleName('Heading 1');
+    cmH2: Fmt.SetParaStyleName('Heading 2');
+    cmH3: Fmt.SetParaStyleName('Heading 3');
     cmPageBreak: FView.TogglePageBreakBefore;
     cmColBreak: FView.ToggleColumnBreakBefore;
     cmKeepNext: FView.ToggleKeepWithNext;
@@ -763,9 +784,9 @@ end;
 procedure TMainForm.FontSelect(Sender: TObject);
 begin
   if FSyncing or (FFont.Text = '') then Exit;
-  FView.ApplyMod(PropsFont(FFont.Text));
+  Fmt.ApplyMod(PropsFont(FFont.Text));
   { the whole text selected: the header and footer are part of the page and get the font too }
-  if FView.AllSelected then
+  if (Fmt = FView) and FView.AllSelected then
   begin
     if FView.Doc.HasHeader then FView.Doc.Header.ApplyChar(DocPos(0, 0), FView.Doc.Header.DocEnd, PropsFont(FFont.Text));
     if FView.Doc.HasFooter then FView.Doc.Footer.ApplyChar(DocPos(0, 0), FView.Doc.Footer.DocEnd, PropsFont(FFont.Text));
@@ -775,7 +796,7 @@ begin
       FNotice := 'Font set for the whole document, header and footer too';
     end;
   end;
-  FView.SetFocus;
+  FocusFmt;
 end;
 
 procedure TMainForm.SizeSelect(Sender: TObject);
@@ -785,34 +806,32 @@ begin
   if FSyncing then Exit;
   if TryStrToFloat(StringReplace(FSize.Text, ',', '.', []), v, DefaultFormatSettings) and (v >= 1) and (v <= 400) then
   begin
-    FView.ApplyMod(PropsSize(Round(v * 2)));
-    if Sender = FSize then FView.SetFocus;
+    Fmt.ApplyMod(PropsSize(Round(v * 2)));
+    if Sender = FSize then FocusFmt;
   end;
 end;
 
 procedure TMainForm.StyleSelect(Sender: TObject);
 begin
   if FSyncing or (FStyle.ItemIndex < 0) then Exit;
-  FView.SetParaStyleName(FStyle.Items[FStyle.ItemIndex]);
-  FView.SetFocus;
+  Fmt.SetParaStyleName(FStyle.Items[FStyle.ItemIndex]);
+  FocusFmt;
 end;
 
 procedure TMainForm.CharStyleSelect(Sender: TObject);
 begin
   if FSyncing or (FCharStyle.ItemIndex < 0) then Exit;
-  if FCharStyle.ItemIndex = 0 then FView.SetCharStyleName('')
-  else FView.SetCharStyleName(FCharStyle.Items[FCharStyle.ItemIndex]);
-  FView.SetFocus;
+  if FCharStyle.ItemIndex = 0 then Fmt.SetCharStyleName('')
+  else Fmt.SetCharStyleName(FCharStyle.Items[FCharStyle.ItemIndex]);
+  FocusFmt;
 end;
 
 { fill the style pickers from the document's style sheet }
-procedure TMainForm.RefreshStyles;
+procedure TMainForm.RefreshStyles(d: TRichDoc);
 var
   i: Integer;
-  d: TRichDoc;
   ps, cs: TStringList;
 begin
-  d := FView.Doc;
   ps := TStringList.Create;
   cs := TStringList.Create;
   try
@@ -855,19 +874,14 @@ begin
   FView.SetFocus;
 end;
 
-procedure TMainForm.ViewState(Sender: TObject);
+{ the buttons and lists show the look of the text at the caret of V }
+procedure TMainForm.SyncToolbar(V: TRichView);
 var
   a: TCharAttrs;
   st: TParaStyle;
-  c: TDocPos;
-  i, words: Integer;
-  t: UnicodeString;
-  noticeShown: Boolean;
-  missing: TNameList;
-  ms: string;
 begin
-  a := FView.CurrentAttrs;
-  st := FView.CurrentStyle;
+  a := V.CurrentAttrs;
+  st := V.CurrentStyle;
   FSyncing := True;
   try
     FBtn[cmBold].Down := ffBold in a.Flags;
@@ -880,16 +894,74 @@ begin
     FBtn[cmJustify].Down := st.Align = pgJustify;
     FBtn[cmBullets].Down := st.ListKind = lkBullet;
     FBtn[cmNumbers].Down := st.ListKind = lkNumber;
-    RefreshStyles;
-    FStyle.ItemIndex := FStyle.Items.IndexOf(FView.CurrentStyleName);
-    if FView.CurrentCharStyleName = '' then FCharStyle.ItemIndex := 0
-    else FCharStyle.ItemIndex := FCharStyle.Items.IndexOf(FView.CurrentCharStyleName);
+    RefreshStyles(V.Doc);
+    FStyle.ItemIndex := FStyle.Items.IndexOf(V.CurrentStyleName);
+    if V.CurrentCharStyleName = '' then FCharStyle.ItemIndex := 0
+    else FCharStyle.ItemIndex := FCharStyle.Items.IndexOf(V.CurrentCharStyleName);
     if not FFont.Edit.Focused then FFont.Text := a.FontName;
     if not FSize.Edit.Focused then
       if Odd(a.SizeHalfPt) then FSize.Text := FormatFloat('0.0', a.SizeHalfPt / 2) else FSize.Text := IntToStr(a.SizeHalfPt div 2);
   finally
     FSyncing := False;
   end;
+end;
+
+function TMainForm.Fmt: TRichView;
+begin
+  if FFmtTarget <> nil then Result := FFmtTarget else Result := FView;
+end;
+
+procedure TMainForm.FocusFmt;
+begin
+  Fmt.SetFocus;
+end;
+
+{ the header and footer window: its editor with the caret is where the formatting buttons act }
+procedure TMainForm.HeaderPaneEnter(Sender: TObject);
+begin
+  if FHeaderForm = nil then Exit;
+  FFmtTarget := FHeaderForm.ActiveView;
+  SyncToolbar(FFmtTarget);
+end;
+
+procedure TMainForm.HeaderPaneState(Sender: TObject);
+begin
+  if (FFmtTarget <> nil) and (FHeaderForm <> nil) then SyncToolbar(FFmtTarget);
+end;
+
+procedure TMainForm.HeaderChanged(Sender: TObject);
+begin
+  FView.PageSetupChanged;
+  ViewModified(nil);
+end;
+
+procedure TMainForm.HeaderClosed(Sender: TObject);
+begin
+  FHeaderForm := nil;
+  FFmtTarget := nil;
+  if not (csDestroying in ComponentState) then ViewState(nil);
+end;
+
+{ the caret is in the document again }
+procedure TMainForm.ViewEntered(Sender: TObject);
+begin
+  if FFmtTarget <> nil then
+  begin
+    FFmtTarget := nil;
+    ViewState(nil);
+  end;
+end;
+
+procedure TMainForm.ViewState(Sender: TObject);
+var
+  c: TDocPos;
+  i, words: Integer;
+  t: UnicodeString;
+  noticeShown: Boolean;
+  missing: TNameList;
+  ms: string;
+begin
+  SyncToolbar(Fmt);
   c := FView.Caret;
   t := FView.Doc.PlainText;
   words := CountText(t).Words;
@@ -966,6 +1038,7 @@ begin
   Result.SpellCheck := FSpell;
   Result.SmartText := FSmartText;
   Result.OnMouseDown := @ViewMouse;
+  Result.OnEnter := @ViewEntered;
   { the default font of a new document: a serif face that this system has }
   da := Result.Doc.DefaultAttrs;
   da.FontName := PickFont(['Liberation Serif', 'Times New Roman', 'Georgia', 'DejaVu Serif', 'Noto Serif'], da.FontName);
@@ -986,6 +1059,7 @@ procedure TMainForm.SwitchTo(Index: Integer);
 var
   t: TDocTab;
 begin
+  if FHeaderForm <> nil then FHeaderForm.Close;      { it belongs to the document that was shown }
   if (Index < 0) or (Index >= FDocs.Count) then Exit;
   if (FCur >= 0) and (FCur < FDocs.Count) then
   begin
@@ -1477,15 +1551,15 @@ begin
   end;
   if FPaletteFor = cmTextColor then
   begin
-    FView.SetTextColor(c);
+    Fmt.SetTextColor(c);
     FBtn[cmTextColor].Bar := IfThen(c >= 0, c, -2);
   end
   else
   begin
-    FView.SetHighlight(c);
+    Fmt.SetHighlight(c);
     if c >= 0 then FBtn[cmHighlight].Bar := c;
   end;
-  FView.SetFocus;
+  FocusFmt;
 end;
 
 procedure TMainForm.SymbolInserted(const S: UnicodeString);

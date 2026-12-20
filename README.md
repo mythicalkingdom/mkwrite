@@ -79,7 +79,8 @@ the space above and below paragraphs.
 ### Pages, headers and footers
 
 Page Setup sets the paper size, orientation and margins. Headers and footers can hold text and page numbers ("Page 3 of
-12"), with a different first page or different odd and even pages. Page breaks and "keep with next" give you control of
+12"), with a different first page or different odd and even pages. The Header and Footer window stays open beside the
+document, and the usual formatting buttons and lists (font, size, bold, colour, alignment...) act on the header or footer you are in. Page breaks and "keep with next" give you control of
 where pages end, and widows and orphans are looked after for you.
 
 ### Copy and paste
