@@ -104,12 +104,14 @@ drawn with its letters left to right, i.e. reversed; the stored text is correct)
 
 ## Open for the helper (found in mkwrite, 2026-12-19)
 
-- **NKJV (and probably other modules with paragraph marks) comes as several paragraphs although `layout` is `one`.**
+- *(done in MKBible Helper 0.4.15; update the installed helper)* **NKJV (and probably other modules with paragraph marks) comes as several paragraphs although `layout` is `one`.**
   `echo '{}' | mkbiblehelper run insert-verse --no-window --module NKJV --ref "Matthew 12:36-37"` answers three paragraphs:
   `[36]` alone, then the text of 36 ending in `[37]`, then the text of 37 with the reference. KJV gives one paragraph. mkwrite
   inserts exactly what it is sent, so the breaks come from the helper: the module's own paragraph marks (a paragraph starts
   at verse 36) are turned into paragraphs. With `layout: one` the helper should join them with a space (and keep the verse
   number with its text), and only `layout: verse` should break.
+  Fixed: the module's paragraph marks become a space. The quote is one paragraph (`layout: one`) or one paragraph per verse
+  (`layout: verse`), and a verse number is never left alone at the end of a paragraph.
 
 ## Testing the helper without mkwrite
 

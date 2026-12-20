@@ -267,6 +267,7 @@ type
     procedure SetCurrentColumnWidth(Tw: Integer);
     procedure SetCurrentTableProps(const Props: TTableProps);
     function HasSelection: Boolean;
+    function AllSelected: Boolean;                  { the whole text of the document is selected }
     function LinkAtSelection: string;               { the link at the caret, or at the start of the selection }
     { make the selection (or the link at the caret) a link to URL, '' = no link; Text: the text of a new link when
       nothing is selected and the caret is not in a link }
@@ -1331,6 +1332,15 @@ end;
 function TRichView.HasSel: Boolean;
 begin
   Result := FDoc.Compare(FAnchor, FCaret) <> 0;
+end;
+
+function TRichView.AllSelected: Boolean;
+var
+  a, b: TDocPos;
+begin
+  if not HasSel then Exit(False);
+  SelBounds(a, b);
+  Result := (FDoc.Compare(a, DocPos(0, 0)) = 0) and (FDoc.Compare(b, FDoc.DocEnd) = 0);
 end;
 
 procedure TRichView.SelBounds(out a, b: TDocPos);

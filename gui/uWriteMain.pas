@@ -764,6 +764,17 @@ procedure TMainForm.FontSelect(Sender: TObject);
 begin
   if FSyncing or (FFont.Text = '') then Exit;
   FView.ApplyMod(PropsFont(FFont.Text));
+  { the whole text selected: the header and footer are part of the page and get the font too }
+  if FView.AllSelected then
+  begin
+    if FView.Doc.HasHeader then FView.Doc.Header.ApplyChar(DocPos(0, 0), FView.Doc.Header.DocEnd, PropsFont(FFont.Text));
+    if FView.Doc.HasFooter then FView.Doc.Footer.ApplyChar(DocPos(0, 0), FView.Doc.Footer.DocEnd, PropsFont(FFont.Text));
+    if FView.Doc.HasHeader or FView.Doc.HasFooter then
+    begin
+      FView.PageSetupChanged;
+      FNotice := 'Font set for the whole document, header and footer too';
+    end;
+  end;
   FView.SetFocus;
 end;
 
