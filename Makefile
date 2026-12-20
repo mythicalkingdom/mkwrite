@@ -9,6 +9,8 @@
 .DEFAULT_GOAL := all
 # the document layer (text model, layout, file formats, PDF, helpers) is the project mkdoc, a git submodule (MKDOC=../mkdoc for a sibling checkout)
 MKDOC ?= mkdoc
+# the flat GUI units (menu, tabs, theme) are the project mkgui, a git submodule (MKGUI=../mkgui for a sibling checkout)
+MKGUI ?= mkgui
 # the LCL widgetset: only the native layer under the window (windows, keyboard, clipboard); the look is drawn by BGRA
 ifeq ($(OS),Windows_NT)
 WS ?= win32
@@ -20,7 +22,7 @@ endif
 
 all:
 	mkdir -p build/gui-units
-	lazbuild --ws=$(WS) gui/mkwrite.lpi
+	lazbuild --ws=$(WS) --opt="-Fu$(abspath $(MKGUI))/src -Fi$(abspath $(MKGUI))/src" gui/mkwrite.lpi
 
 win:
 	tools/cross-win64.sh
