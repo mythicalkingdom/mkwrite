@@ -104,6 +104,24 @@ Failure: `{ "ok": false, "error": "Module KJV not found" }`.
 Only actions with `"edit": true` can be edited this way. If the helper is not set up on this computer, the text stays as
 it is: it is ordinary text and the stored source is just kept.
 
+## Programs with slides (mkpresent)
+
+The same helper works in mkwrite and mkpresent. mkpresent adds optional fields; a helper that ignores them works as
+before (the protocol version stays 1, and mkwrite ignores them).
+
+Request: `"program": "mkpresent"`, and `"slide": {"index": 3, "layouts": ["Title Slide", "Scripture", ...]}` (the slide
+being edited and the layouts of the deck).
+
+Reply: besides (or instead of) `paragraphs`, a helper may answer with `"slides"`, when it knows where the slides should
+break (a song helper that knows verse and chorus):
+
+    "slides": [ { "layout": "Scripture",
+                  "placeholders": { "body": [<paragraph>, ...], "footer": [<paragraph>, ...] },
+                  "notes": [<paragraph>, ...] } ]
+
+A paragraph is as in `paragraphs`. mkpresent uses `slides` when it is there and spreads `paragraphs` over slides as the user
+chooses. A helper that wants to work in both programs answers with `paragraphs` only.
+
 ## Where the parts go
 
 The style decides the order, not the helper: in `Style > Styles...`, the parts list of a style (e.g. Bible Quote's
