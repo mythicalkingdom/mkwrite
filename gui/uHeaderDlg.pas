@@ -23,7 +23,6 @@ type
     procedure PaneModified(Sender: TObject);
     procedure PageClick(Sender: TObject);
     procedure CountClick(Sender: TObject);
-    procedure AlignClick(Sender: TObject);
     procedure FirstClick(Sender: TObject);
     procedure EvenClick(Sender: TObject);
     procedure CloseClick(Sender: TObject);
@@ -105,12 +104,7 @@ begin
   FActive := FHead;
   FlatButton(Self, 'Page number', S_(20), y, S_(120), False).OnClick := @PageClick;
   FlatButton(Self, 'Page count', S_(148), y, S_(110), False).OnClick := @CountClick;
-  FlatButton(Self, 'Left', S_(276), y, S_(60), False).OnClick := @AlignClick;
-  FlatButton(Self, 'Center', S_(342), y, S_(70), False).OnClick := @AlignClick;
-  FlatButton(Self, 'Right', S_(418), y, S_(60), False).OnClick := @AlignClick;
-  Controls[ControlCount - 3].Tag := 0;
-  Controls[ControlCount - 2].Tag := 1;
-  Controls[ControlCount - 1].Tag := 2;
+  FlatLabel(Self, 'Use the toolbar above to format the text.', S_(276), y + S_(7), False);
   FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True).OnClick := @CloseClick;
   ClientHeight := y + S_(50);
 end;
@@ -205,16 +199,6 @@ end;
 procedure THeaderForm.CountClick(Sender: TObject);
 begin
   FActive.InsertField(fkPages);
-  FActive.SetFocus;
-end;
-
-procedure THeaderForm.AlignClick(Sender: TObject);
-begin
-  case (Sender as TControl).Tag of
-    0: FActive.SetAlign(pgLeft);
-    1: FActive.SetAlign(pgCenter);
-    2: FActive.SetAlign(pgRight);
-  end;
   FActive.SetFocus;
 end;
 
