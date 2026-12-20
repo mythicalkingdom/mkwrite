@@ -80,8 +80,10 @@ the space above and below paragraphs.
 
 Page Setup sets the paper size, orientation and margins. Headers and footers can hold text and page numbers ("Page 3 of
 12"), with a different first page or different odd and even pages. The Header and Footer window stays open beside the
-document, and the usual formatting buttons and lists (font, size, bold, colour, alignment...) act on the header or footer you are in. Page breaks and "keep with next" give you control of
+document, and the usual formatting buttons and lists (font, size, bold, colour, alignment...) act on the header or footer you are in, as do the Edit menu commands (cut, copy, paste, undo, select all). Buttons put in the page number, page count, date, time or file name. Page breaks and "keep with next" give you control of
 where pages end, and widows and orphans are looked after for you.
+
+The font box shows a tooltip saying when the text is using the document's default font (Style > Default Font...). Text a helper inserts takes the font of the text around it, unless its style sets a font.
 
 ### Copy and paste
 

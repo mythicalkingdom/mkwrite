@@ -439,6 +439,20 @@ begin
   d.FindStyle('Bible Quote', i);
   Check(ParaPropsEqual(d.StyleAt(i).Para, quoteParas), 'and the paragraph style was not touched');
 
+  { ---- does a style say what the font is? ---- }
+  d.Clear;
+  d.DefineSampleStyles;
+  sd := Default(TStyleDef);
+  sd.Name := 'Serif Quote'; sd.BasedOn := 'Normal'; sd.Char.Has := [cfName]; sd.Char.FontName := 'Georgia';
+  d.DefineStyle(sd);
+  sd := Default(TStyleDef);
+  sd.Name := 'Sub Quote'; sd.BasedOn := 'Serif Quote';
+  d.DefineStyle(sd);
+  Check(not d.StyleSetsFont('Normal', ''), 'Normal does not set a font');
+  Check(d.StyleSetsFont('Serif Quote', ''), 'a style with a font sets it');
+  Check(d.StyleSetsFont('Sub Quote', ''), 'and one that is based on it');
+  Check(not d.StyleSetsFont('Bible Quote', ''), 'the sample Bible Quote has no font');
+
   { ---- the sample styles: nested parts ---- }
   d.Clear;
   d.DefineSampleStyles;

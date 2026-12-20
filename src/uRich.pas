@@ -395,6 +395,8 @@ type
     function DocEnd: TDocPos;
     function FormatAt(p: TDocPos): TRunFormat;     { what typing at p would get: the character before p }
     function EffectiveAt(p: TDocPos): TCharAttrs;  { FormatAt, resolved }
+    { does the paragraph style (or the character style) say what the font is? Then that style controls it }
+    function StyleSetsFont(const PStyle, CStyle: string): Boolean;
     function GetText(a, b: TDocPos): UnicodeString;
     function PlainText: UnicodeString;
 
@@ -2159,6 +2161,20 @@ begin
     end;
     Result := Runs[High(Runs)].Fmt;
   end;
+end;
+
+function TRichDoc.StyleSetsFont(const PStyle, CStyle: string): Boolean;
+var
+  idx: array[0..MaxChain - 1] of Integer;
+  n, k: Integer;
+begin
+  Result := False;
+  Chain(PStyle, skParagraph, idx, n);
+  for k := 0 to n - 1 do
+    if cfName in Root.FStyles[idx[k]].Char.Has then Exit(True);
+  Chain(CStyle, skCharacter, idx, n);
+  for k := 0 to n - 1 do
+    if cfName in Root.FStyles[idx[k]].Char.Has then Exit(True);
 end;
 
 function TRichDoc.EffectiveAt(p: TDocPos): TCharAttrs;

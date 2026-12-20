@@ -18,11 +18,13 @@ type
     FFirst, FEven: TFlatTool;
     FHeadCap, FFootCap: TLabel;
     FOnPaneEnter, FOnPaneState, FOnChanged: TNotifyEvent;
+    FTitle: string;                 { the name of the document, for the File name button }
     procedure Enter(Sender: TObject);
     procedure PaneState(Sender: TObject);
     procedure PaneModified(Sender: TObject);
     procedure PageClick(Sender: TObject);
     procedure CountClick(Sender: TObject);
+    procedure TextInsertClick(Sender: TObject);
     procedure FirstClick(Sender: TObject);
     procedure EvenClick(Sender: TObject);
     procedure CloseClick(Sender: TObject);
@@ -32,7 +34,7 @@ type
   protected
     procedure DoClose(var CloseAction: TCloseAction); override;
   public
-    constructor Build(AOwner: TComponent; Doc: TRichDoc);
+    constructor Build(AOwner: TComponent; Doc: TRichDoc; const ATitle: string);
     property ActiveView: TRichView read FActive;     { the header or footer editor that has the caret }
     property OnPaneEnter: TNotifyEvent read FOnPaneEnter write FOnPaneEnter;
     property OnPaneState: TNotifyEvent read FOnPaneState write FOnPaneState;
@@ -40,13 +42,13 @@ type
   end;
 
 { the window, shown; it frees itself when closed (the owner is told by its OnClose) }
-function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc): THeaderForm;
+function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc; const Title: string): THeaderForm;
 
 implementation
 
-constructor THeaderForm.Build(AOwner: TComponent; Doc: TRichDoc);
+constructor THeaderForm.Build(AOwner: TComponent; Doc: TRichDoc; const ATitle: string);
 var
-  w, y: Integer;
+  w, y, i: Integer;
 
   function Pane(const cap: string; story: TRichDoc; out Lbl: TLabel): TRichView;
   begin
@@ -74,6 +76,7 @@ begin
   w := Max(S_(700), Min(S_(760), w));
   ClientWidth := w + S_(40);
   FDoc := Doc;
+  FTitle := ATitle;
   y := S_(14);
   FFirst := TFlatTool.Create(Self);
   FFirst.Parent := Self;
@@ -104,9 +107,15 @@ begin
   FActive := FHead;
   FlatButton(Self, 'Page number', S_(20), y, S_(120), False).OnClick := @PageClick;
   FlatButton(Self, 'Page count', S_(148), y, S_(110), False).OnClick := @CountClick;
-  FlatLabel(Self, 'Use the toolbar above to format the text.', S_(276), y + S_(7), False);
+  FlatButton(Self, 'Date', S_(266), y, S_(74), False).Tag := 0;
+  FlatButton(Self, 'Time', S_(348), y, S_(74), False).Tag := 1;
+  FlatButton(Self, 'File name', S_(430), y, S_(110), False).Tag := 2;
+  for i := 1 to 3 do (Controls[ControlCount - i] as TControl).OnClick := @TextInsertClick;
+  Inc(y, S_(42));
+  FlatLabel(Self, 'Use the toolbar above to format the text. Date, time and file name are put in as text.', S_(20), y, False);
+  Dec(y, S_(42));
   FlatButton(Self, 'Close', w + S_(40) - S_(106), y, S_(86), True).OnClick := @CloseClick;
-  ClientHeight := y + S_(50);
+  ClientHeight := y + S_(76);
 end;
 
 procedure THeaderForm.SetFlags;
@@ -196,17 +205,28 @@ begin
   FActive.SetFocus;
 end;
 
+procedure THeaderForm.TextInsertClick(Sender: TObject);
+begin
+  case (Sender as TControl).Tag of
+    0: FActive.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.LongDateFormat, Now)));
+    1: FActive.InsertText(UTF8Decode(FormatDateTime(DefaultFormatSettings.ShortTimeFormat, Now)));
+    2: if FTitle <> '' then FActive.InsertText(UTF8Decode(ChangeFileExt(ExtractFileName(FTitle), '')))
+       else FActive.InsertText('Untitled');
+  end;
+  FActive.SetFocus;
+end;
+
 procedure THeaderForm.CountClick(Sender: TObject);
 begin
   FActive.InsertField(fkPages);
   FActive.SetFocus;
 end;
 
-function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc): THeaderForm;
+function OpenHeaderFooter(Owner: TComponent; Doc: TRichDoc; const Title: string): THeaderForm;
 var
   ow: TCustomForm;
 begin
-  Result := THeaderForm.Build(Owner, Doc);
+  Result := THeaderForm.Build(Owner, Doc, Title);
   { at the foot of the main window, so that the lists that drop down from its toolbar (fonts, sizes) are not hidden by it }
   if Owner is TCustomForm then
   begin

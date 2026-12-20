@@ -252,7 +252,8 @@ type
     procedure InsertTable(Rows, Cols: Integer);         { after the paragraph of the caret }
     { paragraphs from a helper program: after the caret's paragraph (in its place when that is empty), or in the place of
       EditCount paragraphs from EditFirst; '' or the reason it could not be done }
-    function InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
+    procedure InheritFont(var Paras: TParaArray; EditFirst: Integer; Editing: Boolean);
+    function InsertHelperText(const AParas: TParaArray; EditFirst, EditCount: Integer): string;
     procedure TableCommand(Op: TTableOp);
     function CurrentTableProps(out Props: TTableProps): Boolean;
     { Scope: 0 the cell the caret is in (all cells the selection reaches, if it spans cells), 1 its row, 2 its column, 3 the table;
@@ -2827,15 +2828,40 @@ begin
   StateChanged;
 end;
 
-function TRichView.InsertHelperText(const Paras: TParaArray; EditFirst, EditCount: Integer): string;
+{ Text from a helper takes the font of the text around it (that is the font the user chose by hand), unless the style of the
+  paragraph or the run says what the font is: then the style controls it, as it does for any text. Runs with a font of their own keep it. }
+procedure TRichView.InheritFont(var Paras: TParaArray; EditFirst: Integer; Editing: Boolean);
 var
+  f: TRunFormat;
+  i, j: Integer;
+  nm: string;
+begin
+  if Editing then f := FDoc.FormatAt(DocPos(EditFirst, 0))      { the text that is changed: its font stays }
+  else f := FDoc.FormatAt(FCaret);
+  if not (cfName in f.Props.Has) then Exit;
+  nm := f.Props.FontName;
+  for i := 0 to High(Paras) do
+    for j := 0 to High(Paras[i].Runs) do
+      with Paras[i].Runs[j].Fmt do
+        if (not (cfName in Props.Has)) and (not FDoc.StyleSetsFont(Paras[i].StyleName, Style)) then
+        begin
+          Include(Props.Has, cfName);
+          Props.FontName := nm;
+        end;
+end;
+
+function TRichView.InsertHelperText(const AParas: TParaArray; EditFirst, EditCount: Integer): string;
+var
+  Paras: TParaArray;
   p, first: Integer;
   a, b: TDocPos;
   before, after: Boolean;
 begin
   Result := '';
-  if Length(Paras) = 0 then Exit;
+  if Length(AParas) = 0 then Exit;
   FTyping := False;
+  Paras := Copy(AParas, 0, Length(AParas));
+  InheritFont(Paras, EditFirst, EditCount > 0);
   if EditCount > 0 then
   begin
     first := EditFirst;

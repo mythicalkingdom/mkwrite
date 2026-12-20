@@ -586,7 +586,7 @@ begin
       if FHeaderForm <> nil then FHeaderForm.BringToFront
       else
       begin
-        FHeaderForm := OpenHeaderFooter(Self, FView.Doc);
+        FHeaderForm := OpenHeaderFooter(Self, FView.Doc, FFileName);
         FHeaderForm.OnPaneEnter := @HeaderPaneEnter;
         FHeaderForm.OnPaneState := @HeaderPaneState;
         FHeaderForm.OnChanged := @HeaderChanged;
@@ -594,18 +594,18 @@ begin
         HeaderPaneEnter(nil);
       end;
     cmQuit: Close;
-    cmUndo: FView.Undo;
-    cmRedo: FView.Redo;
-    cmCut: FView.CutToClipboard;
-    cmCopy: FView.CopyToClipboard;
-    cmPaste: FView.PasteFromClipboard;
-    cmPasteText: FView.PasteAsPlainText;
+    cmUndo: Fmt.Undo;
+    cmRedo: Fmt.Redo;
+    cmCut: Fmt.CutToClipboard;
+    cmCopy: Fmt.CopyToClipboard;
+    cmPaste: Fmt.PasteFromClipboard;
+    cmPasteText: Fmt.PasteAsPlainText;
     cmPreview: DoPrint(True);
     cmSpell: ToggleSpell;
     cmSmart: ToggleSmart;
     cmSpellLang: ChooseSpellLanguage;
     cmWordCount: ShowWordCount;
-    cmSelectAll: FView.SelectAll;
+    cmSelectAll: Fmt.SelectAll;
     cmBold: Fmt.ToggleFlag(ffBold);
     cmItalic: Fmt.ToggleFlag(ffItalic);
     cmUnderline: Fmt.ToggleFlag(ffUnderline);
@@ -767,6 +767,7 @@ begin
   FStyle := Combo(x, S_(150), False, @StyleSelect);       Inc(x, S_(156));
   FCharStyle := Combo(x, S_(170), False, @CharStyleSelect); Inc(x, S_(176));
   FFont := Combo(x, S_(210), True, @FontSelect);
+  FFont.ShowHint := True;
   FFont.Items.Assign(Screen.Fonts);                        Inc(x, S_(216));
   FSize := Combo(x, S_(80), True, @SizeSelect);
   FSize.Items.CommaText := '8,9,10,11,12,14,16,18,20,24,28,36,48,72';
@@ -794,11 +795,10 @@ begin
   begin
     if FView.Doc.HasHeader then FView.Doc.Header.ApplyChar(DocPos(0, 0), FView.Doc.Header.DocEnd, PropsFont(FFont.Text));
     if FView.Doc.HasFooter then FView.Doc.Footer.ApplyChar(DocPos(0, 0), FView.Doc.Footer.DocEnd, PropsFont(FFont.Text));
-    if FView.Doc.HasHeader or FView.Doc.HasFooter then
-    begin
-      FView.PageSetupChanged;
-      FNotice := 'Font set for the whole document, header and footer too';
-    end;
+    if FView.Doc.HasHeader or FView.Doc.HasFooter then FView.PageSetupChanged;
+    FNotice := 'Font set for the whole text';
+    if FView.Doc.HasHeader or FView.Doc.HasFooter then FNotice := FNotice + ', header and footer too';
+    FNotice := FNotice + '. Text with no font of its own still uses the default, ' + FView.Doc.DefaultAttrs.FontName + ' (Style > Default Font...)';
   end;
   FocusFmt;
 end;
@@ -903,6 +903,11 @@ begin
     if V.CurrentCharStyleName = '' then FCharStyle.ItemIndex := 0
     else FCharStyle.ItemIndex := FCharStyle.Items.IndexOf(V.CurrentCharStyleName);
     if not FFont.Edit.Focused then FFont.Text := a.FontName;
+    { text that has no font of its own shows the document's default: say so, since that is the font that "comes back" }
+    if SameText(a.FontName, V.Doc.DefaultAttrs.FontName) then
+      FFont.Hint := a.FontName + ' is the default font of this document (Style > Default Font...). Text that has no font of its own, ' +
+        'such as new text, headers and footers, uses it.'
+    else FFont.Hint := 'The document''s default font is ' + V.Doc.DefaultAttrs.FontName + ' (Style > Default Font...).';
     if not FSize.Edit.Focused then
       if Odd(a.SizeHalfPt) then FSize.Text := FormatFloat('0.0', a.SizeHalfPt / 2) else FSize.Text := IntToStr(a.SizeHalfPt div 2);
   finally
