@@ -11,6 +11,8 @@ uses
   BGRABitmap, BGRABitmapTypes, uTheme, uFlat, uRich, uLayout, uToc, uClip, uSpell, uSmart;
 
 type
+  TIntArray = array of Integer;
+
   TTableOp = (toRowAbove, toRowBelow, toColLeft, toColRight, toDelRow, toDelCol, toDelTable);
   TLinkEvent = procedure(Sender: TObject; const URL: string) of object;
 
@@ -89,6 +91,7 @@ type
     function Zs(v: Integer): Integer;           { a layout length on the screen }
     function WordMode(const a: TCharAttrs): Boolean;
     function SegScale(const a: TCharAttrs): Double;
+    procedure SegWords(const S: TSeg; x0: Integer; out Starts, Ends, Xs: TIntArray; out XEnd: Integer; out SpW: Integer);
     function SegX0(const L: TLine; n, pl: Integer): Integer;
     function SegZX(const S: TSeg; x0, k: Integer): Integer;
     procedure DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
@@ -948,59 +951,110 @@ begin
   Result := Max(1, Round(h * FZ)) / h;
 end;
 
+{ The words of a segment, placed for the screen: each starts where the layout puts it (scaled), but never nearer to the word before
+  than the blank between them is wide in the font as it is drawn: that font is wider than the layout thinks, now and then, and a
+  word drawn into the blank would stick to the next. Starts and Ends are 1-based character indexes (Ends = one past the word),
+  Xs the screen x of each word and XEnd where the segment ends. }
+procedure TRichView.SegWords(const S: TSeg; x0: Integer; out Starts, Ends, Xs: TIntArray; out XEnd: Integer; out SpW: Integer);
+var
+  i, j, n, base, prevEnd, nsp, w: Integer;
+  eff: Double;
+begin
+  Starts := nil; Ends := nil; Xs := nil;
+  eff := SegScale(S.Attrs);
+  BmpFont(FBmp, S.Attrs, FZ);
+  SpW := Max(1, FBmp.TextSize('| |').cx - FBmp.TextSize('||').cx);
+  XEnd := x0 + Round(S.W * eff);
+  prevEnd := x0;
+  n := 0;
+  i := 1;
+  while i <= Length(S.Text) do
+  begin
+    nsp := 0;
+    while (i <= Length(S.Text)) and (S.Text[i] = ' ') do begin Inc(i); Inc(nsp); end;
+    if i > Length(S.Text) then
+    begin
+      XEnd := Max(XEnd, prevEnd + nsp * SpW);
+      Break;
+    end;
+    j := i;
+    while (j <= Length(S.Text)) and (S.Text[j] <> ' ') do Inc(j);
+    base := x0;
+    if i > 1 then Inc(base, Round((TextW(S.Attrs, Copy(S.Text, 1, i - 1) + '|') - TextW(S.Attrs, '|')) * eff));
+    if n > 0 then base := Max(base, prevEnd + nsp * SpW);
+    BmpFont(FBmp, S.Attrs, FZ);
+    w := FBmp.TextSize(UTF8Encode(Copy(S.Text, i, j - i))).cx;
+    SetLength(Starts, n + 1); SetLength(Ends, n + 1); SetLength(Xs, n + 1);
+    Starts[n] := i; Ends[n] := j; Xs[n] := base;
+    prevEnd := base + w;
+    XEnd := Max(XEnd, prevEnd);
+    Inc(n);
+    i := j;
+  end;
+end;
+
 { the screen x where segment N of a line is drawn: after the segment before it, which is as wide as its font makes it }
 function TRichView.SegX0(const L: TLine; n, pl: Integer): Integer;
 var
-  m: Integer;
+  m, xe, spw: Integer;
+  st, en, xs: TIntArray;
 begin
   Result := Zs(pl + L.X0 + L.Segs[n].X);
   if FZ = 1.0 then Exit;
   m := n - 1;
   if (m >= 0) and (L.Segs[m].Image = 0) and (not L.Segs[m].IsTab) and (not L.Segs[m].IsField) and WordMode(L.Segs[m].Attrs) and
      (L.Segs[m].X + L.Segs[m].W = L.Segs[n].X) then
-    Result := SegX0(L, m, pl) + Round(L.Segs[m].W * SegScale(L.Segs[m].Attrs));
+  begin
+    SegWords(L.Segs[m], SegX0(L, m, pl), st, en, xs, xe, spw);
+    Result := Max(Result, xe);
+  end;
 end;
 
 { the screen x of the character before which K characters of the segment text stand; x0 is the screen x of the segment }
 function TRichView.SegZX(const S: TSeg; x0, k: Integer): Integer;
 var
-  ws: Integer;
+  st, en, xs: TIntArray;
+  xe, spw, w, e: Integer;
 begin
   if not WordMode(S.Attrs) then
   begin
     BmpFont(FBmp, S.Attrs, FZ);
     Exit(x0 + FBmp.TextSize(UTF8Encode(Copy(S.Text, 1, k))).cx);
   end;
-  ws := k;
-  while (ws > 0) and (S.Text[ws] <> ' ') do Dec(ws);
-  Result := x0;
-  { a mark behind the blank: the width of a text ending in blanks is measured without them }
-  if ws > 0 then Inc(Result, Round((TextW(S.Attrs, Copy(S.Text, 1, ws) + '|') - TextW(S.Attrs, '|')) * SegScale(S.Attrs)));
-  if k > ws then
+  SegWords(S, x0, st, en, xs, xe, spw);
+  Result := x0 + k * spw;
+  if Length(st) = 0 then Exit(Min(Result, xe));
+  if k < st[0] - 1 then Exit(Min(x0 + k * spw, xs[0]));
+  BmpFont(FBmp, S.Attrs, FZ);
+  for w := 0 to High(st) do
   begin
-    BmpFont(FBmp, S.Attrs, FZ);
-    Inc(Result, FBmp.TextSize(UTF8Encode(Copy(S.Text, ws + 1, k - ws))).cx);
+    if (k >= st[w] - 1) and (k <= en[w] - 1) then
+      Exit(xs[w] + FBmp.TextSize(UTF8Encode(Copy(S.Text, st[w], k - (st[w] - 1)))).cx);
+    if (w < High(st)) and (k > en[w] - 1) and (k < st[w + 1] - 1) then
+    begin
+      e := xs[w] + FBmp.TextSize(UTF8Encode(Copy(S.Text, st[w], en[w] - st[w]))).cx;
+      Exit(Min(e + (k - (en[w] - 1)) * spw, xs[w + 1]));
+    end;
   end;
+  w := High(st);
+  e := xs[w] + FBmp.TextSize(UTF8Encode(Copy(S.Text, st[w], en[w] - st[w]))).cx;
+  Result := Min(e + (k - (en[w] - 1)) * spw, xe);
 end;
 
 procedure TRichView.DrawSegText(B: TBGRABitmap; const S: TSeg; x0, y: Integer; Col: TBGRAPixel);
 var
-  i, j: Integer;
+  st, en, xs: TIntArray;
+  xe, spw, w: Integer;
 begin
   if not WordMode(S.Attrs) then
   begin
     B.TextOut(x0, y, UTF8Encode(S.Text), Col);
     Exit;
   end;
-  i := 1;
-  while i <= Length(S.Text) do
-  begin
-    if S.Text[i] = ' ' then begin Inc(i); Continue; end;
-    j := i;
-    while (j <= Length(S.Text)) and (S.Text[j] <> ' ') do Inc(j);
-    B.TextOut(SegZX(S, x0, i - 1), y, UTF8Encode(Copy(S.Text, i, j - i)), Col);
-    i := j;
-  end;
+  SegWords(S, x0, st, en, xs, xe, spw);
+  BmpFont(B, S.Attrs, FZ);
+  for w := 0 to High(st) do
+    B.TextOut(xs[w], y, UTF8Encode(Copy(S.Text, st[w], en[w] - st[w])), Col);
 end;
 
 function TRichView.ZXOfPos(const L: TLine; off: Integer; pl: Integer): Integer;
