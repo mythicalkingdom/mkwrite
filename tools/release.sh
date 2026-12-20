@@ -40,3 +40,8 @@ git tag -a "$TAG" -m "mkwrite $VERSION"
 git push origin "$TAG"
 gh release create "$TAG" "$DEB" "$SETUP" "$SPELL" --title "$TAG" --generate-notes
 echo "published $TAG"
+# the older packages and installers are on GitHub; drop them from the local build folders
+for f in build/mkwrite_*_${ARCH}.deb installer/Output/mkwrite-*-setup.exe; do
+  [ -f "$f" ] && [ "$f" != "$DEB" ] && [ "$f" != "$SETUP" ] && rm -f "$f"
+done
+echo "removed older local packages"
