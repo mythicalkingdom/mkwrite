@@ -2260,8 +2260,8 @@ begin
   if Edit then
   begin
     mode := 'edit';
-    SourceRange(FView.Doc, FView.CaretPara, first, last);
-    src := FView.Doc.ParaSource(FView.CaretPara);
+    SourceRange(FView.Doc, FView.SourcePara, first, last);
+    src := FView.Doc.ParaSource(FView.SourcePara);
   end;
   FStatus.Invalidate;
   Screen.Cursor := crHourGlass;
@@ -2288,7 +2288,7 @@ var
   src, h, a, d: string;
   i, j: Integer;
 begin
-  src := FView.Doc.ParaSource(FView.CaretPara);
+  src := FView.Doc.ParaSource(FView.SourcePara);
   if not ParseSource(src, h, a, d) then
   begin
     FNotice := 'The caret is not in text that a helper inserted';

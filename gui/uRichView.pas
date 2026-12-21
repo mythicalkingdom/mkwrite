@@ -235,6 +235,7 @@ type
     procedure DeleteToLineEnd;                                     { ^QY }
     procedure JumpTo(Where: Char);                                 { R start, C end of the document, S, D of the line, B, K block marks, P back }
     function CaretPara: Integer;
+    function SourcePara: Integer;            { the paragraph that Edit Helper Text works on: the first one with helper text in the selection, else the caret's }
     function PageOfPara(Para: Integer): Integer;       { the page (from 1) a paragraph starts on }
     function InsertToc(Levels: Integer; Pages: Boolean): string;     { a table of contents at the caret; '' or what went wrong }
     function UpdateToc: string;
@@ -2848,6 +2849,20 @@ begin
           Include(Props.Has, cfName);
           Props.FontName := nm;
         end;
+end;
+
+function TRichView.SourcePara: Integer;
+var
+  a, b: TDocPos;
+  p: Integer;
+begin
+  Result := CaretPara;
+  if not HasSel then Exit;
+  { a selection of a whole passage ends in the paragraph after it: the caret is there, but the text to edit is in the selection }
+  SelBounds(a, b);
+  if (b.Offset = 0) and (b.Para > a.Para) then Dec(b.Para);
+  for p := a.Para to b.Para do
+    if FDoc.ParaSource(p) <> '' then Exit(p);
 end;
 
 function TRichView.InsertHelperText(const AParas: TParaArray; EditFirst, EditCount: Integer): string;
