@@ -85,6 +85,10 @@ Answer, success:
   The sample styles **Bible Quote**, **Bible Reference** (character), **Dictionary Entry**, **Headword**,
   **Pronunciation** and **Part of Speech** (character) are added to the document if missing, so a helper can use them.
   Their parts (e.g. Bible Quote's required Reference) are character-styled runs, as in the example.
+  A character style may have **text before and after** (set in the Styles dialog, stored in the ODT as `mkw:text-before`
+  and `mkw:text-after`, inherited from the base style): mkwrite puts it round every run a helper sends in that style, as
+  ordinary text (a run that already starts and ends with it is left alone). So a helper sends just the digits of a verse
+  number in **Verse Number**, and the user decides about the brackets.
 - `runs[]`: `text`; optional `style` (character style name, ignored if unknown); optional `bold`, `italic`,
   `underline`, `strike` (booleans). Line breaks in `text` become spaces: use more paragraphs.
 - `data`: anything (JSON). mkwrite stores it **verbatim in the document** with the paragraphs (see below) and hands it

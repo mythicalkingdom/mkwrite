@@ -36,6 +36,8 @@ reference; a *Dictionary Entry* is a headword, a pronunciation, a part of speech
 may be required, and is joined to the next by a separator of your choice. (If you use a helper program that fills in
 the parts, they can arrive in the order you listed.)
 
+A character style can also have **text before and after** it (Styles > the style > Text round it). When a helper program sends text in that style, mkwrite puts that text round it as ordinary text: give *Verse Number* a Before of `[` and an After of `]` and the Bible helper's verse numbers arrive as [12], raised and grey like the style. Text you format yourself, and text the helper sent earlier, is not changed.
+
 **Save as Startup Defaults** keeps your styles, page setup and default font for every new document.
 
 ### Ruler, tab stops and leaders
