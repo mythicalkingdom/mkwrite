@@ -722,6 +722,8 @@ begin
     cmStyles:
       begin
         CloseFlatPopups;
+        { an older document does not have the newer sample styles (Verse Number ...) until a helper is run: here they are, so that they can be set up first }
+        FView.Doc.EnsureSampleStyles;
         StyleDialog(Self, FView.Doc);
       end;
     cmDark:
