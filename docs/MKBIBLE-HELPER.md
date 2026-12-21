@@ -113,15 +113,12 @@ drawn with its letters left to right, i.e. reversed; the stored text is correct)
   Fixed: the module's paragraph marks become a space. The quote is one paragraph (`layout: one`) or one paragraph per verse
   (`layout: verse`), and a verse number is never left alone at the end of a paragraph.
 
-- *(done in MKBible Helper 0.4.18; update the installed helper)* **Send the verse numbers in their own run with the character style `Verse Number`** (requested 2026-12-21; mkwrite side done).
-  Done, and decided: the numbers are always sent this way from now on (no brackets, no setting): each number is a run `{"text":"36","style":"Verse Number"}` followed by a plain run starting with a blank and the verse text. Text inserted earlier, with `[36]` in plain text, is rebuilt with the style when the user uses Change.
-  Today the number is plain text inside the run, `[36] But I say...`, so it cannot be styled. mkwrite has a character style
-  `Verse Number` (role `verse-number`, superscript, grey; the user can change it in the Styles dialog). Please emit each
-  number as a run of its own with `"style": "Verse Number"` and the text of the verse in the following run. Whether to keep
-  the brackets is the helper's choice: with the style the number is already set apart, so `36` (superscript) reads better than
-  `[36]`; a helper setting "verse numbers: [12] / superscript" would let the user keep either. The space after the number
-  stays (as a plain run, or the start of the next run). Edit mode (`data`) is unchanged. Until the helper sends the style,
-  nothing changes in documents: the style is simply unused.
+- *(done in MKBible Helper 0.4.18; update the installed helper)* **Verse numbers go in their own run with the character style `Verse Number`**
+  (requested and decided 2026-12-21: the user leaves all formatting to mkwrite; mkwrite has had the style since 0.3.11).
+  The numbers are always sent this way (no brackets, no setting): each number is a run `{"text":"36","style":"Verse Number"}`
+  followed by a plain run starting with a blank and the verse text. Text inserted earlier, with `[36]` in plain text, is rebuilt
+  with the style when the user uses Change. How a number looks (superscript, grey by default) is changed in mkwrite's Styles
+  dialog.
 
 ## Testing the helper without mkwrite
 
