@@ -42,7 +42,7 @@ refused.
 
 Answer: one or more paragraphs in **Bible Quote**; the reference is a run with character style **Bible Reference**,
 such as `Matthew 6:33 KJV` (display book names, so "3 John", "Revelation", "Psalm 23"; the module's abbreviation),
-at the end of the last paragraph or the start of the first. Verse numbers are plain text `[33]`. Footnotes, Strong's
+at the end of the last paragraph or the start of the first. Verse numbers are runs of their own with the character style `Verse Number` (text `33`, then a plain blank, never brackets). Footnotes, Strong's
 numbers and headings are left out. Italic words of the translation are `italic` runs. The notice is one line for the
 status bar, for example `NKJV: check the terms before you publish this text.` or `ASV: public domain.`
 
@@ -113,7 +113,8 @@ drawn with its letters left to right, i.e. reversed; the stored text is correct)
   Fixed: the module's paragraph marks become a space. The quote is one paragraph (`layout: one`) or one paragraph per verse
   (`layout: verse`), and a verse number is never left alone at the end of a paragraph.
 
-- **Send the verse numbers in their own run with the character style `Verse Number`** (requested 2026-12-21; mkwrite side done).
+- *(done in MKBible Helper 0.4.18; update the installed helper)* **Send the verse numbers in their own run with the character style `Verse Number`** (requested 2026-12-21; mkwrite side done).
+  Done, and decided: the numbers are always sent this way from now on (no brackets, no setting): each number is a run `{"text":"36","style":"Verse Number"}` followed by a plain run starting with a blank and the verse text. Text inserted earlier, with `[36]` in plain text, is rebuilt with the style when the user uses Change.
   Today the number is plain text inside the run, `[36] But I say...`, so it cannot be styled. mkwrite has a character style
   `Verse Number` (role `verse-number`, superscript, grey; the user can change it in the Styles dialog). Please emit each
   number as a run of its own with `"style": "Verse Number"` and the text of the verse in the following run. Whether to keep
