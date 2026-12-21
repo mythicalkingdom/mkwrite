@@ -2292,6 +2292,7 @@ begin
   if not ParseSource(src, h, a, d) then
   begin
     FNotice := 'The caret is not in text that a helper inserted';
+    MessageDlg('Edit Helper Text', 'The caret is not in text that a helper inserted. Click inside the text you want to change (or select it), then try again.', mtInformation, [mbOK], 0);
     Exit;
   end;
   for i := 0 to High(FHelpers) do
@@ -2299,11 +2300,12 @@ begin
       for j := 0 to High(FHelpers[i].Actions) do
         if FHelpers[i].Actions[j].Id = a then
         begin
-          if not FHelpers[i].Actions[j].CanEdit then begin FNotice := 'That helper cannot edit its text again'; Exit; end;
+          if not FHelpers[i].Actions[j].CanEdit then begin FNotice := 'That helper cannot edit its text again'; MessageDlg('Edit Helper Text', 'That helper cannot edit its text again.', mtInformation, [mbOK], 0); Exit; end;
           RunHelperAction(i, j, True);
           Exit;
         end;
   FNotice := 'The helper "' + h + '" is not set up on this computer (Helpers > Helper Programs...)';
+  MessageDlg('Edit Helper Text', 'The helper "' + h + '" is not set up on this computer (Helpers > Helper Programs...).', mtInformation, [mbOK], 0);
 end;
 
 { '' when the key can be used for the action Owner }
