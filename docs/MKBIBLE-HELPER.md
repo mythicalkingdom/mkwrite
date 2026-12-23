@@ -26,6 +26,7 @@ that matters on the mkwrite side. The helper's own code is in the mkbible reposi
 ```
 {"protocol":1,"name":"MKBible Helper","actions":[
   {"id":"insert-verse","label":"Bible Verse...","edit":true},
+  {"id":"search-verse","label":"Find Bible Verse...","edit":true},
   {"id":"insert-strongs","label":"Strong's Definition...","edit":true}]}
 ```
 
@@ -58,6 +59,29 @@ status bar, for example `NKJV: check the terms before you publish this text.` or
 `book` is 1..66 (Genesis = 1). `verse` 0 means from the start of the chapter, `endVerse` 0 to the end of it. In edit
 mode the window starts from this data. If the module is not installed on this computer, the window still opens (so the user
 can switch Bible); with `--no-window` it fails with "The module ... is not installed".
+
+### search-verse
+
+"Find Bible Verse...": the user types words (the selected text is the start), the window lists the verses that have them
+(at most 50, "refine your search" beyond that), and the ticked verses become the quote. Words use the same rules as MKBible's
+search: several words = all of them in the verse, a "quoted phrase", options Word starts (own: owner), Whole words, Match
+case, scope whole Bible / OT / NT. When the chosen Bible has no such word, the verses of the fallback Bible (KJV by default,
+a setting of MKBible) are found and shown in the chosen Bible; misspelled names get "did you mean". Like Google, a word or phrase in quotes is exactly that (whole words, no other forms; `"love"` finds love and not loved, beloved). Without quotes other forms of a word are found too (loving: love, loved; ran: run; has: hath), and when the words are a subject (anxiety, "when I am afraid") the verses about it come first, marked ◆ in the window and `"topic":true` in `search` (the top level has `"topic":"Anxiety"` or null); exact words (Whole words, Word starts, Match case) turn the forms and subjects off. `NEAR` (capitals) between words or quoted phrases finds them close together in any order (`faith NEAR/3 works`: at most 3 words apart; plain `NEAR` is 5; chains work). `-word` leaves verses with that word out (`-"a phrase"` too; quote a word to leave out only that exact word); `*` is any letters in a word (`lov*`, `*ing`) and `"the * of God"` any one word. A quoted phrase that no verse has as typed is matched loosely (its words in order, other words between them, other forms, a letter wrong): `"fuzzy":true` at the top level of `search`. `search ... --all` (and the All Bibles box in the window; `search.all` in the saved data) looks in every installed Bible: each verse is listed once with the text of the chosen module and `"bibles":["NKJV","KJV",...]`, the verses found in most Bibles first (it takes a few seconds). A Strong's number (`G26`, `h1254`) lists the verses that have it (through the fallback Bible when the chosen one has no numbers) and a place (`John 3:16-17`) lists its verses. Verses from different
+places make one quote with several references ("Matthew 5:3-6; Psalm 23:1"). The answer is the same as insert-verse (same
+paragraphs, same options) and `data` is the insert-verse data plus
+`"search":{"query":"charity","scope":0,"starts":false,"words":false,"case":false}`, so Change opens the window with the
+query and the verses ticked. The data also works for insert-verse's Change (it ignores `search`).
+
+The list puts the best known verses first (starred in the window, tick "Well known first" off for Bible order); `search` marks them with `"popular":true` and takes `--bible-order`. `data.search` also keeps `popular`.
+
+Scripts: `mkbiblehelper run search-verse --no-window --module KJV --query charity --pick 1,2` (`--pick all`; default 1;
+`--scope all|ot|nt`, `--starts`, `--words`, `--case`, and the insert-verse options).
+
+### search (any program, read only)
+
+`mkbiblehelper search "words" [--module KJV] [--scope all|ot|nt] [--starts] [--words] [--case] [--max 50]` prints one JSON
+object: `{"ok":true,"module","query","count","truncated","anyWord","fallback":null|"KJV","suggestions":[...],
+"hits":[{"ref":"John 3:16","book":43,"chapter":3,"verse":16,"text":"..."}]}`; `--max` up to 300.
 
 ### insert-strongs
 
