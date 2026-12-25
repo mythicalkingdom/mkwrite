@@ -163,3 +163,9 @@ merge, equations, macros, live fields).
   title line ("Contents"), hiding the `_toc` bookmarks from the Bookmarks dialog, HTML and PDF export of the dot leader (the HTML has no
   leader), page numbers in Roman numerals or restarting after the table of contents, tables of figures.
 - Text before/after a character style is done for helper text only (decided 2026-12-21). For text the user formats, it would be written as plain characters, so removing the style would leave the brackets, a re-applied style could double them and editing the style would not update old text. A middle route if it is wanted later: wrap on applying the style to a selection, strip on removing or changing it when the run still starts and ends with exactly those characters, nothing at a bare caret. Real generated text would need layout, caret and every exporter to know it.
+
+## Shared view (uRichView in mkgui)
+- Moved to mkgui in 0.3.14, with spell checking behind the `uViewSpell` hooks and a viewer mode (`AttachViewer`) for read-only previews. It is one class with a mode, not a base class and a descendant; splitting the editor part (typing, helper text, block marks, header/footer, picture and table dragging) from a read-only base is possible later behind the same API.
+- Viewer, not done: a map from source lines (Markdown) to paragraphs so a preview can follow the editor (needs `ImportMarkdown` in mkdoc to record the line of each paragraph); Ctrl+wheel zoom, copy into another program and link clicks were not tried; selection and links in table cells and floating pictures are untested.
+- Known: at zoom levels other than 100% a line can run a little wider than the layout, so right-aligned or justified text may overshoot the margin (the viewer inherits this).
+- mkeditg still has its own preview view (`gui/uMdView.pas`); it can be replaced by the viewer once mkeditg takes the new mkgui.
