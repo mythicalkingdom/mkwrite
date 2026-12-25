@@ -14,7 +14,7 @@ stored as OpenDocument text (.odt); styles (including custom ones with required 
 - `mkdoc/src/uPdf.pas`    PDF export (fcl-pdf; lays the document out with the installed TrueType fonts, embeds them as subsets)
 - `tests/`          the tests of the units above are in mkdoc (`make test` there, and mkwrite's `make test` runs them first): the model, ODT round-trip, layout, PDF and Markdown tests (the PDF test reads the result back with poppler's `pdfinfo`/`pdftotext` when installed); `odt_dump.pas` prints what mkwrite makes of an .odt
 - `mkgui/src/uTheme.pas`, `uFlat.pas`, `uTabs.pas`  the flat look (the submodule mkgui, shared with mkpresent): palettes, menu bar, tool buttons, combo boxes, tabs, dialog helpers, the settings file (named after the executable)
-- `gui/uRichView.pas`  page view: paints the pages into a BGRA bitmap, caret, selection, typing
+- `mkgui/src/uRichView.pas`  page view (in the mkgui submodule, shared; spell checking comes through `gui/uSpellBind.pas`): paints the pages into a BGRA bitmap, caret, selection, typing
 - `gui/uPageDlg.pas`, `gui/uHeaderDlg.pas`, `gui/uStyleDlg.pas`  Page Setup, Header and Footer, and Styles dialogs
 - `gui/uWriteMain.pas` main window (`mkwrite --demo` loads a formatted sample)
 

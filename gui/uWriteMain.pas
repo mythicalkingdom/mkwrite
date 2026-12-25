@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, ExtCtrls, StdCtrls, LCLType, LCLIntf, Math,
-  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uSpellDlg, uGoogleDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
+  uRich, uOdt, uPdf, uMarkdown, uRtf, uDocx, uDocxOut, uRuler, uTabs, uTocDlg, uPrint, uPrintDlg, uSpell, uSymbolDlg, uRecovery, uCount, uBorderDlg, uSpacingDlg, uSpellDlg, uSpellBind, uGoogleDlg, uTemplates, uPreviewDlg, uRichView, uPageDlg, uHeaderDlg, uStyleDlg, uLinkDlg, uTableDlg, uPictureDlg, uGotoDlg, uFindDlg, uHtml, uListDlg, uBookmarkDlg, uFontDlg, uAboutDlg, uHelper, uHelperDlg, uVersion, uTheme, uFlat;
 
 const
   HelperCmdBase = 1000;        { menu commands of helper actions: base + helper * 100 + action }
